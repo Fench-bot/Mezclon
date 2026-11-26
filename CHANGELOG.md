@@ -2,6 +2,16 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.2.0 · 26 de noviembre de 2026
+
+Con esta versión deja de sonar a fundido automático y empieza a parecerse a alguien tocando en una mesa. También entran las playlists de YouTube.
+
+- links de playlist de YouTube: se separan en canciones sueltas y entran a la lista
+- la ventana pasa a ser una mesa: dos platos que giran, perillas de EQ, crossfader y BPM de cada lado
+- técnicas de transición nuevas: mezcla con EQ, cambio de graves, filtro con drop, roll, echo out, corte en el uno, freno de plato y backspin
+- riser e impacto en los drops (se pueden apagar con la casilla Efectos de DJ)
+- cada género elige sus técnicas con distinta frecuencia y nunca repite la misma dos veces seguidas
+
 ## 0.1.0 · 26 de noviembre de 2026
 
 Primera versión que suena. Carga canciones, les saca el tempo y las mezcla una con otra alineando los beats, con un EQ de tres bandas que cambia según el género.
