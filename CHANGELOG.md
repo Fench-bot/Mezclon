@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.4.0 · 26 de noviembre de 2026
+
+Hasta acá la única forma de frenar el set era Detener, que borraba todo y volvía a empezar.
+
+- botón Pausar: congela el set y retoma exactamente en el mismo punto (Detener sigue reiniciando)
+- Guardar selección y Guardar todo: bajan las canciones de YouTube a una carpeta para usarlas la próxima vez con Agregar carpeta, sin buscar los links de nuevo
+- si SponsorBlock marcó partes sin música, la canción se guarda ya recortada
+
 ## 0.3.0 · 26 de noviembre de 2026
 
 Probando rock y techno aparecieron dos problemas: cortes bruscos entre canciones y, a veces, silencio. Además los videoclips traían diálogos, escenas y aplausos pegados a la canción. Esta versión se dedica a eso.

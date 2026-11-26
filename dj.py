@@ -19,6 +19,8 @@ import time
 import random
 import threading
 import subprocess
+import re
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
 
@@ -191,6 +193,49 @@ def apply_cuts(a, sr, cuts):
             p[-m:] *= ramp[::-1]
         parts.append(p)
     return np.concatenate(parts) if parts else a
+
+
+def safe_name(t):
+    t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", t or "").strip(" .")
+    return t[:120] or "cancion"
+
+
+def unique_path(folder, base, ext):
+    p = os.path.join(folder, base + ext)
+    k = 2
+    while os.path.exists(p):
+        p = os.path.join(folder, "%s (%d)%s" % (base, k, ext))
+        k += 1
+    return p
+
+
+def encode_mp3(audio, sr, dst, title=""):
+    cmd = [ffmpeg_exe(), "-y", "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-",
+           "-vn", "-codec:a", "libmp3lame", "-q:a", "2", "-metadata", "title=" + title, dst]
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    p = subprocess.run(cmd, input=np.ascontiguousarray(audio, dtype=np.float32).tobytes(),
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    if p.returncode != 0 or not os.path.exists(dst):
+        raise RuntimeError(p.stderr.decode("utf8", "ignore")[-200:])
+
+
+def save_track(path, title, cuts, folder):
+    """Copia la canción a la carpeta. Si SponsorBlock marcó partes no musicales, se guarda ya limpia (mp3)."""
+    base = safe_name(title)
+    if cuts:
+        a = decode(path, 44100, 2)
+        b = apply_cuts(a, 44100, cuts)
+        if len(b) != len(a):
+            dst = unique_path(folder, base, ".mp3")
+            try:
+                encode_mp3(b, 44100, dst, title)
+                return dst
+            except Exception:
+                if os.path.exists(dst):
+                    os.remove(dst)
+    dst = unique_path(folder, base, os.path.splitext(path)[1] or ".m4a")
+    shutil.copy2(path, dst)
+    return dst
 
 
 # ---------------------------------------------------------------------------
@@ -674,6 +719,8 @@ class Engine:
         self.trans = None
         self.running = False
         self.volume = 0.9
+        self.paused = False
+        self.pg = 1.0               # ganancia de pausa (micro-fundido al pausar / reanudar)
         self.fx_on = False          # riser e impacto: apagados por defecto (suenan forzados)
         self.echo = Echo()
         self.fx_buf = None
@@ -718,6 +765,7 @@ class Engine:
     def reset(self):
         with self.lock:
             self.running = False
+            self.paused, self.pg = False, 1.0
             self.cur = self.nxt = self.plan = self.trans = None
             self.fx_buf = None
             self.echo.active = False
@@ -773,6 +821,8 @@ class Engine:
             A = self.cur
             if A is None or not self.running:
                 return out
+            if self.paused and self.pg <= 0.0:
+                return out                       # en pausa: nada avanza, se retoma exactamente acá
             end_src = A.t.info.play_end * SR
             if self.trans is None and self.nxt is not None and self.plan is not None:
                 remain = (end_src - A.pos) / A.rate / SR
@@ -909,6 +959,12 @@ class Engine:
             tele.setdefault("ra", float(self.cur.rate) if self.cur else 1.0)
             tele.setdefault("rb", 1.0)
             self.tele = tele
+        tgt = 0.0 if self.paused else 1.0
+        step = n / (0.08 * SR)
+        pg1 = min(tgt, self.pg + step) if tgt > self.pg else max(tgt, self.pg - step)
+        if pg1 != 1.0 or self.pg != 1.0:
+            out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
+        self.pg = pg1
         return soft_limit(out * self.volume).astype(np.float32)
 
 
@@ -965,6 +1021,7 @@ class DJ:
         self.smart = True
         self.repeat = True
         self.clean = True
+        self.paused = False
         self.playing = False
         self.now = None
         self.message = ""
@@ -1137,11 +1194,54 @@ class DJ:
             self.log("No pude abrir %s: %s" % (e.title, ex))
             return None
 
+    def pause(self, v=None):
+        """Pausa / reanuda en el mismo punto (no borra nada)."""
+        if v is None:
+            v = not self.paused
+        if not self.playing or self.engine.cur is None:
+            v = False
+        self.paused = v
+        self.engine.paused = v
+
     def play(self):
         self.playing = True
+        if self.paused:
+            self.pause(False)
+
+    def save_entries(self, entries, folder):
+        threading.Thread(target=self._save_worker, args=(list(entries), folder), daemon=True).start()
+
+    def _save_worker(self, entries, folder):
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except Exception as ex:
+            self.log("No pude usar esa carpeta: %s" % ex)
+            return
+        ok = ya = pend = 0
+        for i, e in enumerate(entries, 1):
+            if not e.path or not os.path.exists(e.path):
+                pend += 1
+                continue
+            base = safe_name(e.title)
+            if any(os.path.exists(os.path.join(folder, base + x)) for x in AUDIO_EXT):
+                ya += 1
+                continue
+            try:
+                self.log("Guardando %d de %d: %s" % (i, len(entries), e.title[:40]))
+                save_track(e.path, e.title, e.cuts or None, folder)
+                ok += 1
+            except Exception as ex:
+                self.log("No pude guardar %s: %s" % (e.title[:40], ex))
+        extra = ""
+        if ya:
+            extra += " · %d ya estaban" % ya
+        if pend:
+            extra += " · %d todavía no se descargaron (probá de nuevo en un rato)" % pend
+        self.log("Guardadas %d canciones en %s%s" % (ok, folder, extra))
 
     def stop(self):
         self.playing = False
+        self.paused = False
         self.engine.reset()
         self.output.stop()
         for e in self.entries:
@@ -1234,8 +1334,12 @@ def run_gui():
     ctl = ttk.Frame(root, padding=8)
     ctl.pack(fill="x")
     ttk.Button(ctl, text="▶ Iniciar", command=dj.play).pack(side="left", padx=2)
+    pbtn = ttk.Button(ctl, text="⏸ Pausar", command=lambda: dj.pause())
+    pbtn.pack(side="left", padx=2)
     ttk.Button(ctl, text="■ Detener", command=dj.stop).pack(side="left", padx=2)
     ttk.Button(ctl, text="⏭ Mezclar ya", command=dj.engine.skip).pack(side="left", padx=2)
+    ttk.Button(ctl, text="Guardar selección", command=lambda: save_sel()).pack(side="left", padx=(16, 2))
+    ttk.Button(ctl, text="Guardar todo", command=lambda: save_all()).pack(side="left", padx=2)
     ttk.Label(ctl, text="Volumen").pack(side="right")
     vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=140,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
@@ -1266,6 +1370,29 @@ def run_gui():
             whole = messagebox.askyesno("Playlist", "Ese video está dentro de una playlist.\n\n"
                                         "¿Querés agregar TODA la playlist?\n(No = solo ese video)")
         dj.add_url(u, whole)
+
+    last_dir = {"v": os.path.join(os.path.expanduser("~"), "Music")}
+
+    def do_save(entries):
+        web = [e for e in entries if e.is_url]
+        if not web:
+            messagebox.showinfo("Guardar música", "Esas canciones ya son archivos de tu computadora: no hace falta guardarlas.")
+            return
+        d = filedialog.askdirectory(title="Elegí la carpeta donde guardar la música", initialdir=last_dir["v"])
+        if d:
+            last_dir["v"] = d
+            dj.save_entries(web, d)
+
+    def save_sel():
+        ids = set(tree.selection())
+        sel = [e for e in dj.entries if e.id in ids]
+        if not sel:
+            messagebox.showinfo("Guardar música", "Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón.")
+            return
+        do_save(sel)
+
+    def save_all():
+        do_save(list(dj.entries))
 
     # ---------- dibujo de la mesa
     vu = [0.0, 0.0]
@@ -1346,7 +1473,10 @@ def run_gui():
         cv.create_rectangle(374, 8, 526, 292, fill="#161922", outline="#2a2f3d")
         name = tele.get("move", "")
         recent = time.time() - tele.get("move_t", 0) < 10 or eng.trans is not None
-        cv.create_text(mx, 26, text=name if (name and recent) else "MESA LISTA", fill="#ffd23b" if recent and name else DIM,
+        label, lcol = (name, "#ffd23b") if (name and recent) else ("MESA LISTA", DIM)
+        if dj.paused:
+            label, lcol = "PAUSA", "#ff7a3b"
+        cv.create_text(mx, 26, text=label, fill=lcol,
                        font=("TkDefaultFont", 9, "bold"), width=140)
         fxl = tele.get("fx", "")
         cv.create_text(mx, 46, text=("● " + fxl) if fxl else "", fill="#ff7a3b", font=("TkDefaultFont", 8, "bold"))
@@ -1374,6 +1504,7 @@ def run_gui():
         root.after(40, refresh_table)
 
     def refresh_list():
+        pbtn.config(text="▶ Reanudar" if dj.paused else "⏸ Pausar")
         ids = {e.id: e for e in dj.entries}
         for iid in tree.get_children():
             if iid not in ids:
