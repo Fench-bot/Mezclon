@@ -34,47 +34,54 @@ FPS = ASR / HOP
 CACHE = os.path.join(os.path.expanduser("~"), ".dj_inteligente", "cache")
 AUDIO_EXT = (".mp3", ".mp4", ".m4a", ".wav", ".flac", ".ogg", ".aac", ".webm", ".mkv", ".opus")
 
+CONF_MIN = 1.3   # confianza mínima de la grilla de beats para mezclar "a tempo"
+
 # ---------------------------------------------------------------------------
 # Técnicas de mezcla
-#   sync : necesita que los tempos sean compatibles (beatmatch)
-#   pre  : beats de "preparación" antes de que entre el tema nuevo (efectos sobre el saliente)
+#   sync : necesita tempos compatibles y grilla confiable (beatmatch)
+#   ov   : los dos temas suenan a la vez (mezcla solapada, la más natural)
+#   pre  : beats de "preparación" antes de que entre el tema nuevo (solo técnicas sin solape)
 # ---------------------------------------------------------------------------
 MOVES = {
-    "eq_blend":    dict(nombre="MEZCLA CON EQ",     sync=True,  pre=0),
-    "bass_swap":   dict(nombre="CAMBIO DE GRAVES",  sync=True,  pre=0),
-    "filter_drop": dict(nombre="FILTRO + DROP",     sync=False, pre=8),
-    "roll_drop":   dict(nombre="ROLL + DROP",       sync=False, pre=4),
-    "echo_out":    dict(nombre="ECHO OUT",          sync=False, pre=2),
-    "cut":         dict(nombre="CORTE EN EL UNO",   sync=False, pre=0),
-    "brake":       dict(nombre="FRENO DE PLATO",    sync=False, pre=2),
-    "backspin":    dict(nombre="BACKSPIN",          sync=False, pre=2),
+    "eq_blend":     dict(nombre="MEZCLA CON EQ",     sync=True,  ov=True,  pre=0),
+    "bass_swap":    dict(nombre="CAMBIO DE GRAVES",  sync=True,  ov=True,  pre=0),
+    "filter_blend": dict(nombre="MEZCLA CON FILTRO", sync=True,  ov=True,  pre=0),
+    "free_blend":   dict(nombre="MEZCLA LIBRE",      sync=False, ov=True,  pre=0),
+    "echo_out":     dict(nombre="ECHO OUT",          sync=False, ov=False, pre=4),
+    "filter_drop":  dict(nombre="FILTRO + DROP",     sync=False, ov=False, pre=8),
+    "roll_drop":    dict(nombre="ROLL + DROP",       sync=False, ov=False, pre=4),
+    "cut":          dict(nombre="CORTE EN EL UNO",   sync=False, ov=False, pre=0),
+    "brake":        dict(nombre="FRENO DE PLATO",    sync=False, ov=False, pre=2),
+    "backspin":     dict(nombre="BACKSPIN",          sync=False, ov=False, pre=2),
 }
 
 # ---------------------------------------------------------------------------
 # Perfiles por género
 #   bpm      : rango donde se "pliega" el tempo detectado (evita medio/doble tiempo)
-#   beats    : duración (en beats) de las mezclas con EQ
+#   beats    : duración (en beats) de las mezclas a tempo
+#   secs     : duración (en segundos) de la mezcla libre, cuando los tempos no calzan
 #   moves    : técnicas que usa ese DJ y con qué frecuencia relativa
 #   max_play : segundos máximos que suena un tema antes de empezar a mezclar
 #   limit    : cuánto se puede acelerar/frenar un tema para igualar tempos
 #   target   : balance espectral objetivo (graves, medios, agudos) para la auto-EQ
+# Los cortes secos (cut, brake, backspin, drops) quedaron fuera de los perfiles: suenan forzados.
 # ---------------------------------------------------------------------------
 PROFILES = {
-    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=16,
-                        moves=dict(eq_blend=6, echo_out=2, filter_drop=1),
-                        max_play=175, limit=0.05, target=(0.50, 0.42, 0.08)),
-    "rock":        dict(nombre="Rock",        bpm=(90, 180),  beats=8,
-                        moves=dict(cut=4, echo_out=2, brake=2, eq_blend=1),
-                        max_play=210, limit=0.06, target=(0.45, 0.45, 0.10)),
-    "electronica": dict(nombre="Electrónica", bpm=(105, 150), beats=32,
-                        moves=dict(bass_swap=5, filter_drop=3, roll_drop=2, echo_out=1),
-                        max_play=300, limit=0.06, target=(0.60, 0.32, 0.08)),
-    "techengue":   dict(nombre="Techengue",   bpm=(85, 150),  beats=8,
-                        moves=dict(roll_drop=4, backspin=2, echo_out=2, cut=2, brake=1, bass_swap=1),
-                        max_play=150, limit=0.08, target=(0.58, 0.34, 0.08)),
-    "general":     dict(nombre="General",     bpm=(80, 170),  beats=16,
-                        moves=dict(eq_blend=3, bass_swap=2, echo_out=2, filter_drop=2, cut=1),
-                        max_play=210, limit=0.06, target=(0.52, 0.40, 0.08)),
+    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=16, secs=10,
+                        moves=dict(eq_blend=6, filter_blend=1, echo_out=1),
+                        max_play=175, limit=0.06, target=(0.50, 0.42, 0.08)),
+    "rock":        dict(nombre="Rock",        bpm=(90, 180),  beats=16, secs=7,
+                        moves=dict(eq_blend=5, filter_blend=1, echo_out=1),
+                        max_play=210, limit=0.08, target=(0.45, 0.45, 0.10)),
+    "electronica": dict(nombre="Electrónica", bpm=(105, 150), beats=32, secs=12,
+                        moves=dict(bass_swap=5, filter_blend=4, eq_blend=1, echo_out=1),
+                        max_play=300, limit=0.08, target=(0.60, 0.32, 0.08)),
+    "techengue":   dict(nombre="Techengue",   bpm=(85, 150),  beats=16, secs=7,
+                        moves=dict(bass_swap=4, filter_blend=3, eq_blend=2, echo_out=1),
+                        max_play=150, limit=0.10, target=(0.58, 0.34, 0.08)),
+    "general":     dict(nombre="General",     bpm=(80, 170),  beats=16, secs=8,
+                        moves=dict(eq_blend=4, bass_swap=2, filter_blend=2, echo_out=1),
+                        max_play=210, limit=0.08, target=(0.52, 0.40, 0.08)),
 }
 KEYWORDS = [
     ("techengue", ["techengue", "tekengue", "techenge", "tekenge", "dembow", "perreo", "reggaeton"]),
@@ -125,7 +132,65 @@ def download_youtube(url):
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(url, download=True)
         path = y.prepare_filename(info)
-    return path, (info.get("title") or url)
+    return path, (info.get("title") or url), info.get("id")
+
+
+def sponsorblock_cuts(video_id):
+    """Partes NO musicales de un video de YouTube (intro hablada, skits, créditos) según SponsorBlock.
+    Devuelve (lista de (inicio, fin) en segundos, duración del video) o None si no hay datos / no hay conexión."""
+    import json
+    import hashlib
+    import urllib.request
+    from urllib.parse import quote
+    try:
+        h = hashlib.sha256(video_id.encode()).hexdigest()[:4]
+        url = ("https://sponsor.ajay.app/api/skipSegments/%s?categories=%s&actionTypes=%s"
+               % (h, quote('["music_offtopic"]'), quote('["skip"]')))
+        req = urllib.request.Request(url, headers={"User-Agent": "DJ-Inteligente"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.load(r)
+    except Exception:
+        return None
+    segs, vdur = [], 0.0
+    for item in data:
+        if item.get("videoID") != video_id:
+            continue
+        for sg in item.get("segments", [item]):
+            if sg.get("category") != "music_offtopic" or not sg.get("segment"):
+                continue
+            s0, e0 = float(sg["segment"][0]), float(sg["segment"][1])
+            if e0 - s0 >= 1.0:
+                segs.append((s0, e0))
+            vdur = float(sg.get("videoDuration") or vdur or 0)
+    return (segs, vdur) if segs else None
+
+
+def apply_cuts(a, sr, cuts):
+    """Saca del audio los tramos no musicales (con micro-fundidos para que no haya clicks)."""
+    if not cuts:
+        return a
+    segs, vdur = cuts
+    dur = len(a) / sr
+    if vdur and abs(vdur - dur) > 5:        # el archivo no es el mismo video que vieron los usuarios de SponsorBlock
+        return a
+    keep = np.ones(len(a), bool)
+    for s0, e0 in segs:
+        keep[int(s0 * sr):int(e0 * sr)] = False
+    if keep.all() or keep.sum() < 20 * sr:
+        return a
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], keep.view(np.int8), [0]))))
+    parts = []
+    fade = int(0.01 * sr)
+    for i in range(0, len(edges), 2):
+        p = a[edges[i]:edges[i + 1]].copy()
+        m = min(fade, len(p) // 2)
+        if m > 1:
+            ramp = np.linspace(0, 1, m, dtype=np.float32)
+            ramp = ramp if p.ndim == 1 else ramp[:, None]
+            p[:m] *= ramp
+            p[-m:] *= ramp[::-1]
+        parts.append(p)
+    return np.concatenate(parts) if parts else a
 
 
 # ---------------------------------------------------------------------------
@@ -172,8 +237,83 @@ def _refine(o, bpm0):
     return best[1], best[2]
 
 
-def analyze(path, prof):
-    y = decode(path, ASR, 1)
+def _song_span(o, rms, bpm, phase, med, dur):
+    """Busca el tramo donde suena la canción (los golpes caen sobre una grilla estable de beats) y
+    descarta intro hablada / escenas / final sin música. Devuelve (confianza de la grilla, inicio_s, fin_s);
+    inicio y fin son None si no se puede asegurar (ej. baladas sin batería: ahí no se recorta nada)."""
+    n = len(o)
+    Pf = 60.0 * FPS / bpm
+    K = int((n - 1 - phase) // Pf)
+    g = np.round(phase + np.arange(max(K, 0)) * Pf).astype(int)
+    g = g[(g >= 2) & (g < n - 2)]
+    if len(g) < 16:
+        return 0.0, None, None
+    gm = np.zeros(n, bool)
+    for d in (-1, 0, 1):
+        gm[np.clip(g + d, 0, n - 1)] = True
+    conf = float(o[gm].mean() / (o.mean() + 1e-9))
+    W, H = int(6 * FPS), int(0.5 * FPS)
+    if conf < CONF_MIN or n < 4 * W:
+        return conf, None, None
+    st = np.arange(0, n - W + 1, H)
+    good = np.zeros(len(st), bool)
+    for i, s0 in enumerate(st):
+        seg, m = o[s0:s0 + W], gm[s0:s0 + W]
+        sc = (seg[m].mean() + 1e-9) / (seg.mean() + 1e-9)
+        good[i] = sc > 1.35 and rms[s0:s0 + W].mean() > 0.2 * med
+    i = 0                                   # cerrar huecos de hasta 4 s (quiebres dentro de la canción)
+    while i < len(good):
+        if good[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(good) and not good[j]:
+            j += 1
+        if i > 0 and j < len(good) and j - i <= 8:
+            good[i:j] = True
+        i = j
+    runs, i = [], 0
+    while i < len(good):
+        if not good[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(good) and good[j]:
+            j += 1
+        if j - i >= 12:
+            runs.append((i, j))
+        i = j
+    if not runs:
+        return conf, None, None
+    s_f = int(st[runs[0][0]])
+    e_f = int(min(n, st[runs[-1][1] - 1] + W))
+    bs = np.max([o[np.clip(g + d, 0, n - 1)] for d in (-2, -1, 0, 1, 2)], axis=0)
+    inside = (g >= s_f) & (g < e_f)
+    if inside.sum() < 16:
+        return conf, None, None
+    ref = float(np.median(bs[inside]))
+    hit = (bs >= 0.45 * ref).astype(int)                    # ¿hay un golpe fuerte sobre ese beat?
+    rm = np.convolve(hit, np.ones(8, int), "valid")          # golpes en los próximos 8 beats (el habla casi nunca cae sobre la grilla)
+    first = [i for i in range(len(rm)) if g[i] >= max(0, s_f - W // 2) and rm[i] >= 7 and hit[i]]
+    last = [i + 7 for i in range(len(rm)) if g[i + 7] <= e_f and rm[i] >= 7 and hit[i + 7]]
+    if not first or not last or last[-1] <= first[0]:
+        return conf, None, None
+    i0, j0 = first[0], last[-1]
+    rs = uniform_filter1d(rms, 9)
+    lvl = float(np.median(rs[g[i0]:g[j0]]))
+    e = int(g[j0])
+    lim = min(n - 2, e + int(3.5 * FPS))
+    while e < lim and rs[e + 1] > 0.3 * lvl:               # deja sonar el último acorde
+        e += 1
+    start_t = g[i0] * HOP / ASR + 0.5 * NFFT / ASR - 0.02
+    end_t = e * HOP / ASR + 0.5 * NFFT / ASR
+    if end_t - start_t < max(30.0, 0.4 * dur):
+        return conf, None, None
+    return conf, max(0.0, start_t), end_t
+
+
+def analyze(path, prof, clean=True, cuts=None):
+    y = apply_cuts(decode(path, ASR, 1), ASR, cuts)
     if len(y) < ASR * 10:
         raise ValueError("canción demasiado corta")
     dur = len(y) / ASR
@@ -232,6 +372,14 @@ def analyze(path, prof):
     off = 0
     if len(strength) >= 8:
         off = int(np.argmax([strength[i::4].mean() for i in range(4)]))
+    # limpieza: recortar intro hablada / final sin música (solo si la grilla de beats es confiable)
+    conf, s_t, e_t = _song_span(o, rms, bpm, phase, med, dur)
+    trim_lead = trim_tail = 0.0
+    if clean and s_t is not None:
+        if s_t - active_start > 3.0:
+            trim_lead, active_start = s_t - active_start, s_t
+        if play_end - e_t > 3.0:
+            trim_tail, play_end = play_end - e_t, e_t
     k0 = max(0, int(math.ceil((active_start - t0) / P)))
     cue_k = k0 + ((off - k0) % 4)
 
@@ -249,6 +397,7 @@ def analyze(path, prof):
     inf.active_start, inf.play_end = active_start, play_end
     inf.gain, inf.eq = gain, eq
     inf.energy = float(flux.mean())
+    inf.conf, inf.trim_lead, inf.trim_tail = conf, trim_lead, trim_tail
     return inf
 
 
@@ -298,16 +447,19 @@ def expand_playlist(url, limit=300):
 # ---------------------------------------------------------------------------
 # Plan de mezcla: qué técnica usa el DJ y dónde
 # ---------------------------------------------------------------------------
-def compat(a_bpm, b_bpm, limit):
-    r = min(abs(a_bpm * m / b_bpm - 1) for m in (1.0, 2.0, 0.5))
+def compat(a, b, limit):
+    """¿Se pueden mezclar a tempo? Hace falta grilla confiable en los dos temas y tempos parecidos."""
+    if a.conf < CONF_MIN or b.conf < CONF_MIN:
+        return False
+    r = min(abs(a.bpm * m / b.bpm - 1) for m in (1.0, 2.0, 0.5))
     return r <= limit
 
 
 def choose_move(a, b, prof, last):
-    ok = compat(a.bpm, b.bpm, prof["limit"])
+    ok = compat(a, b, prof["limit"])
     opts = [(m, w) for m, w in prof["moves"].items() if ok or not MOVES[m]["sync"]]
-    if not opts:
-        return "echo_out"
+    if not ok and not any(m == "free_blend" for m, _ in opts):
+        opts.append(("free_blend", 6))          # tempos distintos: mezcla larga y suave, sin forzar beats
     if last and len(opts) > 1:
         opts = [(m, w) for m, w in opts if m != last] or opts
     names, weights = zip(*opts)
@@ -320,12 +472,12 @@ def smooth(p, a, b):
 
 
 def curves(move, p):
-    """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) durante una mezcla con EQ."""
-    if move == "bass_swap":   # el nuevo entra sin graves; en el cambio de frase se intercambian los bajos
+    """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) durante una mezcla solapada."""
+    if move in ("bass_swap", "filter_blend"):   # el nuevo entra sin graves; en el cambio de frase se intercambian los bajos
         lb = smooth(p, 0.49, 0.53)
         return ((1 - lb, 1 - smooth(p, 0.50, 0.95), 1 - smooth(p, 0.35, 0.90)),
                 (lb, smooth(p, 0.10, 0.60), smooth(p, 0.0, 0.45)))
-    lb = smooth(p, 0.42, 0.58)  # eq_blend: igual de EQ pero más suave y con graves más graduales
+    lb = smooth(p, 0.42, 0.58)                  # eq_blend / free_blend: graves graduales y mezcla pareja
     return ((1 - lb, 1 - smooth(p, 0.45, 0.95), 1 - smooth(p, 0.30, 0.85)),
             (lb, smooth(p, 0.05, 0.55), smooth(p, 0.0, 0.40)))
 
@@ -335,31 +487,41 @@ class Plan:
 
 
 def plan_mix(a, b, prof, from_sec, last_move=None):
-    """Decide la técnica y en qué beat de A ocurre (alineado a frase de 16 beats)."""
+    """Decide la técnica y en qué momento de A empieza (alineado a frase si la grilla es confiable)."""
     P = a.period
     move = choose_move(a, b, prof, last_move)
     spec = MOVES[move]
     beats = prof["beats"] if spec["sync"] else 0
+    secs = prof["secs"] if move == "free_blend" else 0.0
     pre = spec["pre"]
-    tail = beats * P + 0.5 if spec["sync"] else P + 0.5
-    latest = a.play_end - tail
+
+    def need(beats, secs, pre, ov):
+        return (beats * P if beats else secs) + 0.5 if ov else (pre + 1) * P + 0.5
+
     earliest = from_sec + pre * P
+    latest = a.play_end - need(beats, secs, pre, spec["ov"])
+    if latest < earliest:                       # tema corto o plan tardío: mezcla libre con lo que quede
+        move, pre, beats = "free_blend", 0, 0
+        earliest = from_sec
+        secs = max(1.5, min(prof["secs"], a.play_end - earliest - 1.0))
+        latest = a.play_end - (secs + 0.5)
     target = max(min(latest, a.cue + prof["max_play"]), earliest)
-
-    def snap(t, grid, up):
-        k = (t - a.t0) / P
-        kk = math.ceil(k) if up else math.floor(k)
-        r = (kk - a.cue_k) % grid
-        return kk + ((grid - r) % grid if up else -r)
-
-    kk = snap(target, 16, False)
-    if a.t0 + kk * P < earliest:
-        kk = snap(earliest, 4, True)
-    mix_t = a.t0 + kk * P
-    while beats > 4 and mix_t + beats * P > a.dur:
+    if a.conf >= CONF_MIN:                      # con grilla confiable, arrancar en un cambio de frase (16 beats)
+        def snap(t, grid, up):
+            k = (t - a.t0) / P
+            kk = math.ceil(k) if up else math.floor(k)
+            r = (kk - a.cue_k) % grid
+            return kk + ((grid - r) % grid if up else -r)
+        kk = snap(target, 16, False)
+        if a.t0 + kk * P < earliest:
+            kk = snap(earliest, 4, True)
+        mix_t = a.t0 + kk * P
+    else:
+        mix_t = target
+    while beats > 4 and mix_t + beats * P > a.play_end - 0.5:
         beats -= 4
     pl = Plan()
-    pl.move, pl.pre, pl.beats = move, pre, beats
+    pl.move, pl.pre, pl.beats, pl.secs = move, pre, beats, secs
     pl.mix_src = mix_t * SR
     pl.cue_src = b.cue * SR
     pl.limit = prof["limit"]
@@ -467,7 +629,10 @@ class Deck:
         out[~valid] = 0
         if env is not None:
             out = out * env
-        return out
+        info = self.t.info                   # solo suena la parte "canción": con micro-fundido de entrada y salida
+        s_src, e_src = info.active_start * SR, info.play_end * SR
+        g = np.minimum(np.clip((idx - s_src) / (0.02 * SR), 0, 1), np.clip((e_src - idx) / (1.5 * SR), 0, 1))
+        return out * g.astype(np.float32)[:, None]
 
     def bands(self, x):
         lo, self.zl = signal.sosfilt(SOS_LO, x, axis=0, zi=self.zl)
@@ -509,7 +674,7 @@ class Engine:
         self.trans = None
         self.running = False
         self.volume = 0.9
-        self.fx_on = True
+        self.fx_on = False          # riser e impacto: apagados por defecto (suenan forzados)
         self.echo = Echo()
         self.fx_buf = None
         self.last_move = None
@@ -540,12 +705,14 @@ class Engine:
                 return
             a, b = self.cur.t.info, self.nxt.t.info
             P = a.period
-            ok = compat(a.bpm, b.bpm, self.plan.limit)
-            self.plan.move = "bass_swap" if ok else "echo_out"
-            self.plan.pre = MOVES[self.plan.move]["pre"]
+            ok = compat(a, b, self.plan.limit)
+            self.plan.move = "bass_swap" if ok else "free_blend"
+            self.plan.pre = 0
             self.plan.beats = 8 if ok else 0
-            k = math.ceil((self.cur.pos / SR + 0.4 + self.plan.pre * P - a.t0) / P)
-            k += (a.cue_k - k) % 4
+            self.plan.secs = 0.0 if ok else 4.0
+            k = math.ceil((self.cur.pos / SR + 0.4 - a.t0) / P)
+            if a.conf >= CONF_MIN:
+                k += (a.cue_k - k) % 4
             self.plan.mix_src = (a.t0 + k * P) * SR
 
     def reset(self):
@@ -565,17 +732,24 @@ class Engine:
             r = a_eff * m / B.t.info.bpm
             if best is None or abs(r - 1) < abs(best - 1):
                 best = r
-        ok = abs(best - 1) <= pl.limit
-        move, pre = pl.move, pl.pre
-        if MOVES[move]["sync"] and not ok:
-            move, pre = "echo_out", MOVES["echo_out"]["pre"]
-        B.rate = best if ok else 1.0
-        Pw = 60.0 / a_eff * SR            # muestras por beat (tiempo real)
+        ok = abs(best - 1) <= pl.limit and A.t.info.conf >= CONF_MIN and B.t.info.conf >= CONF_MIN
+        move, pre, secs = pl.move, pl.pre, pl.secs
+        if MOVES[move]["sync"] and not ok:      # los tempos ya no calzan: mezcla libre en vez de forzar beats
+            move, pre, secs = "free_blend", 0, 7.0
+        spec = MOVES[move]
+        B.rate = best if (ok and move != "free_blend") else 1.0
+        Pw = 60.0 / a_eff * SR                  # muestras por beat (tiempo real)
         T = Transition()
-        T.move, T.sync = move, MOVES[move]["sync"]
+        T.move, T.sync, T.ov, T.Pw = move, spec["sync"], spec["ov"], Pw
         T.pre_n = int(pre * Pw)
-        T.total = int(pl.beats * Pw) if T.sync else 0
-        T.end = T.total
+        if T.ov:                                 # nunca pasarse del final del tema saliente
+            room = (A.t.info.play_end * SR - pl.mix_src) / A.rate - 0.3 * SR
+            total = pl.beats * Pw if spec["sync"] else secs * SR
+            T.total = int(max(0.5 * SR, min(total, room)))
+            T.end = T.total
+        else:
+            T.total = 0
+            T.end = int(0.15 * Pw) if move == "echo_out" else 256
         T.tf = -int(round(rem))
         B.pos = pl.cue_src + T.tf * B.rate
         T.Psrc = A.t.info.period * SR
@@ -583,7 +757,8 @@ class Engine:
         T.hz = np.zeros((1, 2, 2))
         T.nz = np.zeros((1, 2, 2))
         T.lz = np.zeros((1, 2, 2))
-        T.matched = ok
+        T.bz = np.zeros((1, 2, 2))
+        T.matched = ok and spec["sync"]
         if move == "echo_out":
             self.echo.arm(0.75 * Pw)
         self.last_move = move
@@ -598,10 +773,18 @@ class Engine:
             A = self.cur
             if A is None or not self.running:
                 return out
+            end_src = A.t.info.play_end * SR
             if self.trans is None and self.nxt is not None and self.plan is not None:
-                pre_wall = self.plan.pre * A.t.info.period * SR / A.rate
-                if (self.plan.mix_src - A.pos) / A.rate <= pre_wall + n:
+                remain = (end_src - A.pos) / A.rate / SR
+                pl = self.plan
+                if remain < 1.2:                 # último recurso anti-silencio: el tema se acaba, entra el siguiente ya
+                    pl.move, pl.pre, pl.beats, pl.secs = "free_blend", 0, 0, max(0.6, remain - 0.2)
+                    pl.mix_src = A.pos
                     self._begin()
+                else:
+                    pre_wall = pl.pre * A.t.info.period * SR / A.rate
+                    if (pl.mix_src - A.pos) / A.rate <= pre_wall + n:
+                        self._begin()
             T = self.trans
             send = None
             boom_at = None
@@ -611,7 +794,7 @@ class Engine:
                 out = lo + mi + hi
                 step = 0.01 * n / SR     # el tempo vuelve suavemente a su velocidad original
                 A.rate += float(np.clip(1.0 - A.rate, -step, step))
-                if A.pos >= len(A.t.audio) - 2:
+                if A.pos >= end_src:
                     self.cur = None
                 tele = dict(ga=(1, 1, 1), gb=(0, 0, 0), la=float(np.abs(out).max()), lb=0.0, xf=0.0,
                             sync=False)
@@ -629,7 +812,7 @@ class Engine:
                     sa = A.read(n)
                 la, ma, ha = A.bands(sa)
                 lb, mb, hb = B.bands(B.read(n))
-                if T.sync:
+                if T.ov:
                     p = np.clip(f / max(T.total, 1), 0, 1)
                     ga, gb = curves(mv, p)
                     sumA = la * ga[0][:, None] + ma * ga[1][:, None] + ha * ga[2][:, None]
@@ -638,10 +821,20 @@ class Engine:
                     dga = (float(ga[0][k]), float(ga[1][k]), float(ga[2][k]))
                     dgb = (float(gb[0][k]), float(gb[1][k]), float(gb[2][k]))
                     xf = float(gb[1][k] / (ga[1][k] + gb[1][k] + 1e-9))
+                    if mv == "filter_blend":     # el saliente se va "apagando" con un filtro y el nuevo se abre
+                        pm = float(p[n // 2])
+                        fcA = 20.0 * (2500.0 / 20.0) ** float(smooth(pm, 0.30, 0.95))
+                        sumA, T.hz = signal.sosfilt(rbj("hp", fcA, 1.0), sumA, axis=0, zi=T.hz)
+                        fcB = 300.0 * (18000.0 / 300.0) ** float(smooth(pm, 0.0, 0.55))
+                        sumB, T.bz = signal.sosfilt(rbj("lp", fcB, 0.8), sumB, axis=0, zi=T.bz)
+                        sumA, sumB = sumA.astype(np.float32), sumB.astype(np.float32)
+                        fx = "FILTRO"
                 else:
                     sumA = la + ma + ha
                     prog = float(np.clip((f[n // 2] + T.pre_n) / max(T.pre_n, 1), 0, 1))
                     dga = (1.0, 1.0, 1.0)
+                    gateA = np.clip(1 - f / (0.004 * SR), 0, 1)
+                    gateB = np.clip((f + 1) / (0.0015 * SR), 0, 1)
                     if mv in ("filter_drop", "roll_drop"):
                         top = 4000.0 if mv == "filter_drop" else 1500.0
                         fc = 40.0 * (top / 40.0) ** prog
@@ -655,8 +848,13 @@ class Engine:
                             noise, T.nz = signal.sosfilt(rbj("hp", 800 + 8000 * prog, 0.8), noise, axis=0, zi=T.nz)
                             sumA = sumA + noise.astype(np.float32)
                     elif mv == "echo_out":
-                        lvl = smooth(np.clip((f + T.pre_n) / max(T.pre_n, 1), 0, 1), 0.25, 0.75) * (f < 0)
+                        # el saliente se apaga en ~1 beat mientras su eco sigue sonando; el nuevo entra suave
+                        lvl = smooth(np.clip((f + T.pre_n) / max(T.pre_n, 1), 0, 1), 0.1, 0.5) * (f < 0)
                         send = (sumA * lvl[:, None]).astype(np.float32)
+                        ff = f.astype(np.float64)
+                        gateA = 1.0 - smooth(ff, -1.25 * T.Pw, 0.0)
+                        gateB = smooth(ff, 0.0, 0.12 * T.Pw)
+                        dga = (float(gateA[-1]),) * 3
                         fx = "ECHO"
                     elif mv in ("brake", "backspin"):
                         rr = float(np.clip(r[n // 2], 0, 1))
@@ -668,39 +866,36 @@ class Engine:
                         else:
                             u = np.clip((f + T.pre_n) / max(T.pre_n, 1), 0, 1)
                             sumA = sumA * np.clip(1 - (u - 0.55) / 0.40, 0, 1)[:, None]
-                            dga = (1.0, 1.0, 1.0)
                         fx = "PLATO"
                     if mv == "roll_drop" and prog > 0:
                         fx = "ROLL"
-                    gateA = np.clip(1 - f / (0.004 * SR), 0, 1)
-                    gateB = np.clip((f + 1) / (0.0015 * SR), 0, 1)
                     sumA = sumA * gateA[:, None]
                     sumB = (lb + mb + hb) * gateB[:, None]
+                    gB = float(gateB[-1])
+                    xf = gB
+                    dgb = (gB, gB, gB)
                     if f[0] >= 0:
-                        dga, dgb, xf = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0), 1.0
-                    else:
-                        dgb = (1.0, 1.0, 1.0) if f[-1] >= 0 else (0.0, 0.0, 0.0)
-                        xf = 1.0 if f[-1] >= 0 else 0.0
+                        dga = (0.0, 0.0, 0.0)
                     if T.tf <= 0 < T.tf + n and mv in ("filter_drop", "roll_drop", "backspin") and self.fx_on:
                         boom_at = -T.tf
                 out = (sumA + sumB).astype(np.float32)
                 tele = dict(ga=dga, gb=dgb, la=float(np.abs(sumA).max()), lb=float(np.abs(sumB).max()),
-                            xf=xf, sync=T.matched and T.sync, ra=float(A.rate), rb=float(B.rate))
+                            xf=xf, sync=T.matched, ra=float(A.rate), rb=float(B.rate))
                 T.tf += n
-                if T.tf >= T.end and (T.sync or T.tf > 0):
+                if T.tf >= T.end:
                     self.cur, self.nxt, self.plan, self.trans = B, None, None, None
-            # eco que sigue sonando aunque el tema saliente ya se cortó
+            # eco que sigue sonando aunque el tema saliente ya se apagó
             e = self.echo
             if e.active:
                 wet = e.process(send if send is not None else np.zeros((n, 2), np.float32))
-                out = out + wet * 0.85
+                out = out + wet * 1.0
                 pk = float(np.abs(wet).max())
                 e.quiet = e.quiet + n if (send is None and pk < 2e-3) else 0
                 if e.quiet > SR:
                     e.active = False
                 if pk > 0.01 and self.trans is None:
                     fx = "ECO"
-            # impacto en el drop
+            # impacto en el drop (solo con "Efectos de DJ" activado)
             off = 0
             if boom_at is not None:
                 self.fx_buf, off = BOOM, int(boom_at)
@@ -755,6 +950,9 @@ class Entry:
         self.info = None
         self.played = False
         self.genre = "general"
+        self.vid = None          # id de YouTube (para SponsorBlock)
+        self.cuts = None         # tramos no musicales de YouTube (None = sin consultar, False = no hay)
+        self.cuts_used = None
 
 
 class DJ:
@@ -766,6 +964,7 @@ class DJ:
         self.genre_sel = "auto"
         self.smart = True
         self.repeat = True
+        self.clean = True
         self.playing = False
         self.now = None
         self.message = ""
@@ -842,8 +1041,15 @@ class DJ:
 
     def set_genre(self, sel):
         self.genre_sel = sel
+        self._reanalyze()
+
+    def set_clean(self, v):
+        self.clean = bool(v)
+        self._reanalyze()
+
+    def _reanalyze(self):
         for e in self.entries:
-            if e.status in ("listo", "error") and e is not self.now:
+            if e.status in ("listo", "error") and e is not self.now and e.path:
                 e.status = "en cola"
                 self.pool.submit(self._prepare, e)
 
@@ -851,11 +1057,19 @@ class DJ:
         try:
             if e.is_url and not e.path:
                 e.status = "descargando"
-                e.path, e.title = download_youtube(e.src)
+                e.path, e.title, e.vid = download_youtube(e.src)
+            if self.clean and e.vid and e.cuts is None:
+                e.status = "revisando video"
+                e.cuts = sponsorblock_cuts(e.vid) or False
             e.status = "analizando"
             e.genre = self.entry_genre(e)
-            e.info = analyze(e.path, PROFILES[e.genre])
+            e.cuts_used = (e.cuts or None) if self.clean else None
+            e.info = analyze(e.path, PROFILES[e.genre], self.clean, e.cuts_used)
             e.status = "listo"
+            i = e.info
+            if self.clean and (i.trim_lead > 3 or i.trim_tail > 3 or e.cuts_used):
+                self.log("«%s»: limpiado (intro %s, final %s%s)" % (
+                    e.title[:40], fmt(i.trim_lead), fmt(i.trim_tail), ", partes no musicales quitadas" if e.cuts_used else ""))
         except Exception as ex:
             e.status = "error"
             self.log("Error con %s: %s" % (e.title, ex))
@@ -880,7 +1094,7 @@ class DJ:
         return min(c, key=cost)
 
     def _load(self, e):
-        audio = decode(e.path, SR, 2)
+        audio = apply_cuts(decode(e.path, SR, 2), SR, e.cuts_used)
         e.played = True
         e.status = "siguiente"
         return TrackData(e, e.info, audio)
@@ -902,16 +1116,26 @@ class DJ:
                     continue
                 if cur is None:
                     e = self.pick(None)
-                    if e:
-                        eng.start(self._load(e))
+                    td = self._safe_load(e) if e else None
+                    if td:
+                        eng.start(td)
                         self.output.start()
                 elif eng.nxt is None and eng.trans is None:
                     e = self.pick(cur.t.info)
-                    if e:
-                        td = self._load(e)
+                    td = self._safe_load(e) if e else None
+                    if td:
                         eng.queue_next(td, PROFILES[self.entry_genre(e)])
             except Exception as ex:
                 self.log("Error: %s" % ex)
+
+    def _safe_load(self, e):
+        """Si un archivo no se puede abrir, se salta y la fiesta sigue."""
+        try:
+            return self._load(e)
+        except Exception as ex:
+            e.status, e.played = "error", True
+            self.log("No pude abrir %s: %s" % (e.title, ex))
+            return None
 
     def play(self):
         self.playing = True
@@ -987,13 +1211,16 @@ def run_gui():
     opts.pack(fill="x")
     smart = tk.BooleanVar(value=True)
     rep = tk.BooleanVar(value=True)
-    fxv = tk.BooleanVar(value=True)
+    fxv = tk.BooleanVar(value=False)
+    cleanv = tk.BooleanVar(value=True)
     ttk.Checkbutton(opts, text="Orden inteligente (BPM y energía)", variable=smart,
                     command=lambda: setattr(dj, "smart", smart.get())).pack(side="left")
     ttk.Checkbutton(opts, text="Repetir lista", variable=rep,
                     command=lambda: setattr(dj, "repeat", rep.get())).pack(side="left", padx=12)
     ttk.Checkbutton(opts, text="Efectos de DJ (riser e impacto)", variable=fxv,
                     command=lambda: setattr(dj.engine, "fx_on", fxv.get())).pack(side="left")
+    ttk.Checkbutton(opts, text="Limpiar videoclips", variable=cleanv,
+                    command=lambda: dj.set_clean(cleanv.get())).pack(side="left", padx=12)
 
     cv = tk.Canvas(root, width=900, height=300, bg=BG, highlightthickness=0)
     cv.pack(padx=10, pady=6)

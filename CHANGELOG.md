@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.3.0 · 26 de noviembre de 2026
+
+Probando rock y techno aparecieron dos problemas: cortes bruscos entre canciones y, a veces, silencio. Además los videoclips traían diálogos, escenas y aplausos pegados a la canción. Esta versión se dedica a eso.
+
+- las mezclas ahora superponen los dos temas (EQ, cambio de graves, filtro); si los tempos no calzan pasa a una mezcla libre más larga en vez de forzar los beats
+- si un tema se está por terminar sin mezcla planeada, el siguiente entra igual: no queda silencio
+- se sacaron de los perfiles las técnicas que cortan en seco (corte, freno, backspin) y el roll del techengue, que se notaban forzadas
+- echo out más corto y suave; riser e impacto pasan a venir apagados (la casilla Efectos de DJ los activa)
+- limpieza de videoclips: recorta la intro hablada, las escenas y el final sin música buscando dónde la canción tiene beats estables
+- en YouTube también usa las marcas de partes sin música de SponsorBlock
+- no quita ruido de fondo que esté dentro de la propia canción
+
 ## 0.2.0 · 26 de noviembre de 2026
 
 Con esta versión deja de sonar a fundido automático y empieza a parecerse a alguien tocando en una mesa. También entran las playlists de YouTube.
