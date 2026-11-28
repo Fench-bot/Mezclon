@@ -2,6 +2,15 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.7.0 · 28 de noviembre de 2026
+
+Los botones estaban todos mezclados con las opciones. Se ordenó la ventana y las opciones que no hace falta tocar cada vez se movieron a una pantalla propia.
+
+- Configuración se abre dentro de la misma ventana, no en una nueva
+- ahí van orden inteligente, repetir lista, efectos de DJ, limpiar videoclips, carpeta de guardado y pantalla completa
+- las opciones se guardan y se recuerdan al volver a abrir (~/.dj_inteligente/config.json)
+- Eliminar, Guardar selección, Guardar todo y Limpiar lista pasan a la barra de la lista
+
 ## 0.6.0 · 28 de noviembre de 2026
 
 Al importar varias carpetas o playlists es normal que se cuele el mismo tema dos veces. Ahora el programa se da cuenta.

@@ -13,6 +13,7 @@ Un DJ que mezcla en tiempo real tus canciones (mp3, mp4, carpetas, links y playl
 Todo lo "ajustable" está en PROFILES y MOVES.
 """
 import os
+import json
 import sys
 import math
 import time
@@ -1485,6 +1486,33 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 # Interfaz: mesa de DJ
 # ---------------------------------------------------------------------------
+CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".dj_inteligente", "config.json")
+DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True}
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    try:
+        with open(CONFIG_PATH, encoding="utf8") as f:
+            data = json.load(f)
+        for k in DEFAULTS:
+            if k in data and type(data[k]) is type(DEFAULTS[k]):
+                cfg[k] = data[k]
+    except Exception:
+        pass
+    return cfg
+
+
+def save_config(cfg):
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
 BG, PANEL, TXT, DIM = "#101218", "#1a1d26", "#e9ecf2", "#6f7788"
 SIDE_COLOR = ("#19e6ff", "#ff3bd4")
 
@@ -1553,36 +1581,34 @@ def run_gui():
     root.option_add("*TCombobox*Listbox.background", PANEL)
     root.option_add("*TCombobox*Listbox.foreground", TXT)
 
+    cfg = load_config()
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
     ttk.Button(top, text="Agregar archivos", command=lambda: add_files()).pack(side="left", padx=2)
     ttk.Button(top, text="Agregar carpeta", command=lambda: add_folder()).pack(side="left", padx=2)
     ttk.Button(top, text="Link YouTube / Playlist", command=lambda: add_url()).pack(side="left", padx=2)
-    ttk.Button(top, text="Limpiar", command=lambda: dj.clear()).pack(side="left", padx=2)
 
+    cfgbtn = ttk.Button(top, text="⚙ Configuración", width=14, command=lambda: show_settings(not view["settings"]))
+    cfgbtn.pack(side="right", padx=(10, 2))
     names = ["Automático (según la carpeta)"] + [PROFILES[k]["nombre"] for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
-    genre = ttk.Combobox(top, values=names, state="readonly", width=28)
+    genre = ttk.Combobox(top, values=names, state="readonly", width=25)
     genre.current(0)
     genre.pack(side="right")
     ttk.Label(top, text="Género:").pack(side="right", padx=4)
     genre.bind("<<ComboboxSelected>>", lambda ev: dj.set_genre(keys[genre.current()]))
 
-    opts = ttk.Frame(root, padding=(8, 0))
-    opts.pack(fill="x")
-    smart = tk.BooleanVar(value=True)
-    rep = tk.BooleanVar(value=True)
-    fxv = tk.BooleanVar(value=False)
-    cleanv = tk.BooleanVar(value=True)
-    ttk.Checkbutton(opts, text="Orden inteligente (BPM y energía)", variable=smart,
-                    command=lambda: setattr(dj, "smart", smart.get())).pack(side="left")
-    ttk.Checkbutton(opts, text="Repetir lista", variable=rep,
-                    command=lambda: setattr(dj, "repeat", rep.get())).pack(side="left", padx=12)
-    ttk.Checkbutton(opts, text="Efectos de DJ (riser e impacto)", variable=fxv,
-                    command=lambda: setattr(dj.engine, "fx_on", fxv.get())).pack(side="left")
-    ttk.Checkbutton(opts, text="Limpiar videoclips", variable=cleanv,
-                    command=lambda: dj.set_clean(cleanv.get())).pack(side="left", padx=12)
-    ttk.Button(opts, text="Eliminar selección", command=lambda: delete_sel()).pack(side="right", padx=2)
+    smart = tk.BooleanVar(value=cfg["smart"])
+    rep = tk.BooleanVar(value=cfg["repeat"])
+    fxv = tk.BooleanVar(value=cfg["fx"])
+    cleanv = tk.BooleanVar(value=cfg["clean"])
+    askv = tk.BooleanVar(value=cfg["ask_dir"])
+    dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
+    view = {"settings": False}
+
+    def persist():
+        save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
+                     "save_dir": last_dir["v"], "ask_dir": askv.get()})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     status = ttk.Label(root, text="", foreground="#9aa3b5")
@@ -1594,8 +1620,6 @@ def run_gui():
     pbtn.pack(side="left", padx=2)
     ttk.Button(ctl, text="■ Detener", command=dj.stop).pack(side="left", padx=2)
     ttk.Button(ctl, text="⏭ Mezclar ya", command=dj.engine.skip).pack(side="left", padx=2)
-    ttk.Button(ctl, text="Guardar selección", command=lambda: save_sel()).pack(side="left", padx=(16, 2))
-    ttk.Button(ctl, text="Guardar todo", command=lambda: save_all()).pack(side="left", padx=2)
     ttk.Label(ctl, text="Volumen").pack(side="right")
     vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=140,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
@@ -1615,6 +1639,13 @@ def run_gui():
     for c, txt, w in (("t", "Título", 500), ("g", "Género", 110), ("b", "BPM", 70), ("s", "Estado", 130)):
         tree.heading(c, text=txt)
         tree.column(c, width=w, anchor="w", stretch=(c == "t"))
+    tbar = ttk.Frame(tf)
+    tbar.pack(side="top", fill="x", pady=(0, 4))
+    ttk.Label(tbar, text="Lista de canciones", foreground=DIM).pack(side="left", padx=2)
+    ttk.Button(tbar, text="Limpiar lista", command=lambda: dj.clear()).pack(side="right", padx=2)
+    ttk.Button(tbar, text="Guardar todo", command=lambda: save_all()).pack(side="right", padx=2)
+    ttk.Button(tbar, text="Guardar selección", command=lambda: save_sel()).pack(side="right", padx=2)
+    ttk.Button(tbar, text="Eliminar selección", command=lambda: delete_sel()).pack(side="right", padx=2)
     sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
@@ -1645,16 +1676,21 @@ def run_gui():
                                         "¿Querés agregar TODA la playlist?\n(No = solo ese video)")
         dj.add_url(u, whole)
 
-    last_dir = {"v": os.path.join(os.path.expanduser("~"), "Music")}
+    last_dir = {"v": cfg["save_dir"]}
 
     def do_save(entries):
         web = [e for e in entries if e.is_url]
         if not web:
             messagebox.showinfo("Guardar música", "Esas canciones ya son archivos de tu computadora: no hace falta guardarlas.")
             return
-        d = filedialog.askdirectory(title="Elegí la carpeta donde guardar la música", initialdir=last_dir["v"])
+        if askv.get() or not os.path.isdir(last_dir["v"]):
+            d = filedialog.askdirectory(title="Elegí la carpeta donde guardar la música", initialdir=last_dir["v"])
+        else:
+            d = last_dir["v"]
         if d:
             last_dir["v"] = d
+            persist()
+            dirlbl.config(text=d)
             dj.save_entries(web, d)
 
     def save_sel():
@@ -1690,6 +1726,93 @@ def run_gui():
     tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() else None)
     tree.bind("<Button-3>", popup)
     tree.bind("<Button-2>", popup)
+
+    # ---------- configuración: ocupa el lugar de la mesa, sin abrir otra ventana
+    setf = ttk.Frame(root)
+    setf.columnconfigure(0, weight=1, uniform="c")
+    setf.columnconfigure(1, weight=1, uniform="c")
+    DESC = "#9aa3b5"
+    import tkinter.font as tkfont
+    fh1 = tkfont.Font(font="TkDefaultFont"); fh1.configure(weight="bold")
+    fh2 = tkfont.Font(font="TkDefaultFont"); fh2.configure(weight="bold")
+    hbase = {"f1": 1.5, "f2": 1.15}
+
+    def section(parent, col, title):
+        f = ttk.Frame(parent, padding=(14, 6))
+        f.grid(row=0, column=col, sticky="nsew", padx=6, pady=4)
+        ttk.Label(f, text=title, font=fh2, foreground="#7fd4ff").pack(anchor="w", pady=(0, 8))
+        return f
+
+    def option(parent, text, var, desc, cmd):
+        ttk.Checkbutton(parent, text=text, variable=var, command=cmd).pack(anchor="w")
+        ttk.Label(parent, text=desc, foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
+
+    ttk.Label(setf, text="Configuración", font=fh1).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+    cols = ttk.Frame(setf)
+    cols.grid(row=1, column=0, columnspan=2, sticky="nsew")
+    cols.columnconfigure(0, weight=1, uniform="c")
+    cols.columnconfigure(1, weight=1, uniform="c")
+
+    def on_smart():
+        dj.smart = smart.get(); persist()
+
+    def on_rep():
+        dj.repeat = rep.get(); persist()
+
+    def on_fx():
+        dj.engine.fx_on = fxv.get(); persist()
+
+    def on_clean():
+        dj.set_clean(cleanv.get()); persist()
+
+    mixf = section(cols, 0, "Mezcla")
+    option(mixf, "Orden inteligente (BPM y energía)", smart,
+           "El DJ elige la siguiente canción según tempo y energía. Si lo apagás, suenan en el orden de la lista.", on_smart)
+    option(mixf, "Repetir lista", rep, "Cuando terminan todas las canciones, vuelve a empezar (sin repetir la que acaba de sonar).", on_rep)
+    option(mixf, "Efectos de DJ (riser e impacto)", fxv, "Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias.", on_fx)
+    option(mixf, "Limpiar videoclips", cleanv, "Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones.", on_clean)
+
+    sf = section(cols, 1, "Guardado y pantalla")
+    ttk.Label(sf, text="Carpeta para guardar la música descargada:").pack(anchor="w")
+    dirlbl = ttk.Label(sf, text=last_dir["v"], foreground=DESC, wraplength=380, justify="left")
+    dirlbl.pack(anchor="w", pady=(2, 4))
+
+    def pick_dir():
+        d = filedialog.askdirectory(title="Carpeta para guardar la música", initialdir=last_dir["v"])
+        if d:
+            last_dir["v"] = d
+            dirlbl.config(text=d)
+            persist()
+
+    ttk.Button(sf, text="Cambiar carpeta…", command=pick_dir).pack(anchor="w", pady=(0, 8))
+    option(sf, "Preguntar la carpeta cada vez que guardo", askv,
+           "Apagado = «Guardar selección» y «Guardar todo» usan siempre la carpeta de arriba, sin preguntar.", persist)
+    ttk.Button(sf, text="Pantalla completa (F11)",
+               command=lambda: set_fullscreen(not bool(root.attributes("-fullscreen")))).pack(anchor="w", pady=(0, 10))
+
+    def reset_defaults():
+        for v, k in ((smart, "smart"), (rep, "repeat"), (fxv, "fx"), (cleanv, "clean"), (askv, "ask_dir")):
+            v.set(DEFAULTS[k])
+        last_dir["v"] = DEFAULTS["save_dir"]
+        dirlbl.config(text=last_dir["v"])
+        dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
+        dj.set_clean(cleanv.get())
+        persist()
+
+    ttk.Button(sf, text="Restaurar valores originales", command=reset_defaults).pack(anchor="w", pady=(6, 0))
+    ttk.Label(setf, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
+                         "La música sigue sonando mientras estás acá.", foreground=DESC).grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+
+    def show_settings(v):
+        view["settings"] = v
+        if v:
+            mid.pack_forget()
+            setf.pack(fill="both", expand=True, padx=10, pady=4)
+            cfgbtn.config(text="← Volver")
+        else:
+            setf.pack_forget()
+            mid.pack(fill="both", expand=True, padx=10, pady=4)
+            cfgbtn.config(text="⚙ Configuración")
 
     # ---------- dibujo de la mesa
     vu = [[0.0, 0.0], [0.0, 0.0]]     # nivel suavizado [izquierda, derecha] de cada deck
@@ -1857,6 +1980,12 @@ def run_gui():
                 pass
         st.configure("Treeview", rowheight=int(22 * f))
         st.configure("TButton", padding=int(5 * f))
+        try:
+            b = abs(base_fonts["TkDefaultFont"])
+            fh1.configure(size=max(8, int(round(b * f * hbase["f1"]))))
+            fh2.configure(size=max(8, int(round(b * f * hbase["f2"]))))
+        except Exception:
+            pass
         for c, w in (("g", 110), ("b", 70), ("s", 130)):
             tree.column(c, width=int(w * f), stretch=False)
 
@@ -1873,7 +2002,7 @@ def run_gui():
     root.minsize(900, 600)
     root.bind("<Configure>", on_resize)
     root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
-    root.bind("<Escape>", lambda ev: set_fullscreen(False))
+    root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else show_settings(False))
 
     root.protocol("WM_DELETE_WINDOW", on_close)
     refresh_table()
