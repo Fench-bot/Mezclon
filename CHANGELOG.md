@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.5.0 · 27 de noviembre de 2026
+
+Dos cosas de la interfaz, sin tocar el estilo que ya estaba.
+
+- la ventana se adapta al tamaño: mesa, letras, botones y lista escalan en pantalla completa o en cualquier monitor
+- F11 para pantalla completa, Esc para salir
+- los medidores de cada plato muestran izquierda y derecha por separado en lugar de una sola barra
+
 ## 0.4.0 · 26 de noviembre de 2026
 
 Hasta acá la única forma de frenar el set era Detener, que borraba todo y volvía a empezar.

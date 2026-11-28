@@ -726,7 +726,7 @@ class Engine:
         self.fx_buf = None
         self.last_move = None
         self.rng = np.random.default_rng()
-        self.tele = dict(move="", move_t=0.0, ga=(1, 1, 1), gb=(0, 0, 0), la=0.0, lb=0.0,
+        self.tele = dict(move="", move_t=0.0, ga=(1, 1, 1), gb=(0, 0, 0), la=(0.0, 0.0), lb=(0.0, 0.0),
                          sync=False, fx="", xf=0.0, ra=1.0, rb=1.0)
 
     # -- control
@@ -846,7 +846,7 @@ class Engine:
                 A.rate += float(np.clip(1.0 - A.rate, -step, step))
                 if A.pos >= end_src:
                     self.cur = None
-                tele = dict(ga=(1, 1, 1), gb=(0, 0, 0), la=float(np.abs(out).max()), lb=0.0, xf=0.0,
+                tele = dict(ga=(1, 1, 1), gb=(0, 0, 0), la=tuple(float(v) for v in np.abs(out).max(axis=0)), lb=(0.0, 0.0), xf=0.0,
                             sync=False)
             else:
                 B = self.nxt
@@ -929,7 +929,8 @@ class Engine:
                     if T.tf <= 0 < T.tf + n and mv in ("filter_drop", "roll_drop", "backspin") and self.fx_on:
                         boom_at = -T.tf
                 out = (sumA + sumB).astype(np.float32)
-                tele = dict(ga=dga, gb=dgb, la=float(np.abs(sumA).max()), lb=float(np.abs(sumB).max()),
+                tele = dict(ga=dga, gb=dgb, la=tuple(float(v) for v in np.abs(sumA).max(axis=0)),
+                            lb=tuple(float(v) for v in np.abs(sumB).max(axis=0)),
                             xf=xf, sync=T.matched, ra=float(A.rate), rb=float(B.rate))
                 T.tf += n
                 if T.tf >= T.end:
@@ -1263,6 +1264,41 @@ BG, PANEL, TXT, DIM = "#101218", "#1a1d26", "#e9ecf2", "#6f7788"
 SIDE_COLOR = ("#19e6ff", "#ff3bd4")
 
 
+class _G:
+    """Dibuja en coordenadas lógicas (900x300) escaladas al tamaño real del canvas: la mesa se adapta a cualquier pantalla."""
+
+    def __init__(self, cv):
+        self.cv, self.s, self.ox, self.oy = cv, 1.0, 0.0, 0.0
+
+    def fit(self, w, h):
+        self.s = max(0.3, min(w / 900.0, h / 300.0))
+        self.ox, self.oy = (w - 900 * self.s) / 2, (h - 300 * self.s) / 2
+
+    def _c(self, c):
+        return [(self.ox if i % 2 == 0 else self.oy) + v * self.s for i, v in enumerate(c)]
+
+    def _kw(self, kw, text=False):
+        kw = dict(kw)
+        if "width" in kw:
+            kw["width"] = max(1, int(round(kw["width"] * self.s)))
+        f = kw.get("font", ("TkDefaultFont", 9) if text else None)
+        if f:
+            kw["font"] = (f[0], max(6, int(round(f[1] * self.s)))) + tuple(f[2:])
+        return kw
+
+    def create_rectangle(self, *c, **kw):
+        return self.cv.create_rectangle(*self._c(c), **self._kw(kw))
+
+    def create_oval(self, *c, **kw):
+        return self.cv.create_oval(*self._c(c), **self._kw(kw))
+
+    def create_line(self, *c, **kw):
+        return self.cv.create_line(*self._c(c), **self._kw(kw))
+
+    def create_text(self, *c, **kw):
+        return self.cv.create_text(*self._c(c), **self._kw(kw, True))
+
+
 def run_gui():
     import tkinter as tk
     from tkinter import ttk, filedialog, simpledialog, messagebox
@@ -1322,17 +1358,11 @@ def run_gui():
     ttk.Checkbutton(opts, text="Limpiar videoclips", variable=cleanv,
                     command=lambda: dj.set_clean(cleanv.get())).pack(side="left", padx=12)
 
-    cv = tk.Canvas(root, width=900, height=300, bg=BG, highlightthickness=0)
-    cv.pack(padx=10, pady=6)
-
-    tree = ttk.Treeview(root, columns=("t", "g", "b", "s"), show="headings", height=9)
-    for c, txt, w in (("t", "Título", 500), ("g", "Género", 110), ("b", "BPM", 70), ("s", "Estado", 120)):
-        tree.heading(c, text=txt)
-        tree.column(c, width=w, anchor="w")
-    tree.pack(fill="both", expand=True, padx=10, pady=4)
-
+    # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
+    status = ttk.Label(root, text="", foreground="#9aa3b5")
+    status.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
     ctl = ttk.Frame(root, padding=8)
-    ctl.pack(fill="x")
+    ctl.pack(fill="x", side="bottom")
     ttk.Button(ctl, text="▶ Iniciar", command=dj.play).pack(side="left", padx=2)
     pbtn = ttk.Button(ctl, text="⏸ Pausar", command=lambda: dj.pause())
     pbtn.pack(side="left", padx=2)
@@ -1344,8 +1374,25 @@ def run_gui():
     vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=140,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
     vol.pack(side="right", padx=6)
-    status = ttk.Label(root, text="", foreground="#9aa3b5")
-    status.pack(fill="x", padx=10, pady=(0, 6))
+
+    mid = ttk.Frame(root)
+    mid.pack(fill="both", expand=True, padx=10, pady=4)
+    mid.columnconfigure(0, weight=1)
+    mid.rowconfigure(0, weight=2, uniform="m")
+    mid.rowconfigure(1, weight=1, uniform="m")
+    cv = tk.Canvas(mid, width=900, height=300, bg=BG, highlightthickness=0)
+    cv.grid(row=0, column=0, sticky="nsew", pady=(0, 6))
+    gx = _G(cv)
+    tf = ttk.Frame(mid)
+    tf.grid(row=1, column=0, sticky="nsew")
+    tree = ttk.Treeview(tf, columns=("t", "g", "b", "s"), show="headings", height=6)
+    for c, txt, w in (("t", "Título", 500), ("g", "Género", 110), ("b", "BPM", 70), ("s", "Estado", 130)):
+        tree.heading(c, text=txt)
+        tree.column(c, width=w, anchor="w", stretch=(c == "t"))
+    sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    tree.pack(side="left", fill="both", expand=True)
 
     def add_files():
         ps = filedialog.askopenfilenames(title="Elegí canciones",
@@ -1395,67 +1442,71 @@ def run_gui():
         do_save(list(dj.entries))
 
     # ---------- dibujo de la mesa
-    vu = [0.0, 0.0]
+    vu = [[0.0, 0.0], [0.0, 0.0]]     # nivel suavizado [izquierda, derecha] de cada deck
 
     def knob(cx, cy, r, gain, color, label):
-        cv.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#242836", outline="#3b4256", width=2)
+        gx.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#242836", outline="#3b4256", width=2)
         val = min(1.0, max(0.0, 0.5 * gain))
         a = math.radians(225 - 270 * val)
-        cv.create_line(cx, cy, cx + (r - 3) * math.cos(a), cy - (r - 3) * math.sin(a),
+        gx.create_line(cx, cy, cx + (r - 3) * math.cos(a), cy - (r - 3) * math.sin(a),
                        fill=color, width=3, capstyle="round")
-        cv.create_text(cx, cy + r + 8, text=label, fill=DIM, font=("TkDefaultFont", 7))
+        gx.create_text(cx, cy + r + 8, text=label, fill=DIM, font=("TkDefaultFont", 7))
 
     def draw_deck(side, x0, deck, role, tele_g, level, eng):
         col = SIDE_COLOR[side]
-        cv.create_rectangle(x0, 8, x0 + 350, 292, fill=PANEL, outline="#2a2f3d", width=1)
-        cv.create_text(x0 + 12, 20, text="DECK %d" % (side + 1), fill=col, anchor="w",
+        gx.create_rectangle(x0, 8, x0 + 350, 292, fill=PANEL, outline="#2a2f3d", width=1)
+        gx.create_text(x0 + 12, 20, text="DECK %d" % (side + 1), fill=col, anchor="w",
                        font=("TkDefaultFont", 9, "bold"))
         cx, cy, R = x0 + 120, 156, 92
-        cv.create_oval(cx - R, cy - R, cx + R, cy + R, fill="#0a0b0f", outline="#2a2f3d", width=2)
+        gx.create_oval(cx - R, cy - R, cx + R, cy + R, fill="#0a0b0f", outline="#2a2f3d", width=2)
         for rr in (80, 68, 56, 44):
-            cv.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline="#171a22")
+            gx.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline="#171a22")
         if deck is None:
-            cv.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill="#20232d", outline="")
-            cv.create_text(cx, cy, text="vacío", fill=DIM)
-            vu[side] *= 0.8
+            gx.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill="#20232d", outline="")
+            gx.create_text(cx, cy, text="vacío", fill=DIM)
+            vu[side] = [v * 0.8 for v in vu[side]]
             return
         playing = not (role == "nxt" and (eng.trans is None or eng.trans.tf < 0))
         ang = (deck.pos / SR * 200.0) if playing else 0.0
         for k in (0, 180):
             a = math.radians(-ang + k)
-            cv.create_line(cx + 34 * math.cos(a), cy + 34 * math.sin(a),
+            gx.create_line(cx + 34 * math.cos(a), cy + 34 * math.sin(a),
                            cx + (R - 6) * math.cos(a), cy + (R - 6) * math.sin(a),
                            fill="#cfd3df" if k == 0 else "#4a5062", width=3)
-        cv.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill=col, outline="")
-        cv.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill=BG, outline="")
+        gx.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill=col, outline="")
+        gx.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill=BG, outline="")
         i = deck.t.info
         title = deck.t.entry.title
-        cv.create_text(x0 + 12, 38, text=(title[:44] + "…") if len(title) > 45 else title, fill=TXT,
+        gx.create_text(x0 + 12, 38, text=(title[:44] + "…") if len(title) > 45 else title, fill=TXT,
                        anchor="w", font=("TkDefaultFont", 10, "bold"))
         bpm = i.bpm * max(deck.rate, 0.0)
         tx = x0 + 250
-        cv.create_text(tx, 86, text="%.1f" % bpm, fill=col, font=("TkDefaultFont", 26, "bold"))
-        cv.create_text(tx, 112, text="BPM", fill=DIM, font=("TkDefaultFont", 8))
+        gx.create_text(tx, 86, text="%.1f" % bpm, fill=col, font=("TkDefaultFont", 26, "bold"))
+        gx.create_text(tx, 112, text="BPM", fill=DIM, font=("TkDefaultFont", 8))
         pitch = (deck.rate - 1) * 100
-        cv.create_text(tx, 132, text="%+.1f %%" % pitch, fill=TXT, font=("TkDefaultFont", 10))
-        cv.create_text(tx, 154, text="%s / %s" % (fmt(deck.pos / SR), fmt(i.dur)), fill=DIM)
+        gx.create_text(tx, 132, text="%+.1f %%" % pitch, fill=TXT, font=("TkDefaultFont", 10))
+        gx.create_text(tx, 154, text="%s / %s" % (fmt(deck.pos / SR), fmt(i.dur)), fill=DIM)
         sync_on = bool(eng.tele.get("sync")) and eng.trans is not None
         cue_on = role == "nxt" and eng.trans is None
         for j, (lab, on) in enumerate((("SYNC", sync_on), ("CUE", cue_on))):
             y = 182 + j * 30
-            cv.create_rectangle(tx - 32, y, tx + 32, y + 22, fill=col if on else "#222633", outline="")
-            cv.create_text(tx, y + 11, text=lab, fill=BG if on else DIM, font=("TkDefaultFont", 9, "bold"))
-        # VU
-        vu[side] = max(level, vu[side] * 0.82)
-        lit = int(min(1.0, vu[side] * 1.3) * 14)
-        for s in range(14):
-            y = 262 - s * 14
-            c = col if s < 9 else ("#ffd23b" if s < 12 else "#ff4d4d")
-            cv.create_rectangle(x0 + 318, y, x0 + 334, y + 10, fill=c if s < lit else "#20232d", outline="")
+            gx.create_rectangle(tx - 32, y, tx + 32, y + 22, fill=col if on else "#222633", outline="")
+            gx.create_text(tx, y + 11, text=lab, fill=BG if on else DIM, font=("TkDefaultFont", 9, "bold"))
+        # VU estéreo: una barra por canal (L y R), mismo estilo de segmentos
+        for ch in (0, 1):
+            vu[side][ch] = max(level[ch], vu[side][ch] * 0.82)
+            lit = int(min(1.0, vu[side][ch] * 1.3) * 14)
+            bx = x0 + 300 + ch * 20
+            for sg in range(14):
+                y = 262 - sg * 14
+                c = col if sg < 9 else ("#ffd23b" if sg < 12 else "#ff4d4d")
+                gx.create_rectangle(bx, y, bx + 14, y + 10, fill=c if sg < lit else "#20232d", outline="")
+            gx.create_text(bx + 7, 283, text="LR"[ch], fill=DIM, font=("TkDefaultFont", 7))
 
     def draw_table():
         eng = dj.engine
         cv.delete("all")
+        gx.fit(cv.winfo_width(), cv.winfo_height())
         decks = {}
         if eng.cur is not None:
             decks[eng.cur.side] = (eng.cur, "cur")
@@ -1464,22 +1515,22 @@ def run_gui():
         tele = eng.tele
         cs = eng.cur.side if eng.cur is not None else 0
         gains = {cs: tele.get("ga", (1, 1, 1)), 1 - cs: tele.get("gb", (0, 0, 0))}
-        levels = {cs: tele.get("la", 0.0), 1 - cs: tele.get("lb", 0.0)}
+        levels = {cs: tele.get("la", (0.0, 0.0)), 1 - cs: tele.get("lb", (0.0, 0.0))}
         for side, x0 in ((0, 12), (1, 538)):
             d = decks.get(side)
-            draw_deck(side, x0, d[0] if d else None, d[1] if d else None, gains.get(side), levels.get(side, 0.0), eng)
+            draw_deck(side, x0, d[0] if d else None, d[1] if d else None, gains.get(side), levels.get(side, (0.0, 0.0)), eng)
         # mixer
         mx = 450
-        cv.create_rectangle(374, 8, 526, 292, fill="#161922", outline="#2a2f3d")
+        gx.create_rectangle(374, 8, 526, 292, fill="#161922", outline="#2a2f3d")
         name = tele.get("move", "")
         recent = time.time() - tele.get("move_t", 0) < 10 or eng.trans is not None
         label, lcol = (name, "#ffd23b") if (name and recent) else ("MESA LISTA", DIM)
         if dj.paused:
             label, lcol = "PAUSA", "#ff7a3b"
-        cv.create_text(mx, 26, text=label, fill=lcol,
+        gx.create_text(mx, 26, text=label, fill=lcol,
                        font=("TkDefaultFont", 9, "bold"), width=140)
         fxl = tele.get("fx", "")
-        cv.create_text(mx, 46, text=("● " + fxl) if fxl else "", fill="#ff7a3b", font=("TkDefaultFont", 8, "bold"))
+        gx.create_text(mx, 46, text=("● " + fxl) if fxl else "", fill="#ff7a3b", font=("TkDefaultFont", 8, "bold"))
         for ci, side in enumerate((0, 1)):
             x = 412 + ci * 76
             g = gains.get(side, (0, 0, 0)) if side in decks else (1, 1, 1)
@@ -1490,11 +1541,11 @@ def run_gui():
         pos = pos if cs == 0 else 1 - pos
         if eng.cur is None:
             pos = 0.5
-        cv.create_line(396, 258, 504, 258, fill="#3b4256", width=6, capstyle="round")
+        gx.create_line(396, 258, 504, 258, fill="#3b4256", width=6, capstyle="round")
         hx = 396 + 108 * pos
-        cv.create_rectangle(hx - 8, 244, hx + 8, 272, fill="#d9dde8", outline="#8a91a3")
-        cv.create_line(hx, 246, hx, 270, fill="#10121a", width=2)
-        cv.create_text(mx, 282, text="CROSSFADER", fill=DIM, font=("TkDefaultFont", 7))
+        gx.create_rectangle(hx - 8, 244, hx + 8, 272, fill="#d9dde8", outline="#8a91a3")
+        gx.create_line(hx, 246, hx, 270, fill="#10121a", width=2)
+        gx.create_text(mx, 282, text="CROSSFADER", fill=DIM, font=("TkDefaultFont", 7))
 
     def refresh_table():
         try:
@@ -1531,6 +1582,48 @@ def run_gui():
     def on_close():
         dj.stop()
         root.destroy()
+
+    # ---- la interfaz crece con la ventana (letras, botones y filas) y F11 alterna pantalla completa
+    import tkinter.font as tkfont
+    base_fonts = {}
+    for n in ("TkDefaultFont", "TkHeadingFont", "TkTextFont", "TkMenuFont"):
+        try:
+            base_fonts[n] = tkfont.nametofont(n).cget("size")
+        except Exception:
+            pass
+    ui = {"f": 1.0, "job": None}
+
+    def apply_ui_scale():
+        ui["job"] = None
+        f = max(1.0, min(root.winfo_width() / 920.0, root.winfo_height() / 760.0, 2.4))
+        f = round(f * 10) / 10
+        if f == ui["f"]:
+            return
+        ui["f"] = f
+        for n, sz in base_fonts.items():
+            try:
+                tkfont.nametofont(n).configure(size=(1 if sz >= 0 else -1) * max(6, int(round(abs(sz) * f))))
+            except Exception:
+                pass
+        st.configure("Treeview", rowheight=int(22 * f))
+        st.configure("TButton", padding=int(5 * f))
+        for c, w in (("g", 110), ("b", 70), ("s", 130)):
+            tree.column(c, width=int(w * f), stretch=False)
+
+    def on_resize(ev):
+        if ev.widget is root and ui["job"] is None:
+            ui["job"] = root.after(120, apply_ui_scale)
+
+    def set_fullscreen(v):
+        try:
+            root.attributes("-fullscreen", v)
+        except Exception:
+            pass
+
+    root.minsize(900, 600)
+    root.bind("<Configure>", on_resize)
+    root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
+    root.bind("<Escape>", lambda ev: set_fullscreen(False))
 
     root.protocol("WM_DELETE_WINDOW", on_close)
     refresh_table()
