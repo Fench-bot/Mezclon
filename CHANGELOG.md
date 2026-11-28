@@ -2,6 +2,15 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.6.0 · 28 de noviembre de 2026
+
+Al importar varias carpetas o playlists es normal que se cuele el mismo tema dos veces. Ahora el programa se da cuenta.
+
+- detecta repetidas al agregar: por id de YouTube, por archivo, por título (ignora cosas como Official Video, HD o números de pista) y, una vez analizadas, por el sonido, así que atrapa el mismo tema subido con otro nombre
+- avisa abajo cuáles omitió
+- el DJ no elige como siguiente un tema igual al que está sonando
+- se pueden eliminar canciones de la lista (botón, tecla Supr o clic derecho), también la que suena o la que está en cola
+
 ## 0.5.0 · 27 de noviembre de 2026
 
 Dos cosas de la interfaz, sin tocar el estilo que ya estaba.

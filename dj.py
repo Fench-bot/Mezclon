@@ -21,6 +21,7 @@ import threading
 import subprocess
 import re
 import shutil
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
 
@@ -373,6 +374,11 @@ def analyze(path, prof, clean=True, cuts=None):
     lflux = np.zeros(nfr)
     rms = np.zeros(nfr)
     bands = np.zeros((nfr, 3))
+    fp_edges = np.geomspace(50, 8000, 17)
+    fp_idx = np.searchsorted(freqs, fp_edges)
+    for k in range(1, len(fp_idx)):
+        fp_idx[k] = max(fp_idx[k], fp_idx[k - 1] + 1)
+    fpb = np.zeros((nfr, 16))
     prev = None
     for s in range(0, nfr, 2048):
         e = min(nfr, s + 2048)
@@ -384,6 +390,7 @@ def analyze(path, prof, clean=True, cuts=None):
         bands[s:e, 0] = pw[:, :i200].sum(1)
         bands[s:e, 1] = pw[:, i200:i2500].sum(1)
         bands[s:e, 2] = pw[:, i2500:].sum(1)
+        fpb[s:e] = np.add.reduceat(pw, fp_idx, axis=1)[:, :16]
         lm = np.log1p(10 * mag[:, :nb])
         d = np.diff(lm, axis=0, prepend=(prev if prev is not None else lm[:1]))
         d = np.maximum(d, 0)
@@ -443,6 +450,14 @@ def analyze(path, prof, clean=True, cuts=None):
     inf.gain, inf.eq = gain, eq
     inf.energy = float(flux.mean())
     inf.conf, inf.trim_lead, inf.trim_tail = conf, trim_lead, trim_tail
+    # huella: energía por 16 bandas cada ~0.5 s, solo del tramo "canción", normalizada
+    wf = max(1, int(0.5 * FPS))
+    dt = wf * HOP / ASR
+    pooled = np.log(fpb + 1e-3)[: (nfr // wf) * wf].reshape(-1, wf, 16).mean(1)
+    seg = pooled[int(active_start / dt): max(int(play_end / dt), int(active_start / dt) + 1)]
+    if len(seg) >= 8:
+        seg = (seg - seg.mean(0)) / (seg.std(0) + 1e-6)
+    inf.fp, inf.fp_dt = seg.astype(np.float32), dt
     return inf
 
 
@@ -993,6 +1008,72 @@ class Output:
 
 
 # ---------------------------------------------------------------------------
+# Canciones repetidas
+# ---------------------------------------------------------------------------
+_NOISE = re.compile(r"\b(official|oficial|video|videoclip|clip|audio|lyrics?|letra|hd|hq|4k|1080p|visuali[sz]er|"
+                    r"music|musica|remaster(?:ed)?|ft|feat|featuring)\b")
+
+
+def norm_title(t):
+    """Título "limpio" para comparar: sin tildes, sin (Official Video), [HD], números de pista, etc."""
+    t = unicodedata.normalize("NFKD", (t or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"^\s*\d{1,3}\s*[-_.)]\s*", " ", t)
+    t = re.sub(r"[^a-z0-9]+", " ", t)
+    t = _NOISE.sub(" ", t)
+    return " ".join(t.split())
+
+
+def youtube_id(url):
+    try:
+        u = urlparse(url.strip())
+    except Exception:
+        return None
+    host = (u.netloc or "").lower()
+    if "youtu" not in host:
+        return None
+    v = parse_qs(u.query).get("v")
+    cand = v[0] if v else None
+    if not cand:
+        parts = [p for p in u.path.split("/") if p]
+        if "youtu.be" in host and parts:
+            cand = parts[0]
+        elif len(parts) >= 2 and parts[0] in ("shorts", "embed", "live", "v"):
+            cand = parts[1]
+    return cand if cand and re.fullmatch(r"[A-Za-z0-9_-]{11}", cand) else None
+
+
+def fp_similarity(a, b):
+    """Correlación máxima (≈ Pearson) entre dos huellas permitiendo desfase (intros distintas). Devuelve (score, solape en filas)."""
+    na, nb = len(a), len(b)
+    if min(na, nb) < 40:
+        return 0.0, 0
+    n = 1 << (na + nb).bit_length()
+    cc = np.fft.irfft(np.fft.rfft(a, n, axis=0) * np.conj(np.fft.rfft(b, n, axis=0)), n, axis=0).sum(1)
+    lags = np.arange(-(nb - 1), na)
+    overlap = np.where(lags >= 0, np.minimum(na - lags, nb), np.minimum(na, nb + lags))
+    score = cc[lags % n] / (np.maximum(overlap, 1) * a.shape[1])
+    ok = overlap >= max(40, 0.6 * min(na, nb))
+    if not ok.any():
+        return 0.0, 0
+    k = int(np.argmax(np.where(ok, score, -1)))
+    return float(score[k]), int(overlap[k])
+
+
+def same_audio(a, b, thr=0.6):
+    """¿Es el mismo tema (otra subida o reencode)? Mismo tempo, duración parecida y contorno de energía casi idéntico."""
+    if not hasattr(a, "fp") or not hasattr(b, "fp"):
+        return False
+    if min(abs(a.bpm * m / b.bpm - 1) for m in (1.0, 2.0, 0.5)) > 0.02:
+        return False
+    la, lb = a.play_end - a.active_start, b.play_end - b.active_start
+    if abs(la - lb) > 0.2 * max(la, lb):
+        return False
+    sc, _ = fp_similarity(a.fp, b.fp)
+    return sc >= thr
+
+
+# ---------------------------------------------------------------------------
 # Lista de reproducción y "cerebro" del DJ
 # ---------------------------------------------------------------------------
 class Entry:
@@ -1010,6 +1091,27 @@ class Entry:
         self.vid = None          # id de YouTube (para SponsorBlock)
         self.cuts = None         # tramos no musicales de YouTube (None = sin consultar, False = no hay)
         self.cuts_used = None
+        self.order = Entry._n
+        self.removed = False
+        self._keys = None
+
+    def keys(self):
+        """Identificadores para reconocer la misma canción: id de YouTube, ruta del archivo y título limpio."""
+        if self._keys is None:
+            ks = set()
+            if self.is_url:
+                i = youtube_id(self.src)
+                if i:
+                    ks.add("yt:" + i)
+            elif self.path:
+                ks.add("f:" + os.path.normcase(os.path.realpath(self.path)))
+            if self.vid:
+                ks.add("yt:" + self.vid)
+            t = norm_title(self.title) if not str(self.title).startswith("http") else ""
+            if len(t) >= 4:
+                ks.add("t:" + t)
+            self._keys = ks
+        return self._keys
 
 
 class DJ:
@@ -1027,6 +1129,9 @@ class DJ:
         self.now = None
         self.message = ""
         self.message_t = 0.0
+        self.skip_pending = False
+        self._add_lock = threading.Lock()
+        self._dup_lock = threading.Lock()
         self._stop = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -1035,10 +1140,24 @@ class DJ:
         self.message_t = time.time()
 
     # -- agregar material
+    def _summary(self, added, skipped):
+        msg = "Ninguna canción nueva" if added == 0 else ("1 canción agregada" if added == 1 else "%d canciones agregadas" % added)
+        if skipped:
+            names = ", ".join("«%s»" % t[:28] for t in skipped[:3])
+            more = " y %d más" % (len(skipped) - 3) if len(skipped) > 3 else ""
+            msg += " · %d %s (%s%s)" % (len(skipped), "repetida omitida" if len(skipped) == 1 else "repetidas omitidas",
+                                      names, more)
+        return msg
+
     def add_files(self, paths, hint=None):
+        added, skipped = 0, []
         for p in paths:
             e = Entry(p, os.path.splitext(os.path.basename(p))[0], hint or guess_genre(p))
-            self._add(e)
+            if self._add(e):
+                added += 1
+            else:
+                skipped.append(e.title)
+        return added, skipped
 
     def add_folder(self, folder):
         top = guess_genre(os.path.basename(os.path.normpath(folder)))
@@ -1049,9 +1168,14 @@ class DJ:
                     full = os.path.join(root, f)
                     rel = os.path.relpath(root, folder)
                     found.append((full, guess_genre(rel) or top))
+        added, skipped = 0, []
         for full, h in found:
-            self._add(Entry(full, os.path.splitext(os.path.basename(full))[0], h))
-        return len(found)
+            e = Entry(full, os.path.splitext(os.path.basename(full))[0], h)
+            if self._add(e):
+                added += 1
+            else:
+                skipped.append(e.title)
+        return added, skipped
 
     def add_url(self, url, whole=None):
         """Video suelto o playlist. whole=True/False decide qué hacer con un video que viene dentro de una playlist."""
@@ -1061,8 +1185,8 @@ class DJ:
             whole = kind == "playlist"
         if kind and whole:
             threading.Thread(target=self._add_playlist, args=(url,), daemon=True).start()
-        else:
-            self._add(Entry(url, url, guess_genre(url), is_url=True))
+        elif not self._add(Entry(url, url, guess_genre(url), is_url=True)):
+            self.log("Ese video ya está en la lista, lo omito")
 
     def _add_playlist(self, url):
         try:
@@ -1072,19 +1196,95 @@ class DJ:
                 self.log("La playlist está vacía o es privada.")
                 return
             g = guess_genre(title)
+            added, skipped = 0, []
             for u, t in items:
-                self._add(Entry(u, t, g or guess_genre(t), is_url=True))
-            self.log("Playlist «%s»: %d canciones agregadas" % (title, len(items)))
+                if self._add(Entry(u, t, g or guess_genre(t), is_url=True)):
+                    added += 1
+                else:
+                    skipped.append(t)
+            self.log("Playlist «%s»: %s" % (title[:40], self._summary(added, skipped)))
         except Exception as ex:
             self.log("No pude leer la playlist: %s" % ex)
 
     def clear(self):
         self.stop()
+        self.skip_pending = False
         self.entries.clear()
 
+    def _dup_of(self, e):
+        """Otra canción de la lista que sea la misma (por id de YouTube, archivo o título), o None."""
+        ks = e.keys()
+        if not ks:
+            return None
+        for o in list(self.entries):
+            if o is not e and not o.removed and ks & o.keys():
+                return o
+        return None
+
     def _add(self, e):
-        self.entries.append(e)
+        """Agrega a la lista salvo que ya esté. Devuelve False si es repetida (se omite)."""
+        with self._add_lock:
+            if self._dup_of(e) is not None:
+                return False
+            self.entries.append(e)
         self.pool.submit(self._prepare, e)
+        return True
+
+    def _drop(self, e):
+        e.removed = True
+        try:
+            self.entries.remove(e)
+        except ValueError:
+            pass
+
+    def _in_use(self, e):
+        eng = self.engine
+        return (e is self.now or (eng.cur is not None and eng.cur.t.entry is e)
+                or (eng.nxt is not None and eng.nxt.t.entry is e))
+
+    def _audio_dup(self, e):
+        for o in list(self.entries):
+            if o is e or o.removed or o.info is None:
+                continue
+            if same_audio(e.info, o.info):
+                return o
+        return None
+
+    def _resolve_dup(self, e, o):
+        """Dos canciones suenan igual: queda la que se agregó primero (salvo que esté sonando)."""
+        victim, keep = (e, o) if e.order > o.order else (o, e)
+        if self._in_use(victim):
+            victim, keep = keep, victim
+            if self._in_use(victim):
+                return
+        self._drop(victim)
+        self.log("«%s» suena igual que «%s»: la omito" % (victim.title[:32], keep.title[:32]))
+
+    def remove_entries(self, entries):
+        """Saca canciones de la lista. Si está sonando, el DJ pasa a la siguiente; si ya se está mezclando, se quita cuando termine."""
+        eng = self.engine
+        removed, last = 0, ""
+        for e in list(entries):
+            if e not in self.entries:
+                continue
+            with eng.lock:
+                cur = eng.cur.t.entry if eng.cur is not None else None
+                nxt = eng.nxt.t.entry if eng.nxt is not None else None
+                if e is nxt and eng.trans is not None:
+                    self.log("«%s» ya se está mezclando: eliminala cuando suene" % e.title[:40])
+                    continue
+                if e is nxt:
+                    eng.nxt, eng.plan = None, None          # el DJ elige otra
+                if e is cur and eng.trans is None:
+                    if eng.nxt is not None:
+                        eng.skip()
+                    else:
+                        self.skip_pending = True
+            self._drop(e)
+            removed, last = removed + 1, e.title
+        if removed:
+            self.log("«%s» eliminada de la lista" % last[:40] if removed == 1 else "%d canciones eliminadas de la lista" % removed)
+        return removed
 
     def session_genre(self):
         if self.genre_sel != "auto":
@@ -1113,9 +1313,19 @@ class DJ:
 
     def _prepare(self, e):
         try:
+            if e.removed:
+                return
             if e.is_url and not e.path:
                 e.status = "descargando"
                 e.path, e.title, e.vid = download_youtube(e.src)
+                e._keys = None
+                if e.removed:
+                    return
+                other = self._dup_of(e)          # ahora que se conoce el título real
+                if other is not None:
+                    self._drop(e)
+                    self.log("«%s» ya está en la lista, la omito" % e.title[:40])
+                    return
             if self.clean and e.vid and e.cuts is None:
                 e.status = "revisando video"
                 e.cuts = sponsorblock_cuts(e.vid) or False
@@ -1123,6 +1333,14 @@ class DJ:
             e.genre = self.entry_genre(e)
             e.cuts_used = (e.cuts or None) if self.clean else None
             e.info = analyze(e.path, PROFILES[e.genre], self.clean, e.cuts_used)
+            if e.removed:
+                return
+            with self._dup_lock:                 # mismo tema con otro nombre / otra subida
+                other = self._audio_dup(e)
+                if other is not None:
+                    self._resolve_dup(e, other)
+                    if e.removed:
+                        return
             e.status = "listo"
             i = e.info
             if self.clean and (i.trim_lead > 3 or i.trim_tail > 3 or e.cuts_used):
@@ -1134,12 +1352,17 @@ class DJ:
 
     # -- decisiones del DJ
     def pick(self, cur_info):
-        c = [e for e in self.entries if e.status == "listo" and not e.played]
+        nk = self.now.keys() if self.now is not None else set()
+
+        def fresh(e):                            # lista, no eliminada y distinta de la que está sonando
+            return e.status == "listo" and not e.removed and not (nk and e.keys() & nk)
+
+        c = [e for e in self.entries if fresh(e) and not e.played]
         if not c and self.repeat:
             for e in self.entries:
                 if e.status == "listo" and e is not self.now:
                     e.played = False
-            c = [e for e in self.entries if e.status == "listo" and not e.played and e is not self.now]
+            c = [e for e in self.entries if fresh(e) and not e.played and e is not self.now]
         if not c:
             return None
         if not self.smart or cur_info is None:
@@ -1170,6 +1393,7 @@ class DJ:
                     if ce is not None:
                         ce.status = "sonando"
                     self.now = ce
+                    self.skip_pending = False
                 if not self.playing:
                     continue
                 if cur is None:
@@ -1181,8 +1405,9 @@ class DJ:
                 elif eng.nxt is None and eng.trans is None:
                     e = self.pick(cur.t.info)
                     td = self._safe_load(e) if e else None
-                    if td:
-                        eng.queue_next(td, PROFILES[self.entry_genre(e)])
+                    if td and eng.queue_next(td, PROFILES[self.entry_genre(e)]) and self.skip_pending:
+                        self.skip_pending = False
+                        eng.skip()
             except Exception as ex:
                 self.log("Error: %s" % ex)
 
@@ -1357,6 +1582,7 @@ def run_gui():
                     command=lambda: setattr(dj.engine, "fx_on", fxv.get())).pack(side="left")
     ttk.Checkbutton(opts, text="Limpiar videoclips", variable=cleanv,
                     command=lambda: dj.set_clean(cleanv.get())).pack(side="left", padx=12)
+    ttk.Button(opts, text="Eliminar selección", command=lambda: delete_sel()).pack(side="right", padx=2)
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     status = ttk.Label(root, text="", foreground="#9aa3b5")
@@ -1398,14 +1624,15 @@ def run_gui():
         ps = filedialog.askopenfilenames(title="Elegí canciones",
                                          filetypes=[("Audio/Video", " ".join("*" + e for e in AUDIO_EXT))])
         if ps:
-            dj.add_files(ps)
+            n, sk = dj.add_files(ps)
+            dj.log(dj._summary(n, sk))
 
     def add_folder():
         d = filedialog.askdirectory(title="Elegí una carpeta de música")
         if d:
-            n = dj.add_folder(d)
+            n, sk = dj.add_folder(d)
             g = guess_genre(os.path.basename(os.path.normpath(d)))
-            dj.log("%d canciones agregadas%s" % (n, " (género: %s)" % PROFILES[g]["nombre"] if g else ""))
+            dj.log(dj._summary(n, sk) + (" · género: %s" % PROFILES[g]["nombre"] if g else ""))
 
     def add_url():
         u = simpledialog.askstring("YouTube", "Pegá el link de un video o de una playlist:")
@@ -1440,6 +1667,29 @@ def run_gui():
 
     def save_all():
         do_save(list(dj.entries))
+
+    def delete_sel(ev=None):
+        ids = set(tree.selection())
+        sel = [e for e in dj.entries if e.id in ids]
+        if not sel:
+            messagebox.showinfo("Eliminar", "Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón, o apretá Supr.")
+            return
+        dj.remove_entries(sel)
+
+    menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TXT)
+    menu.add_command(label="Eliminar de la lista", command=delete_sel)
+    menu.add_command(label="Guardar esta canción…", command=lambda: save_sel())
+
+    def popup(ev):
+        row = tree.identify_row(ev.y)
+        if row:
+            if row not in tree.selection():
+                tree.selection_set(row)
+            menu.tk_popup(ev.x_root, ev.y_root)
+
+    tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() else None)
+    tree.bind("<Button-3>", popup)
+    tree.bind("<Button-2>", popup)
 
     # ---------- dibujo de la mesa
     vu = [[0.0, 0.0], [0.0, 0.0]]     # nivel suavizado [izquierda, derecha] de cada deck
