@@ -62,7 +62,7 @@ MOVES = {
 # ---------------------------------------------------------------------------
 # Perfiles por género
 #   bpm      : rango donde se "pliega" el tempo detectado (evita medio/doble tiempo)
-#   beats    : duración (en beats) de las mezclas a tempo
+#   beats    : duración (en beats) de las mezclas a tempo (32 beats ≈ 15 s a 128 BPM: los dos temas conviven bastante)
 #   secs     : duración (en segundos) de la mezcla libre, cuando los tempos no calzan
 #   moves    : técnicas que usa ese DJ y con qué frecuencia relativa
 #   max_play : segundos máximos que suena un tema antes de empezar a mezclar
@@ -71,19 +71,19 @@ MOVES = {
 # Los cortes secos (cut, brake, backspin, drops) quedaron fuera de los perfiles: suenan forzados.
 # ---------------------------------------------------------------------------
 PROFILES = {
-    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=16, secs=10,
+    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=32, secs=16,
                         moves=dict(eq_blend=6, filter_blend=1, echo_out=1),
                         max_play=175, limit=0.06, target=(0.50, 0.42, 0.08)),
-    "rock":        dict(nombre="Rock",        bpm=(90, 180),  beats=16, secs=7,
+    "rock":        dict(nombre="Rock",        bpm=(90, 180),  beats=32, secs=12,
                         moves=dict(eq_blend=5, filter_blend=1, echo_out=1),
                         max_play=210, limit=0.08, target=(0.45, 0.45, 0.10)),
-    "electronica": dict(nombre="Electrónica", bpm=(105, 150), beats=32, secs=12,
+    "electronica": dict(nombre="Electrónica", bpm=(105, 150), beats=64, secs=20,
                         moves=dict(bass_swap=5, filter_blend=4, eq_blend=1, echo_out=1),
                         max_play=300, limit=0.08, target=(0.60, 0.32, 0.08)),
-    "techengue":   dict(nombre="Techengue",   bpm=(85, 150),  beats=16, secs=7,
+    "techengue":   dict(nombre="Techengue",   bpm=(85, 150),  beats=32, secs=12,
                         moves=dict(bass_swap=4, filter_blend=3, eq_blend=2, echo_out=1),
                         max_play=150, limit=0.10, target=(0.58, 0.34, 0.08)),
-    "general":     dict(nombre="General",     bpm=(80, 170),  beats=16, secs=8,
+    "general":     dict(nombre="General",     bpm=(80, 170),  beats=32, secs=14,
                         moves=dict(eq_blend=4, bass_swap=2, filter_blend=2, echo_out=1),
                         max_play=210, limit=0.08, target=(0.52, 0.40, 0.08)),
 }
@@ -533,14 +533,18 @@ def smooth(p, a, b):
 
 
 def curves(move, p):
-    """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) durante una mezcla solapada."""
-    if move in ("bass_swap", "filter_blend"):   # el nuevo entra sin graves; en el cambio de frase se intercambian los bajos
-        lb = smooth(p, 0.49, 0.53)
-        return ((1 - lb, 1 - smooth(p, 0.50, 0.95), 1 - smooth(p, 0.35, 0.90)),
-                (lb, smooth(p, 0.10, 0.60), smooth(p, 0.0, 0.45)))
-    lb = smooth(p, 0.42, 0.58)                  # eq_blend / free_blend: graves graduales y mezcla pareja
-    return ((1 - lb, 1 - smooth(p, 0.45, 0.95), 1 - smooth(p, 0.30, 0.85)),
-            (lb, smooth(p, 0.05, 0.55), smooth(p, 0.0, 0.40)))
+    """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) en una mezcla solapada.
+    Los graves nunca suenan juntos (se intercambian en el cambio de frase); medios y agudos conviven en el tramo
+    central y se compensa el nivel para que la suma no suba."""
+    if move in ("bass_swap", "filter_blend"):   # el nuevo entra sin graves y se los queda de golpe en el cambio de frase
+        lb = smooth(p, 0.485, 0.515)
+    else:                                       # eq_blend / free_blend: intercambio de graves gradual
+        lb = smooth(p, 0.44, 0.56)
+    mi_in, hi_in = smooth(p, 0.04, 0.40), smooth(p, 0.0, 0.30)
+    mi_out, hi_out = 1 - smooth(p, 0.60, 0.98), 1 - smooth(p, 0.52, 0.92)
+    comp = (1.0 + np.minimum(mi_in, mi_out)) ** -0.6
+    return (((1 - lb) * comp, mi_out * comp, hi_out * comp),
+            (lb * comp, mi_in * comp, hi_in * comp))
 
 
 class Plan:
@@ -555,6 +559,10 @@ def plan_mix(a, b, prof, from_sec, last_move=None):
     beats = prof["beats"] if spec["sync"] else 0
     secs = prof["secs"] if move == "free_blend" else 0.0
     pre = spec["pre"]
+    short = min(a.play_end - a.active_start, b.play_end - b.active_start)
+    while beats > 8 and beats * P > 0.4 * short:        # temas cortos: mezcla proporcionalmente más corta
+        beats //= 2
+    secs = min(secs, max(4.0, 0.4 * short))
 
     def need(beats, secs, pre, ov):
         return (beats * P if beats else secs) + 0.5 if ov else (pre + 1) * P + 0.5
@@ -615,6 +623,62 @@ def make_boom():
 BOOM = make_boom()
 
 
+MASTER_BANDS = (("ls", 80, "60 Hz"), ("pk", 250, "250 Hz"), ("pk", 1000, "1 kHz"), ("pk", 4000, "4 kHz"), ("hs", 10000, "12 kHz"))
+
+
+def rbj_eq(kind, fc, db, q=0.9):
+    """Biquad de EQ (peaking / low shelf / high shelf) del cookbook de RBJ."""
+    A = 10 ** (db / 40.0)
+    w0 = 2 * math.pi * fc / SR
+    cw, sw = math.cos(w0), math.sin(w0)
+    if kind == "pk":
+        al = sw / (2 * q)
+        b = [1 + al * A, -2 * cw, 1 - al * A]
+        a = [1 + al / A, -2 * cw, 1 - al / A]
+    else:
+        al = sw / math.sqrt(2)
+        k = 2 * math.sqrt(A) * al
+        if kind == "ls":
+            b = [A * ((A + 1) - (A - 1) * cw + k), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - k)]
+            a = [(A + 1) + (A - 1) * cw + k, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - k]
+        else:
+            b = [A * ((A + 1) + (A - 1) * cw + k), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - k)]
+            a = [(A + 1) - (A - 1) * cw + k, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - k]
+    return [b[0] / a[0], b[1] / a[0], b[2] / a[0], 1.0, a[1] / a[0], a[2] / a[0]]
+
+
+def master_sos(gains):
+    return np.array([rbj_eq(k, f, float(g)) for (k, f, _), g in zip(MASTER_BANDS, gains)])
+
+
+class MasterEQ:
+    """Ecualizador general del programa: se aplica a todo lo que suena, por encima de la mezcla del DJ."""
+
+    def __init__(self):
+        self.gains = [0.0] * len(MASTER_BANDS)
+        self.sos = None
+        self.pre = 1.0
+        self.z = np.zeros((len(MASTER_BANDS), 2, 2))
+
+    def set_gains(self, gains):
+        g = [float(np.clip(v, -12, 12)) for v in gains][:len(MASTER_BANDS)]
+        g += [0.0] * (len(MASTER_BANDS) - len(g))
+        self.gains = g
+        if all(abs(v) < 0.05 for v in g):
+            self.sos, self.pre = None, 1.0
+        else:                                    # compensa la mitad de la subida más grande para no saturar
+            self.pre = 10 ** (-max(0.0, max(g)) * 0.5 / 20)
+            self.sos = master_sos(g)
+
+    def process(self, x):
+        sos = self.sos
+        if sos is None:
+            self.z[:] = 0
+            return x
+        y, self.z = signal.sosfilt(sos, x, axis=0, zi=self.z)
+        return (y * self.pre).astype(np.float32)
+
+
 class Echo:
     """Delay con realimentación oscura, como el echo de una mesa."""
 
@@ -644,8 +708,9 @@ class Echo:
 # ---------------------------------------------------------------------------
 # Motor de audio en tiempo real
 # ---------------------------------------------------------------------------
-SOS_LO = signal.butter(2, 200, "lowpass", fs=SR, output="sos")
-SOS_LP2 = signal.butter(2, 2500, "lowpass", fs=SR, output="sos")
+# Crossover de 24 dB/oct (Linkwitz-Riley): las bandas se suman exactamente al original y cada una queda bien separada
+SOS_LO = np.vstack([signal.butter(2, 200, "lowpass", fs=SR, output="sos")] * 2)
+SOS_LP2 = np.vstack([signal.butter(2, 2500, "lowpass", fs=SR, output="sos")] * 2)
 
 
 class TrackData:
@@ -739,6 +804,7 @@ class Engine:
         self.pg = 1.0               # ganancia de pausa (micro-fundido al pausar / reanudar)
         self.fx_on = False          # riser e impacto: apagados por defecto (suenan forzados)
         self.echo = Echo()
+        self.meq = MasterEQ()
         self.fx_buf = None
         self.last_move = None
         self.rng = np.random.default_rng()
@@ -799,7 +865,7 @@ class Engine:
         ok = abs(best - 1) <= pl.limit and A.t.info.conf >= CONF_MIN and B.t.info.conf >= CONF_MIN
         move, pre, secs = pl.move, pl.pre, pl.secs
         if MOVES[move]["sync"] and not ok:      # los tempos ya no calzan: mezcla libre en vez de forzar beats
-            move, pre, secs = "free_blend", 0, 7.0
+            move, pre, secs = "free_blend", 0, max(pl.secs, 12.0)
         spec = MOVES[move]
         B.rate = best if (ok and move != "free_blend") else 1.0
         Pw = 60.0 / a_eff * SR                  # muestras por beat (tiempo real)
@@ -982,6 +1048,7 @@ class Engine:
         if pg1 != 1.0 or self.pg != 1.0:
             out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
         self.pg = pg1
+        out = self.meq.process(out)
         return soft_limit(out * self.volume).astype(np.float32)
 
 
@@ -1488,7 +1555,7 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".dj_inteligente", "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True}
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
 
 
 def load_config():
@@ -1499,6 +1566,11 @@ def load_config():
         for k in DEFAULTS:
             if k in data and type(data[k]) is type(DEFAULTS[k]):
                 cfg[k] = data[k]
+        eq = cfg["eq"]
+        if len(eq) != 5 or not all(isinstance(v, (int, float)) for v in eq):
+            cfg["eq"] = list(DEFAULTS["eq"])
+        else:
+            cfg["eq"] = [float(max(-12, min(12, v))) for v in eq]
     except Exception:
         pass
     return cfg
@@ -1604,11 +1676,13 @@ def run_gui():
     cleanv = tk.BooleanVar(value=cfg["clean"])
     askv = tk.BooleanVar(value=cfg["ask_dir"])
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
+    eq_vals = list(cfg["eq"])
+    dj.engine.meq.set_gains(eq_vals)
     view = {"settings": False}
 
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
-                     "save_dir": last_dir["v"], "ask_dir": askv.get()})
+                     "save_dir": last_dir["v"], "ask_dir": askv.get(), "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     status = ttk.Label(root, text="", foreground="#9aa3b5")
@@ -1748,8 +1822,11 @@ def run_gui():
         ttk.Label(parent, text=desc, foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
 
     ttk.Label(setf, text="Configuración", font=fh1).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+    setf.rowconfigure(2, weight=1)
+    tabs = ttk.Frame(setf)
+    tabs.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 4))
     cols = ttk.Frame(setf)
-    cols.grid(row=1, column=0, columnspan=2, sticky="nsew")
+    eqpage = ttk.Frame(setf)
     cols.columnconfigure(0, weight=1, uniform="c")
     cols.columnconfigure(1, weight=1, uniform="c")
 
@@ -1797,11 +1874,113 @@ def run_gui():
         dirlbl.config(text=last_dir["v"])
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
+        eq_set([0] * 5)
         persist()
 
     ttk.Button(sf, text="Restaurar valores originales", command=reset_defaults).pack(anchor="w", pady=(6, 0))
-    ttk.Label(setf, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
-                         "La música sigue sonando mientras estás acá.", foreground=DESC).grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+    ttk.Label(cols, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
+                         "La música sigue sonando mientras estás acá.", foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+
+    # ----- pestaña: ecualizador general (actúa sobre todo el sonido; el EQ del DJ trabaja por debajo)
+    PRESETS = {"Plano": [0, 0, 0, 0, 0], "Más graves": [6, 3, 0, 0, 0], "Fiesta": [5, 1, -2, 2, 4],
+               "Voces claras": [-2, -1, 3, 3, 1], "Suave (menos agudos)": [1, 0, 0, -3, -5]}
+    eqpage.columnconfigure(0, weight=1)
+    eqpage.rowconfigure(2, weight=1)
+    ttk.Label(eqpage, text="Ecualizador general", font=fh2, foreground="#7fd4ff").grid(row=0, column=0, sticky="w", padx=14)
+    ttk.Label(eqpage, text="Afecta a todo lo que suena y se aplica encima de la ecualización automática del DJ y de sus mezclas. "
+                           "No cambia las canciones que guardás.", foreground=DESC, wraplength=800, justify="left").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 6))
+    body = ttk.Frame(eqpage)
+    body.grid(row=2, column=0, sticky="nsew", padx=14)
+    body.columnconfigure(0, weight=1)
+    body.rowconfigure(0, weight=1)
+    curve = tk.Canvas(body, bg=PANEL, highlightthickness=0, height=120)
+    curve.grid(row=0, column=0, sticky="nsew", pady=(0, 6))
+    sl = ttk.Frame(body)
+    sl.grid(row=1, column=0, sticky="ew")
+    scales, dblbls = [], []
+
+    def draw_curve(ev=None):
+        w, h = max(curve.winfo_width(), 50), max(curve.winfo_height(), 50)
+        curve.delete("all")
+        for db in (-12, -6, 0, 6, 12):
+            y = h / 2 - db / 12 * (h / 2 - 8)
+            curve.create_line(0, y, w, y, fill="#3b4256" if db == 0 else "#242836")
+            curve.create_text(4, y - 7, text="%+d dB" % db if db else "0 dB", anchor="w", fill=DIM, font=("TkDefaultFont", 7))
+        for fq in (50, 100, 500, 1000, 5000, 10000):
+            x = w * math.log10(fq / 20.0) / 3.0
+            curve.create_line(x, 0, x, h, fill="#242836")
+            curve.create_text(x + 3, h - 8, text=("%dk" % (fq // 1000)) if fq >= 1000 else str(fq), anchor="w", fill=DIM, font=("TkDefaultFont", 7))
+        fr = np.geomspace(20, 20000, 160)
+        _, hh = signal.sosfreqz(master_sos(eq_vals), worN=fr, fs=SR)
+        pts = []
+        for fq, v in zip(fr, hh):
+            db = max(-14.0, min(14.0, 20 * math.log10(abs(v) + 1e-9)))
+            pts += [w * math.log10(fq / 20.0) / 3.0, h / 2 - db / 12 * (h / 2 - 8)]
+        curve.create_line(*pts, fill="#7fd4ff", width=2, smooth=True)
+
+    curve.bind("<Configure>", draw_curve)
+
+    def eq_apply(save=False):
+        dj.engine.meq.set_gains(eq_vals)
+        for k, lb in enumerate(dblbls):
+            lb.config(text="%+.0f dB" % eq_vals[k])
+        draw_curve()
+        if save:
+            persist()
+            cur = [round(v) for v in eq_vals]
+            presetv.set(next((n for n, v in PRESETS.items() if v == cur), "Personalizado"))
+
+    def eq_set(vals):
+        for k, v in enumerate(vals):
+            eq_vals[k] = float(v)
+            scales[k].set(float(v))
+        eq_apply(True)
+
+    def make_slider(k, label):
+        f = ttk.Frame(sl)
+        f.grid(row=0, column=k, sticky="ns", padx=6)
+        sl.columnconfigure(k, weight=1)
+        lb = ttk.Label(f, text="%+.0f dB" % eq_vals[k], foreground=DESC)
+        lb.pack()
+        sc = ttk.Scale(f, from_=12, to=-12, orient="vertical", length=110, value=eq_vals[k],
+                       command=lambda v, k=k: (eq_vals.__setitem__(k, round(float(v) * 2) / 2), eq_apply()))
+        sc.pack(pady=2)
+        sc.bind("<ButtonRelease-1>", lambda ev: eq_apply(True))
+        sc.bind("<Double-Button-1>", lambda ev, k=k: (eq_vals.__setitem__(k, 0.0), sc.set(0.0), eq_apply(True)))
+        ttk.Label(f, text=label).pack()
+        scales.append(sc)
+        dblbls.append(lb)
+
+    for k, (_, _, lab) in enumerate(MASTER_BANDS):
+        make_slider(k, lab)
+    bar = ttk.Frame(eqpage)
+    bar.grid(row=3, column=0, sticky="w", padx=14, pady=(8, 0))
+    ttk.Label(bar, text="Preajuste:").pack(side="left")
+    presetv = tk.StringVar(value="Plano")
+    pc = ttk.Combobox(bar, values=list(PRESETS) + ["Personalizado"], textvariable=presetv, state="readonly", width=22)
+    pc.pack(side="left", padx=6)
+    pc.bind("<<ComboboxSelected>>", lambda ev: eq_set(PRESETS[presetv.get()]) if presetv.get() in PRESETS else None)
+    ttk.Button(bar, text="Restablecer", command=lambda: eq_set([0] * 5)).pack(side="left", padx=6)
+    ttk.Label(bar, text="(doble clic en un deslizador lo vuelve a 0)", foreground=DESC).pack(side="left", padx=6)
+    presetv.set(next((n for n, v in PRESETS.items() if v == [round(x) for x in eq_vals]), "Personalizado"))
+
+    tab = {"v": "gen"}
+    tbtn = {}
+
+    def show_tab(name):
+        tab["v"] = name
+        cols.grid_forget()
+        eqpage.grid_forget()
+        (cols if name == "gen" else eqpage).grid(row=2, column=0, columnspan=2, sticky="nsew")
+        for n, b in tbtn.items():
+            b.state(["disabled"] if n == name else ["!disabled"])
+        if name == "eq":
+            root.after(50, draw_curve)
+
+    for n, t in (("gen", "General"), ("eq", "Ecualizador general")):
+        tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
+        tbtn[n].pack(side="left", padx=2)
+    show_tab("gen")
 
     def show_settings(v):
         view["settings"] = v

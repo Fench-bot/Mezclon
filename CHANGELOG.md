@@ -2,6 +2,16 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.8.0 · 29 de noviembre de 2026
+
+Las mezclas duraban unos 8 segundos y se notaba el traspaso. Ahora los dos temas conviven bastante más, como en las mezclas largas de las plataformas de streaming.
+
+- 32 beats por mezcla (unos 15 s a 128 BPM) en rock, bachata, techengue y general; 64 en electrónica (unos 30 s); la mezcla libre pasa a 12–20 s
+- en temas cortos la mezcla se achica sola y nunca ocupa más del 40 % del tema
+- crossover del EQ de 24 dB por octava (antes 12): al cortar los graves de un tema ya no queda bombo
+- los graves se intercambian de golpe en el cambio de frase; medios y agudos conviven en el tramo central con el nivel compensado para que no suba
+- ecualizador general en Configuración: 5 bandas (60 Hz a 12 kHz, ±12 dB), curva en vivo y preajustes; se guarda entre sesiones y actúa sobre todo lo que suena, por encima del EQ del DJ
+
 ## 0.7.0 · 28 de noviembre de 2026
 
 Los botones estaban todos mezclados con las opciones. Se ordenó la ventana y las opciones que no hace falta tocar cada vez se movieron a una pantalla propia.
