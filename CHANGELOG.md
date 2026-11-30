@@ -1,6 +1,17 @@
-# Historial de cambios
+﻿# Historial de cambios
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
+
+## 0.10.0 · 29 de noviembre de 2026
+
+El programa pasa a llamarse Mezclón, con logo propio y una licencia pensada para publicarlo: el código se puede leer y usar sin fines comerciales, pero no vender.
+
+- nombre nuevo en la ventana, el ejecutable (Mezclon.exe) y la documentación
+- logo, que también es el ícono del programa y de la ventana
+- licencia PolyForm Noncommercial; el nombre y el logo quedan reservados (TRADEMARKS.md)
+- build.bat arma además el zip de distribución y un archivo con su huella SHA-256 para verificar la descarga
+- los datos pasan de ~/.dj_inteligente a ~/.mezclon; si existe la carpeta vieja se mueve sola, con configuración y descargas
+- README, SECURITY, CONTRIBUTING, plantillas de issues y una guía para publicar en GitHub
 
 ## 0.9.0 · 29 de noviembre de 2026
 

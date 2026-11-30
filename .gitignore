@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build (PyInstaller)
+build/
+dist/
+*.spec
+
+# Datos locales del programa
+.dj_inteligente/
+*.log
+
+# Editores / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

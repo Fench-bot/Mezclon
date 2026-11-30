@@ -2,10 +2,10 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-title Compilando DJ Inteligente
+title Compilando Mezclon
 
 echo ============================================
-echo   DJ Inteligente - compilacion
+echo   Mezclon - compilacion
 echo ============================================
 
 REM --- 1. Buscar Python (instalarlo con winget si no esta)
@@ -35,17 +35,23 @@ echo Instalando / actualizando dependencias...
 
 REM --- 4. Compilar
 echo Compilando...
-%VPY% -m PyInstaller --noconfirm --clean --windowed --name DJ-Inteligente ^
+%VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
   --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice ^
   --hidden-import scipy.signal dj.py || goto :error
+
+REM --- 5. Licencia junto al programa, paquete .zip y huella SHA-256 para verificar la descarga
+copy /y LICENSE "dist\Mezclon\LICENSE" >nul
+copy /y README.md "dist\Mezclon\README.md" >nul
+powershell -NoProfile -Command "Compress-Archive -Path 'dist\Mezclon\*' -DestinationPath 'dist\Mezclon-win64.zip' -Force" || goto :error
+powershell -NoProfile -Command "(Get-FileHash 'dist\Mezclon-win64.zip' -Algorithm SHA256).Hash.ToLower() + '  Mezclon-win64.zip' | Out-File -Encoding ascii 'dist\SHA256SUMS.txt'" || goto :error
 
 echo.
 echo ============================================
 echo   LISTO
-echo   Programa: dist\DJ-Inteligente\DJ-Inteligente.exe
-echo   Para compartirlo, copia la carpeta dist\DJ-Inteligente completa.
+echo   Programa: dist\Mezclon\Mezclon.exe
+echo   Para compartirlo: dist\Mezclon-win64.zip  (y dist\SHA256SUMS.txt con su huella)
 echo ============================================
-start "" "dist\DJ-Inteligente"
+start "" "dist\Mezclon"
 pause
 exit /b 0
 
