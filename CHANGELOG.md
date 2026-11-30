@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.9.0 · 29 de noviembre de 2026
+
+Guardar la música pesaba más de lo necesario: se copiaba lo que bajaba yt-dlp tal cual, un .mp4 se guardaba con todo el video y lo recortado con SponsorBlock salía a unos 190 kbps.
+
+- ahora se guarda solo el audio
+- calidad a elegir: 128 kbps (por defecto, cerca de 1 MB por minuto), 192, 256 u original sin recomprimir
+- si el archivo ya es audio y pesa igual o menos que lo pedido se copia sin tocarlo
+- al terminar de guardar muestra cuánto pesó todo
+- en Configuración, un botón para vaciar las descargas temporales de YouTube, con el tamaño que ocupan
+- Configuración queda en tres pestañas: General, Guardado y Ecualizador general
+- el número de versión aparece al pie de Configuración
+
 ## 0.8.0 · 29 de noviembre de 2026
 
 Las mezclas duraban unos 8 segundos y se notaba el traspaso. Ahora los dos temas conviven bastante más, como en las mezclas largas de las plataformas de streaming.

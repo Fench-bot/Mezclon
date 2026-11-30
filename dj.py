@@ -30,6 +30,7 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage import uniform_filter1d, gaussian_filter1d
 
+__version__ = "0.9.0"
 SR = 44100            # frecuencia de reproducción
 ASR = 22050           # frecuencia de análisis
 HOP = 256
@@ -211,33 +212,116 @@ def unique_path(folder, base, ext):
     return p
 
 
-def encode_mp3(audio, sr, dst, title=""):
+QUALITIES = {   # clave: (texto en pantalla, kbps; None = sin recomprimir)
+    "light": ("Liviana · MP3 128 kbps (≈ 1 MB por minuto)", 128),
+    "mid":   ("Equilibrada · MP3 192 kbps (≈ 1,4 MB por minuto)", 192),
+    "high":  ("Alta · MP3 256 kbps (≈ 1,9 MB por minuto)", 256),
+    "orig":  ("Original · sin recomprimir (puede pesar más)", None),
+}
+AUDIO_ONLY = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".webm")
+_NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+
+def encode_mp3(audio, sr, dst, title="", kbps=192):
     cmd = [ffmpeg_exe(), "-y", "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-",
-           "-vn", "-codec:a", "libmp3lame", "-q:a", "2", "-metadata", "title=" + title, dst]
-    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+           "-vn", "-codec:a", "libmp3lame", "-b:a", "%dk" % kbps, "-metadata", "title=" + title, dst]
     p = subprocess.run(cmd, input=np.ascontiguousarray(audio, dtype=np.float32).tobytes(),
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_NOWIN)
     if p.returncode != 0 or not os.path.exists(dst):
         raise RuntimeError(p.stderr.decode("utf8", "ignore")[-200:])
 
 
-def save_track(path, title, cuts, folder):
-    """Copia la canción a la carpeta. Si SponsorBlock marcó partes no musicales, se guarda ya limpia (mp3)."""
+def transcode_mp3(src, dst, kbps, title=""):
+    """Convierte cualquier archivo (también un mp4 con video) a mp3 solo-audio del bitrate pedido."""
+    cmd = [ffmpeg_exe(), "-y", "-v", "error", "-nostdin", "-i", src, "-vn", "-map", "0:a:0",
+           "-codec:a", "libmp3lame", "-b:a", "%dk" % kbps, "-metadata", "title=" + title, dst]
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_NOWIN)
+    if p.returncode != 0 or not os.path.exists(dst):
+        raise RuntimeError(p.stderr.decode("utf8", "ignore")[-200:])
+
+
+def probe_kbps(path):
+    """Bitrate (kbps) que informa ffmpeg para el archivo, o None."""
+    try:
+        p = subprocess.run([ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", path], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=30, **_NOWIN)
+        m = re.search(r"bitrate:\s*(\d+)\s*kb/s", p.stderr.decode("utf8", "ignore"))
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def save_track(path, title, cuts, folder, quality="light"):
+    """Guarda la canción en la carpeta, solo audio y liviana. Si ya es un audio igual o más liviano que lo pedido,
+    se copia sin recomprimir (no se pierde calidad ni se agranda); si SponsorBlock marcó partes no musicales, se guarda limpia."""
+    kbps = QUALITIES.get(quality, QUALITIES["light"])[1]
     base = safe_name(title)
+    ext = os.path.splitext(path)[1].lower()
     if cuts:
         a = decode(path, 44100, 2)
         b = apply_cuts(a, 44100, cuts)
         if len(b) != len(a):
             dst = unique_path(folder, base, ".mp3")
             try:
-                encode_mp3(b, 44100, dst, title)
+                encode_mp3(b, 44100, dst, title, kbps or 192)
                 return dst
             except Exception:
                 if os.path.exists(dst):
                     os.remove(dst)
-    dst = unique_path(folder, base, os.path.splitext(path)[1] or ".m4a")
-    shutil.copy2(path, dst)
-    return dst
+    if ext in AUDIO_ONLY:
+        src_kbps = probe_kbps(path) if kbps else None
+        if kbps is None or (src_kbps and src_kbps <= kbps * 1.1):
+            dst = unique_path(folder, base, ext)
+            shutil.copy2(path, dst)
+            return dst
+    dst = unique_path(folder, base, ".mp3")
+    try:
+        transcode_mp3(path, dst, kbps or 192, title)
+        return dst
+    except Exception:
+        if os.path.exists(dst):
+            os.remove(dst)
+        dst = unique_path(folder, base, ext or ".m4a")
+        shutil.copy2(path, dst)
+        return dst
+
+
+def cache_size(keep=()):
+    """Tamaño de las descargas temporales y cuántos archivos se pueden borrar (los de `keep` están en uso)."""
+    total = n = 0
+    try:
+        for f in os.listdir(CACHE):
+            p = os.path.join(CACHE, f)
+            if os.path.isfile(p):
+                total += os.path.getsize(p)
+                n += p not in keep
+    except Exception:
+        pass
+    return total, n
+
+
+def clear_cache(keep=()):
+    freed = 0
+    try:
+        for f in os.listdir(CACHE):
+            p = os.path.join(CACHE, f)
+            if os.path.isfile(p) and p not in keep:
+                try:
+                    sz = os.path.getsize(p)
+                    os.remove(p)
+                    freed += sz
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return freed
+
+
+def human(nbytes):
+    for u in ("B", "KB", "MB", "GB"):
+        if nbytes < 1024 or u == "GB":
+            return ("%.0f %s" if u in ("B", "KB") else "%.1f %s") % (nbytes, u)
+        nbytes /= 1024.0
 
 
 # ---------------------------------------------------------------------------
@@ -1198,6 +1282,7 @@ class DJ:
         self.message = ""
         self.message_t = 0.0
         self.skip_pending = False
+        self.save_quality = "light"
         self._add_lock = threading.Lock()
         self._dup_lock = threading.Lock()
         self._stop = threading.Event()
@@ -1512,6 +1597,7 @@ class DJ:
             self.log("No pude usar esa carpeta: %s" % ex)
             return
         ok = ya = pend = 0
+        size = 0
         for i, e in enumerate(entries, 1):
             if not e.path or not os.path.exists(e.path):
                 pend += 1
@@ -1522,7 +1608,8 @@ class DJ:
                 continue
             try:
                 self.log("Guardando %d de %d: %s" % (i, len(entries), e.title[:40]))
-                save_track(e.path, e.title, e.cuts or None, folder)
+                dst = save_track(e.path, e.title, e.cuts or None, folder, self.save_quality)
+                size += os.path.getsize(dst)
                 ok += 1
             except Exception as ex:
                 self.log("No pude guardar %s: %s" % (e.title[:40], ex))
@@ -1531,7 +1618,7 @@ class DJ:
             extra += " · %d ya estaban" % ya
         if pend:
             extra += " · %d todavía no se descargaron (probá de nuevo en un rato)" % pend
-        self.log("Guardadas %d canciones en %s%s" % (ok, folder, extra))
+        self.log("Guardadas %d canciones (%s) en %s%s" % (ok, human(size), folder, extra))
 
     def stop(self):
         self.playing = False
@@ -1555,7 +1642,7 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".dj_inteligente", "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
 
 
 def load_config():
@@ -1566,6 +1653,8 @@ def load_config():
         for k in DEFAULTS:
             if k in data and type(data[k]) is type(DEFAULTS[k]):
                 cfg[k] = data[k]
+        if cfg["quality"] not in QUALITIES:
+            cfg["quality"] = "light"
         eq = cfg["eq"]
         if len(eq) != 5 or not all(isinstance(v, (int, float)) for v in eq):
             cfg["eq"] = list(DEFAULTS["eq"])
@@ -1677,12 +1766,14 @@ def run_gui():
     askv = tk.BooleanVar(value=cfg["ask_dir"])
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
+    dj.save_quality = cfg["quality"]
     dj.engine.meq.set_gains(eq_vals)
     view = {"settings": False}
 
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
-                     "save_dir": last_dir["v"], "ask_dir": askv.get(), "eq": list(eq_vals)})
+                     "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
+                     "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     status = ttk.Label(root, text="", foreground="#9aa3b5")
@@ -1849,9 +1940,12 @@ def run_gui():
     option(mixf, "Efectos de DJ (riser e impacto)", fxv, "Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias.", on_fx)
     option(mixf, "Limpiar videoclips", cleanv, "Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones.", on_clean)
 
-    sf = section(cols, 1, "Guardado y pantalla")
-    ttk.Label(sf, text="Carpeta para guardar la música descargada:").pack(anchor="w")
-    dirlbl = ttk.Label(sf, text=last_dir["v"], foreground=DESC, wraplength=380, justify="left")
+    sf = section(cols, 1, "Pantalla y valores")
+    savepg = ttk.Frame(setf)
+    savepg.columnconfigure(0, weight=1)
+    sg = section(savepg, 0, "Guardado de música")
+    ttk.Label(sg, text="Carpeta para guardar la música descargada:").pack(anchor="w")
+    dirlbl = ttk.Label(sg, text=last_dir["v"], foreground=DESC, wraplength=380, justify="left")
     dirlbl.pack(anchor="w", pady=(2, 4))
 
     def pick_dir():
@@ -1861,11 +1955,41 @@ def run_gui():
             dirlbl.config(text=d)
             persist()
 
-    ttk.Button(sf, text="Cambiar carpeta…", command=pick_dir).pack(anchor="w", pady=(0, 8))
-    option(sf, "Preguntar la carpeta cada vez que guardo", askv,
+    ttk.Button(sg, text="Cambiar carpeta…", command=pick_dir).pack(anchor="w", pady=(0, 8))
+    ttk.Label(sg, text="Calidad de las canciones guardadas:").pack(anchor="w", pady=(4, 0))
+    qkeys = list(QUALITIES)
+    qbox = ttk.Combobox(sg, values=[QUALITIES[k][0] for k in qkeys], state="readonly", width=44)
+    qbox.current(qkeys.index(dj.save_quality))
+    qbox.pack(anchor="w", pady=(2, 0))
+
+    def on_quality(ev=None):
+        dj.save_quality = qkeys[qbox.current()]
+        persist()
+
+    qbox.bind("<<ComboboxSelected>>", on_quality)
+    ttk.Label(sg, text="Se guarda solo el audio (sin video). Si el original ya pesa menos, se copia tal cual.",
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(2, 10))
+    option(sg, "Preguntar la carpeta cada vez que guardo", askv,
            "Apagado = «Guardar selección» y «Guardar todo» usan siempre la carpeta de arriba, sin preguntar.", persist)
     ttk.Button(sf, text="Pantalla completa (F11)",
                command=lambda: set_fullscreen(not bool(root.attributes("-fullscreen")))).pack(anchor="w", pady=(0, 10))
+
+    cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
+
+    def keep_paths():
+        return {e.path for e in dj.entries if e.path}
+
+    def refresh_cache():
+        tot, n = cache_size(keep_paths())
+        cachelbl.config(text="Descargas temporales de YouTube: %s (%d archivos que no están en la lista)" % (human(tot), n))
+
+    def wipe_cache():
+        freed = clear_cache(keep_paths())
+        refresh_cache()
+        dj.log("Descargas temporales vaciadas: %s liberados" % human(freed))
+
+    cachelbl.pack(anchor="w", pady=(6, 2))
+    ttk.Button(sg, text="Vaciar descargas temporales", command=wipe_cache).pack(anchor="w", pady=(0, 8))
 
     def reset_defaults():
         for v, k in ((smart, "smart"), (rep, "repeat"), (fxv, "fx"), (cleanv, "clean"), (askv, "ask_dir")):
@@ -1874,12 +1998,14 @@ def run_gui():
         dirlbl.config(text=last_dir["v"])
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
+        dj.save_quality = DEFAULTS["quality"]
+        qbox.current(qkeys.index(dj.save_quality))
         eq_set([0] * 5)
         persist()
 
     ttk.Button(sf, text="Restaurar valores originales", command=reset_defaults).pack(anchor="w", pady=(6, 0))
     ttk.Label(cols, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
-                         "La música sigue sonando mientras estás acá.", foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+                         "La música sigue sonando mientras estás acá.  ·  Versión %s" % __version__, foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
 
     # ----- pestaña: ecualizador general (actúa sobre todo el sonido; el EQ del DJ trabaja por debajo)
     PRESETS = {"Plano": [0, 0, 0, 0, 0], "Más graves": [6, 3, 0, 0, 0], "Fiesta": [5, 1, -2, 2, 4],
@@ -1971,13 +2097,14 @@ def run_gui():
         tab["v"] = name
         cols.grid_forget()
         eqpage.grid_forget()
-        (cols if name == "gen" else eqpage).grid(row=2, column=0, columnspan=2, sticky="nsew")
+        savepg.grid_forget()
+        {"gen": cols, "save": savepg, "eq": eqpage}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
         for n, b in tbtn.items():
             b.state(["disabled"] if n == name else ["!disabled"])
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("eq", "Ecualizador general")):
+    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general")):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
@@ -1985,6 +2112,7 @@ def run_gui():
     def show_settings(v):
         view["settings"] = v
         if v:
+            refresh_cache()
             mid.pack_forget()
             setf.pack(fill="both", expand=True, padx=10, pady=4)
             cfgbtn.config(text="← Volver")
