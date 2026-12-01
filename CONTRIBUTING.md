@@ -1,6 +1,6 @@
-﻿# Cómo colaborar
+# Cómo colaborar
 
-¡Gracias por querer ayudar! Mezclón es código disponible bajo [PolyForm Noncommercial 1.0.0](LICENSE): lo podés leer, usar y modificar para
+Gracias por querer ayudar. Mezclón se puede leer bajo [PolyForm Noncommercial 1.0.0](LICENSE): lo podés leer, usar y modificar para
 fines no comerciales, pero no venderlo ni redistribuirlo comercialmente.
 
 - **Errores y sugerencias**: abrí un *issue* con la plantilla correspondiente. Contá el sistema operativo, la versión (Configuración, abajo)

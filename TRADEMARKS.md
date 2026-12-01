@@ -1,4 +1,4 @@
-﻿# Nombre y logo
+# Nombre y logo
 
 El código de Mezclón se publica bajo la licencia [PolyForm Noncommercial 1.0.0](LICENSE).
 

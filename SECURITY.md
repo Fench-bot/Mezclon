@@ -1,25 +1,30 @@
-﻿# Seguridad
+# Seguridad
 
-## Reportar un problema de seguridad
+## Si encontrás un problema
 
-Si encontrás una vulnerabilidad, **no abras un issue público**. Usá la pestaña *Security > Report a vulnerability* del repositorio
-(avisos privados de GitHub) o escribí al autor por el contacto que figura en su perfil. Respondemos lo antes posible.
+No abras un issue público. Usá la pestaña Security > Report a vulnerability del repositorio, que es un aviso privado, o escribime por el contacto de mi perfil. Voy a contestar apenas pueda.
 
-## Descargas oficiales
+## Descargas
 
-- Bajá Mezclón **solo** desde la sección *Releases* de este repositorio.
-- Cada release incluye `SHA256SUMS.txt`. Verificá la descarga en PowerShell:
+Bajá Mezclón solo desde la sección Releases de este repositorio. Cada release trae `SHA256SUMS.txt`; para comprobar tu descarga, en PowerShell:
 
-  ```powershell
-  Get-FileHash .\Mezclon-win64.zip -Algorithm SHA256
-  ```
+```powershell
+Get-FileHash .\Mezclon-win64.zip -Algorithm SHA256
+```
 
-  El resultado tiene que coincidir con el de `SHA256SUMS.txt`.
-- Los ejecutables no están firmados digitalmente, así que Windows SmartScreen puede mostrar una advertencia la primera vez.
-  Si descargaste el zip desde este repositorio y la huella coincide, podés continuar (*Más información > Ejecutar de todas formas*).
+El resultado tiene que ser igual a lo que dice `SHA256SUMS.txt`.
 
-## Qué hace el programa en tu equipo
+El ejecutable no está firmado digitalmente, así que Windows SmartScreen puede avisar la primera vez. Si el zip salió de este repositorio y la huella coincide, se puede seguir (Más información > Ejecutar de todas formas).
 
-- Lee los archivos y carpetas que vos elegís y guarda su configuración en `~/.mezclon/config.json`.
-- Se conecta a Internet solo para descargar links de YouTube (yt-dlp) y consultar SponsorBlock.
-- No recopila ni envía datos personales ni estadísticas de uso.
+## Qué hace en tu equipo
+
+Lee los archivos y carpetas que le des y guarda su configuración en `~/.mezclon/config.json`. No junta ni envía datos personales ni estadísticas de uso.
+
+Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
+
+## Actualizaciones
+
+Nunca se instala nada sin que lo aceptes. Se pueden desactivar en Configuración > Actualizaciones.
+
+- Librerías (yt-dlp, NumPy, SciPy, sounddevice, imageio-ffmpeg): se consulta PyPI y solo cuentan versiones estables. Se descarga el paquete oficial, se comprueba su SHA-256 contra el que publica PyPI y se prueba en un proceso aparte antes de usarlo. Si falla, se descarta. Quedan en `~/.mezclon/libs`.
+- Mezclón: se consulta la última release estable de este repositorio (borradores y pre-lanzamientos se ignoran). Se descarga `Mezclon-win64.zip`, se compara con `SHA256SUMS.txt` y, si no coincide o el zip trae rutas raras, se descarta. La instalación solo copia archivos encima de la carpeta, sin borrar nada.

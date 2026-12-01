@@ -1,4 +1,4 @@
-﻿---
+---
 name: Reportar un error
 about: Algo no funciona como debería
 title: "[Error] "

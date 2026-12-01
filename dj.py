@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 Mezclón - el DJ que mezcla solo
 ===============================
@@ -27,6 +27,83 @@ import subprocess
 import re
 import shutil
 import unicodedata
+
+__version__ = "0.11.0"
+
+# --- Librerías que se actualizan solas en cada PC (solo versiones estables) -----------------------------
+# Las descargadas viven en ~/.mezclon/libs y, si son más nuevas que las que vienen dentro del programa,
+# se ponen primero en sys.path. Tiene que pasar ANTES de importar numpy/scipy, por eso está acá arriba.
+LIBS = {"yt-dlp": "yt_dlp", "numpy": "numpy", "scipy": "scipy",
+        "sounddevice": "sounddevice", "imageio-ffmpeg": "imageio_ffmpeg"}
+LIBS_DIR = os.path.join(os.path.expanduser("~"), ".mezclon", "libs")
+
+
+def is_stable(v):
+    """Versión estable = solo números separados por puntos (sin a, b, rc, dev, post...)."""
+    return bool(re.fullmatch(r"v?\d+(\.\d+)*", str(v).strip()))
+
+
+def ver_tuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v)))
+
+
+def _bundled_version(pypi_name):
+    try:
+        from importlib import metadata
+        return metadata.version(pypi_name)
+    except Exception:
+        return None
+
+
+def _lib_entries(base):
+    """[(pypi_name, version, carpeta)] de lo que haya descargado en `base`."""
+    out = []
+    try:
+        for n in os.listdir(base):
+            p = os.path.join(base, n)
+            for pypi, mod in LIBS.items():
+                if n.startswith(mod + "-") and is_stable(n[len(mod) + 1:]) and (
+                        os.path.isdir(os.path.join(p, mod)) or os.path.isfile(os.path.join(p, mod + ".py"))):
+                    out.append((pypi, n[len(mod) + 1:], p))
+    except Exception:
+        pass
+    return out
+
+
+def activate_libs():
+    """Pone primero en sys.path las librerías descargadas que sean más nuevas que las incluidas. Devuelve {nombre: versión}."""
+    active = {}
+    if os.environ.get("MEZCLON_NOLIBS"):                    # salida de emergencia: usar solo lo que trae el programa
+        return active
+    try:
+        mk = os.path.join(LIBS_DIR, "meta.json")
+        meta = json.load(open(mk, encoding="utf8")) if os.path.isfile(mk) else {}
+        if os.path.isdir(LIBS_DIR) and meta.get("app") != __version__:
+            for n in os.listdir(LIBS_DIR):                  # versión nueva del programa = base nueva: se empieza de cero
+                shutil.rmtree(os.path.join(LIBS_DIR, n), ignore_errors=True)
+            json.dump({"app": __version__}, open(mk, "w", encoding="utf8"))
+        entries = _lib_entries(LIBS_DIR)
+        trial = os.environ.get("MEZCLON_LIBS_TRY")           # prueba de librerías recién bajadas (aún no confirmadas)
+        if trial:
+            entries += _lib_entries(trial)
+        best = {}
+        for pypi, ver, path in entries:
+            if pypi not in best or ver_tuple(ver) > ver_tuple(best[pypi][0]):
+                best[pypi] = (ver, path)
+        for pypi, (ver, path) in best.items():
+            base = _bundled_version(pypi)
+            if base and ver_tuple(ver) <= ver_tuple(base):
+                continue
+            if path not in sys.path:
+                sys.path.insert(0, path)
+            active[pypi] = ver
+    except Exception:
+        pass
+    return active
+
+
+ACTIVE_LIBS = activate_libs()
+
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, parse_qs
 
@@ -34,7 +111,6 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage import uniform_filter1d, gaussian_filter1d
 
-__version__ = "0.10.0"
 APP_NAME = "Mezclón"
 SR = 44100            # frecuencia de reproducción
 ASR = 22050           # frecuencia de análisis
@@ -49,6 +125,276 @@ if os.path.isdir(_OLD_DIR) and not os.path.exists(DATA_DIR):     # venías de "D
     except OSError:
         pass
 CACHE = os.path.join(DATA_DIR, "cache")
+
+
+# ---------------------------------------------------------------------------
+# Actualizaciones (solo versiones estables, nunca betas)
+#   - Librerías (yt-dlp, numpy, scipy, sounddevice, imageio-ffmpeg): se miran en PyPI en cada PC. Si hay una
+#     estable más nueva, se pregunta, se descarga, se prueba con --selftest y se reinicia el programa.
+#   - Mezclón: se mira el último Release de GitHub. Si es más nuevo, se pregunta y se instala al reiniciar.
+#   Nada se instala sin preguntar. GitHub solo recibe lo que publica el autor.
+# ---------------------------------------------------------------------------
+GITHUB_REPO = "Fench-bot/mezclon"                   # usuario/repositorio donde se publican las versiones
+API_BASE = os.environ.get("MEZCLON_API", "https://api.github.com")
+PYPI_BASE = os.environ.get("MEZCLON_PYPI", "https://pypi.org")
+UPDATE_DIR = os.path.join(DATA_DIR, "update")
+ZIP_NAME = "Mezclon-win64.zip"
+
+
+def _get_json(url, timeout=15):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Mezclon/" + __version__, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf8"))
+
+
+def _download(url, dest, sha256=None, timeout=60):
+    """Descarga a un .part, verifica la huella SHA-256 (si se conoce) y recién ahí lo deja en su lugar."""
+    import urllib.request
+    import hashlib
+    req = urllib.request.Request(url, headers={"User-Agent": "Mezclon/" + __version__})
+    h = hashlib.sha256()
+    part = dest + ".part"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(part, "wb") as f:
+        while True:
+            b = r.read(1 << 16)
+            if not b:
+                break
+            h.update(b)
+            f.write(b)
+    if sha256 and h.hexdigest().lower() != sha256.lower():
+        os.remove(part)
+        raise RuntimeError("La descarga no coincide con su huella SHA-256")
+    os.replace(part, dest)
+    return h.hexdigest()
+
+
+def _safe_extract(zf, dest):
+    root = os.path.realpath(dest)
+    for m in zf.namelist():
+        target = os.path.realpath(os.path.join(dest, m))
+        if target != root and not target.startswith(root + os.sep):
+            raise RuntimeError("Archivo con ruta sospechosa en el zip: " + m)
+    zf.extractall(dest)
+
+
+def lib_version(pypi_name):
+    """Versión que está en uso ahora: la descargada si es más nueva, si no la incluida en el programa."""
+    v = ACTIVE_LIBS.get(pypi_name) or _bundled_version(pypi_name)
+    if not v:
+        m = sys.modules.get(LIBS.get(pypi_name, ""))
+        v = getattr(m, "__version__", None)
+    return v or "0"
+
+
+def ytdlp_version():
+    v = lib_version("yt-dlp")
+    return v if v != "0" else "?"
+
+
+def is_frozen():
+    return bool(getattr(sys, "frozen", False))
+
+
+def install_dir():
+    return os.path.dirname(os.path.abspath(sys.executable))
+
+
+def pick_wheel(files):
+    """Elige el wheel que sirve para esta PC: en Windows el de win_amd64 de este Python, si no el universal."""
+    tag = "cp%d%d" % sys.version_info[:2]
+    plat, univ = [], []
+    for f in files:
+        n = f.get("filename", "")
+        if f.get("packagetype") != "bdist_wheel" or f.get("yanked") or not n.endswith(".whl"):
+            continue
+        parts = n[:-4].split("-")
+        py, abi, pl = parts[-3], parts[-2], parts[-1]
+        if pl == "any" and abi == "none" and py.startswith(("py3", "py2.py3")):
+            univ.append(f)
+        elif os.name == "nt" and pl == "win_amd64" and (
+                (py == tag and abi == tag) or abi == "abi3" or (abi == "none" and py.startswith("py3"))):
+            plat.append(f)
+    return (plat or univ or [None])[0]
+
+
+def _rejected():
+    try:
+        return set(json.load(open(os.path.join(UPDATE_DIR, "rechazadas.json"), encoding="utf8")))
+    except Exception:
+        return set()
+
+
+def find_lib_updates():
+    """Librerías con una versión estable más nueva que la que se usa. Lista de dicts; no descarga nada."""
+    out, errs, rej = [], [], _rejected()
+    for pypi in LIBS:
+        try:
+            data = _get_json("%s/pypi/%s/json" % (PYPI_BASE, pypi))
+            ver = str(data["info"]["version"])
+            cur = lib_version(pypi)
+            if not is_stable(ver) or ver_tuple(ver) <= ver_tuple(cur) or "%s-%s" % (pypi, ver) in rej:
+                continue
+            w = pick_wheel(data.get("urls", []))
+            if w:
+                out.append({"name": pypi, "mod": LIBS[pypi], "cur": cur, "new": ver, "url": w["url"],
+                            "sha256": w["digests"]["sha256"], "filename": w["filename"]})
+        except Exception as ex:
+            errs.append("%s: %s" % (pypi, str(ex)[:50]))
+    return out, errs
+
+
+def check_app_update():
+    """Último Release estable de GitHub si es más nuevo que esta versión: (version, {nombre: url}, link) o None."""
+    data = _get_json("%s/repos/%s/releases/latest" % (API_BASE, GITHUB_REPO))
+    if data.get("draft") or data.get("prerelease"):
+        return None
+    tag = str(data.get("tag_name", ""))
+    if not is_stable(tag) or ver_tuple(tag) <= ver_tuple(__version__):
+        return None
+    assets = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
+    return tag.lstrip("v"), assets, data.get("html_url", "")
+
+
+def find_updates():
+    """Todo lo que hay para actualizar: {"app": (ver, assets, url) | None, "libs": [...], "errors": [...]}."""
+    libs, errs = find_lib_updates()
+    app = None
+    try:
+        app = check_app_update()
+    except Exception as ex:
+        errs.append("Mezclón: %s" % str(ex)[:50])
+    return {"app": app, "libs": libs, "errors": errs}
+
+
+def can_self_install():
+    return os.name == "nt" and is_frozen() and os.path.isfile(os.path.join(install_dir(), "Mezclon.exe"))
+
+
+def describe_updates(u):
+    lines = []
+    if u["app"]:
+        lines.append("Mezclón %s (ahora tenés la %s)" % (u["app"][0], __version__))
+    for l in u["libs"]:
+        lines.append("%s %s (ahora %s)" % (l["name"], l["new"], l["cur"]))
+    return lines
+
+
+def stage_libs(libs, log=lambda m: None):
+    """Descarga las librerías, verifica su SHA-256, las prueba en un proceso aparte con --selftest y recién ahí las confirma."""
+    import zipfile
+    trial = os.path.join(UPDATE_DIR, "libs-prueba")
+    shutil.rmtree(trial, ignore_errors=True)
+    os.makedirs(trial)
+    try:
+        for l in libs:
+            log("Descargando %s %s..." % (l["name"], l["new"]))
+            whl = os.path.join(UPDATE_DIR, l["filename"])
+            _download(l["url"], whl, l["sha256"], timeout=180)
+            dest = os.path.join(trial, "%s-%s" % (l["mod"], l["new"]))
+            try:
+                with zipfile.ZipFile(whl) as z:
+                    _safe_extract(z, dest)
+            finally:
+                os.remove(whl)
+            if not (os.path.isdir(os.path.join(dest, l["mod"])) or os.path.isfile(os.path.join(dest, l["mod"] + ".py"))):
+                raise RuntimeError("El paquete de %s descargado está incompleto" % l["name"])
+        log("Probando las librerías nuevas...")
+        out = os.path.join(UPDATE_DIR, "prueba.txt")
+        cmd = [sys.executable, "--selftest", out] if is_frozen() else [sys.executable, os.path.abspath(__file__), "--selftest", out]
+        env = dict(os.environ, MEZCLON_LIBS_TRY=trial)
+        kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+        try:
+            rc = subprocess.run(cmd, env=env, timeout=300, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **kw).returncode
+        except Exception:
+            rc = -1
+        if rc != 0:
+            bad = _rejected() | {"%s-%s" % (l["name"], l["new"]) for l in libs}
+            json.dump(sorted(bad), open(os.path.join(UPDATE_DIR, "rechazadas.json"), "w", encoding="utf8"))
+            raise RuntimeError("Las librerías nuevas no pasaron la prueba; sigo con las actuales")
+        os.makedirs(LIBS_DIR, exist_ok=True)
+        json.dump({"app": __version__}, open(os.path.join(LIBS_DIR, "meta.json"), "w", encoding="utf8"))
+        for l in libs:
+            for pypi, ver, path in _lib_entries(LIBS_DIR):
+                if pypi == l["name"]:
+                    shutil.rmtree(path, ignore_errors=True)
+            os.replace(os.path.join(trial, "%s-%s" % (l["mod"], l["new"])),
+                       os.path.join(LIBS_DIR, "%s-%s" % (l["mod"], l["new"])))
+    finally:
+        shutil.rmtree(trial, ignore_errors=True)
+    return True
+
+
+def stage_app_update(ver, assets):
+    """Descarga el zip del Release, verifica su SHA-256 contra SHA256SUMS.txt y lo extrae. Devuelve (carpeta_archivos, carpeta_trabajo)."""
+    import zipfile
+    if ZIP_NAME not in assets or "SHA256SUMS.txt" not in assets:
+        raise RuntimeError("El Release %s no trae el zip y su SHA256SUMS.txt" % ver)
+    d = os.path.join(UPDATE_DIR, ver)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    sums = os.path.join(d, "SHA256SUMS.txt")
+    _download(assets["SHA256SUMS.txt"], sums)
+    want = None
+    for line in open(sums, encoding="utf8", errors="ignore"):
+        parts = line.split()
+        if len(parts) >= 2 and parts[-1].lstrip("*") == ZIP_NAME:
+            want = parts[0]
+    if not want:
+        raise RuntimeError("SHA256SUMS.txt no incluye " + ZIP_NAME)
+    zp = os.path.join(d, ZIP_NAME)
+    _download(assets[ZIP_NAME], zp, want, timeout=300)
+    files = os.path.join(d, "files")
+    with zipfile.ZipFile(zp) as z:
+        _safe_extract(z, files)
+    if not os.path.isfile(os.path.join(files, "Mezclon.exe")):
+        raise RuntimeError("El zip descargado no trae Mezclon.exe")
+    os.remove(zp)
+    return files, d
+
+
+def prepare_updates(u, log=lambda m: None):
+    """Descarga y verifica todo lo elegido. Devuelve lo que hay que instalar al reiniciar: (carpeta_archivos, carpeta_trabajo) o None."""
+    if u["libs"]:
+        stage_libs(u["libs"], log)
+    stage = None
+    if u["app"] and can_self_install():
+        log("Descargando Mezclón %s..." % u["app"][0])
+        stage = stage_app_update(u["app"][0], u["app"][1])
+    return stage
+
+
+def write_update_script(src_files, dst_dir, work_dir, relaunch=None):
+    """Script de Windows que espera a que Mezclón se cierre, copia los archivos nuevos encima (sin borrar nada),
+    limpia y vuelve a abrir el programa."""
+    bat = os.path.join(UPDATE_DIR, "instalar_actualizacion.bat")
+    log = os.path.join(UPDATE_DIR, "actualizacion.log")
+    txt = "@echo off\r\ntimeout /t 2 /nobreak >nul\r\n"
+    if src_files:
+        txt += ("robocopy \"%s\" \"%s\" /E /R:30 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n"
+                "if errorlevel 8 (\r\n  echo %%date%% %%time%% error al copiar la actualizacion >> \"%s\"\r\n  goto :abrir\r\n)\r\n"
+                "rmdir /s /q \"%s\"\r\n"
+                "echo %%date%% %%time%% actualizado >> \"%s\"\r\n") % (src_files, dst_dir, log, work_dir, log)
+    if relaunch:
+        txt += ":abrir\r\nstart \"\" " + " ".join('"%s"' % a for a in relaunch) + "\r\n"
+    with open(bat, "w", encoding="utf8", newline="") as f:
+        f.write(txt)
+    return bat
+
+
+def restart_program(stage=None):
+    """Lanza el reinicio (instalando antes la versión nueva si hay `stage`). Después hay que cerrar la ventana."""
+    cmd = [sys.executable] if is_frozen() else [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
+    if os.name == "nt":
+        bat = write_update_script(stage[0] if stage else None, install_dir(), stage[1] if stage else None, cmd)
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x00000008 | 0x08000000, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(["sh", "-c", 'sleep 2; exec "$@"', "sh"] + cmd, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 AUDIO_EXT = (".mp3", ".mp4", ".m4a", ".wav", ".flac", ".ogg", ".aac", ".webm", ".mkv", ".opus")
 
 CONF_MIN = 1.3   # confianza mínima de la grilla de beats para mezclar "a tempo"
@@ -1654,7 +2000,7 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
 
 
 def load_config():
@@ -1783,6 +2129,8 @@ def run_gui():
     fxv = tk.BooleanVar(value=cfg["fx"])
     cleanv = tk.BooleanVar(value=cfg["clean"])
     askv = tk.BooleanVar(value=cfg["ask_dir"])
+    updv = tk.BooleanVar(value=cfg["auto_update"])
+    upd_state = {"last": cfg["last_check"]}
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
     dj.save_quality = cfg["quality"]
@@ -1792,6 +2140,7 @@ def run_gui():
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
+                     "auto_update": updv.get(), "last_check": upd_state["last"],
                      "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
@@ -2018,10 +2367,71 @@ def run_gui():
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
+        updv.set(DEFAULTS["auto_update"])
         qbox.current(qkeys.index(dj.save_quality))
         eq_set([0] * 5)
         persist()
 
+    # ----- actualizaciones
+    ttk.Label(sf, text="Actualizaciones", font=fh2, foreground="#7fd4ff").pack(anchor="w", pady=(10, 4))
+    option(sf, "Buscar actualizaciones automáticamente", updv,
+           "Al abrir, busca versiones estables nuevas (nunca betas) de las librerías y de Mezclón. "
+           "Si hay, te pregunta y se reinicia.", persist)
+    verlbl = ttk.Label(sf, text="", foreground=DESC, wraplength=380, justify="left")
+    verlbl.pack(anchor="w")
+
+    def show_versions():
+        verlbl.config(text="Mezclón %s · yt-dlp %s" % (__version__, ytdlp_version()))
+
+    def start_updates(manual):
+        upd_state["last"] = time.time()
+        persist()
+        if manual:
+            dj.log("Buscando actualizaciones...")
+
+        def work():
+            u = find_updates()
+            root.after(0, lambda: ask_updates(u, manual))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def ask_updates(u, manual):
+        lines = describe_updates(u)
+        if not lines:
+            if manual:
+                dj.log("Todo al día" + (" (no pude revisar: %s)" % "; ".join(u["errors"]) if u["errors"] else ""))
+            return
+        if u["app"] and not can_self_install():
+            dj.log("Hay una versión nueva de Mezclón (%s): %s" % (u["app"][0], u["app"][2] or "GitHub"))
+            u = dict(u, app=None)
+            lines = describe_updates(u)
+            if not lines:
+                return
+        from tkinter import messagebox
+        if not messagebox.askyesno("Actualizar Mezclón", "Hay versiones estables nuevas:\n\n  • " + "\n  • ".join(lines) +
+                                   "\n\n¿Actualizar ahora? El programa se va a reiniciar y la música se corta.", parent=root):
+            dj.log("Actualización pospuesta")
+            return
+        dj.log("Actualizando...")
+
+        def work2():
+            try:
+                stage = prepare_updates(u, lambda m: root.after(0, lambda: dj.log(m)))
+            except Exception as ex:
+                root.after(0, lambda: dj.log("No se pudo actualizar: %s" % str(ex)[:120]))
+                return
+            root.after(0, lambda: finish_update(stage))
+
+        threading.Thread(target=work2, daemon=True).start()
+
+    def finish_update(stage):
+        dj.log("Listo, reiniciando...")
+        dj.stop()
+        restart_program(stage)
+        root.destroy()
+
+    ttk.Button(sf, text="Buscar ahora", command=lambda: start_updates(True)).pack(anchor="w", pady=(4, 8))
+    show_versions()
     ttk.Button(sf, text="Restaurar valores originales", command=reset_defaults).pack(anchor="w", pady=(6, 0))
     ttk.Label(cols, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
                          "La música sigue sonando mientras estás acá.  ·  Versión %s" % __version__, foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
@@ -2333,8 +2743,97 @@ def run_gui():
     root.protocol("WM_DELETE_WINDOW", on_close)
     refresh_table()
     refresh_list()
+    if updv.get() and time.time() - upd_state["last"] > 12 * 3600:      # como mucho dos veces por día
+        root.after(5000, lambda: start_updates(False))
     root.mainloop()
 
 
+def selftest(out=None):
+    """Prueba rápida sin ventana ni audio real: librerías, análisis, mezcla completa, ecualizador general y guardado.
+    Sirve para comprobar que todo funciona (también la usan las actualizaciones de librerías). Código de salida 0 = todo bien."""
+    import tempfile
+    import traceback
+    from scipy.io import wavfile
+    lines, ok = ["Mezclon %s" % __version__], True
+    try:
+        import scipy
+        lines.append("numpy %s, scipy %s" % (np.__version__, scipy.__version__))
+        try:
+            import sounddevice
+            lines.append("sounddevice %s" % sounddevice.__version__)
+        except Exception as ex:                                   # en Windows PortAudio viene con el paquete
+            lines.append("sounddevice no disponible: %s" % ex)
+            if os.name == "nt":
+                raise
+        lines.append("ffmpeg: %s" % os.path.basename(ffmpeg_exe()))
+        assert os.path.exists(ffmpeg_exe()) or shutil.which(ffmpeg_exe()), "no encuentro ffmpeg"
+        import yt_dlp  # noqa: F401
+        lines.append("yt-dlp %s" % ytdlp_version())
+        tmp = tempfile.mkdtemp(prefix="mezclon_test_")
+
+        def song(bpm, secs, path, kick):
+            n = int(secs * SR)
+            y = np.zeros(n)
+            t = np.arange(int(0.25 * SR)) / SR
+            kk = np.sin(2 * np.pi * (kick + 80 * np.exp(-t * 30)) * t) * np.exp(-t * 12)
+            k, P = 0, 60.0 / bpm
+            while k * P / 2 < secs - 0.3:
+                i = int(k * P / 2 * SR)
+                if k % 2 == 0:
+                    m = min(len(kk), n - i)
+                    y[i:i + m] += kk[:m]
+                k += 1
+            tt = np.arange(n) / SR
+            y += 0.1 * np.sin(2 * np.pi * 220 * tt)
+            y = (y / np.abs(y).max() * 0.7).astype(np.float32)
+            wavfile.write(path, SR, np.stack([y, y], 1))
+
+        A, B = os.path.join(tmp, "a.wav"), os.path.join(tmp, "b.wav")
+        song(126, 40, A, 55)
+        song(124, 40, B, 90)
+        prof = dict(PROFILES["general"])
+        prof["max_play"], prof["moves"] = 12, {"eq_blend": 1}
+
+        class _E:
+            title = "prueba"
+
+        ta = TrackData(_E(), analyze(A, prof), decode(A, SR, 2))
+        tb = TrackData(_E(), analyze(B, prof), decode(B, SR, 2))
+        assert 110 < ta.info.bpm < 140, "BPM mal detectado: %s" % ta.info.bpm
+        eng = Engine()
+        eng.meq.set_gains([3, 0, -2, 0, 4])
+        eng.start(ta)
+        eng.queue_next(tb, prof)
+        peak, total = 0.0, 0
+        while total < 90 * SR:
+            blk = eng.render(1024)
+            total += 1024
+            assert np.isfinite(blk).all(), "salida con NaN"
+            peak = max(peak, float(np.abs(blk).max()))
+            if eng.cur is not None and eng.cur.t is tb and eng.trans is None:
+                break
+        assert eng.cur is not None and eng.cur.t is tb, "la mezcla no terminó"
+        assert 0.05 < peak <= 1.0, "nivel fuera de rango: %.3f" % peak
+        lines.append("mezcla completa OK (pico %.2f)" % peak)
+        mp3 = os.path.join(tmp, "t.mp3")
+        transcode_mp3(A, mp3, 128, "prueba")
+        assert os.path.getsize(mp3) > 1000, "no se pudo guardar el mp3"
+        lines.append("guardado mp3 OK (%s)" % human(os.path.getsize(mp3)))
+        shutil.rmtree(tmp, ignore_errors=True)
+    except Exception:
+        ok = False
+        lines.append("FALLÓ:\n" + traceback.format_exc())
+    text = "\n".join(lines) + ("\nTODO BIEN" if ok else "")
+    if out:
+        with open(out, "w", encoding="utf8") as f:
+            f.write(text + "\n")
+    else:
+        print(text)
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        k = sys.argv.index("--selftest")
+        sys.exit(selftest(sys.argv[k + 1] if len(sys.argv) > k + 1 else None))
     run_gui()

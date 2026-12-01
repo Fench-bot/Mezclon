@@ -1,4 +1,4 @@
-﻿## Qué cambia
+## Qué cambia
 
 ## Cómo lo probaste
 

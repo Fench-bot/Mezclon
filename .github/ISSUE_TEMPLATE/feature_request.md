@@ -1,4 +1,4 @@
-﻿---
+---
 name: Sugerir una mejora
 about: Una idea para Mezclón
 title: "[Idea] "
