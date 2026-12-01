@@ -12,11 +12,15 @@ Lo hice para dejarlo sonando en una fiesta sin tener que estar encima.
 
 ## Cómo se usa
 
-Agregás música (archivos mp3 o mp4, una carpeta entera, un link de YouTube o una playlist), elegís el género o lo dejás en automático, que lo deduce del nombre de la carpeta, y tocás Iniciar. Hay un comportamiento distinto para bachata, rock, electrónica y techengue, más uno general para todo lo demás.
+Agregás música (archivos mp3 o mp4, una carpeta entera, un link de YouTube o una playlist), elegís el género o lo dejás en automático, que lo deduce del nombre de la carpeta, y tocás Iniciar. Cada género tiene su manera de mezclar: bachata, cumbia, cuarteto, salsa, baladas, pop, reggaetón, hip hop y trap, rock, electrónica y techengue, más uno general para todo lo demás. En los más tranquilos (bachata, cumbia, salsa y baladas) además prefiere seguir con canciones cuya tonalidad combine, y en los demás no se fija en eso.
 
 Mientras suena podés pausar y retomar en el mismo punto, forzar la mezcla con "Mezclar ya" o sacar un tema que no te gusta (botón, tecla Supr o clic derecho). Si importás varias carpetas o playlists y una canción se repite, la salta y te avisa; tampoco mezcla un tema con él mismo.
 
 Los videoclips de YouTube los limpia: recorta intros habladas, escenas y finales sin música. Y lo que bajás de YouTube se puede guardar en una carpeta, solo audio y liviano (128 kbps por defecto), para cargarla la próxima vez sin andar buscando los links otra vez.
+
+Todas las canciones suenan parejas: Mezclón mide cuánto "pega" cada una y la sube o baja para que no haya saltos de volumen entre un tema y el siguiente. Se puede apagar en Configuración.
+
+Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el volumen para que nadie pause o cambie algo sin querer, impide que la compu se suspenda y no deja cerrar la ventana por accidente. Para salir hay que mantener apretado el mismo botón 3 segundos. Y con **Grabar** (o automáticamente al apretar Iniciar, si lo activás en Configuración) guarda el set entero en un mp3, con la mezcla tal como sonó, y una lista de los temas con el minuto en que entra cada uno.
 
 En Configuración está el ecualizador general, de cinco bandas, que se aplica sobre todo lo que suena. Lo demás que ahí cambies se acuerda entre sesiones.
 

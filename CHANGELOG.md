@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.12.0 · 1 de diciembre de 2026
+
+Esta versión trae cinco cosas pensadas para dejarlo sonando solo en una fiesta.
+
+- modo fiesta: un botón que bloquea todo (pausa, lista, volumen, configuración y cerrar la ventana) para que no se toque nada sin querer, y evita que la compu se suspenda; para salir hay que mantener el botón apretado 3 segundos
+- grabar el set: el botón «Grabar» guarda lo que suena en un mp3 de 192 kbps dentro de la carpeta «Sets», con un archivo de texto que dice a qué minuto entra cada tema; también se puede grabar solo al apretar Iniciar
+- normalización de volumen: cada canción se mide y se ajusta para que no haya saltos de volumen entre una y otra (se puede apagar en Configuración)
+- tonalidades que combinan: el programa detecta la tonalidad de cada tema y, en bachata, cumbia, salsa y baladas, prefiere seguir con uno que combine; si dos chocan, los deja sonar juntos menos tiempo
+- siete géneros nuevos (cumbia, cuarteto, salsa, reggaetón, hip hop y trap, pop, baladas) y tres mezclas nuevas: fundido suave, cambio rápido y entrada con filtro
+
+Cosas chicas: reggaetón y perreo ahora son un género aparte del techengue, y el reconocimiento del género por el nombre de la carpeta es más preciso (por ejemplo "popular" ya no cuenta como pop).
+
 ## 0.11.0 · 30 de noviembre de 2026
 
 Mezclón ahora busca actualizaciones solo, y siempre te pregunta antes de instalar nada.

@@ -27,8 +27,10 @@ import subprocess
 import re
 import shutil
 import unicodedata
+import queue
+import datetime
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 # --- Librerías que se actualizan solas en cada PC (solo versiones estables) -----------------------------
 # Las descargadas viven en ~/.mezclon/libs y, si son más nuevas que las que vienen dentro del programa,
@@ -409,6 +411,9 @@ MOVES = {
     "eq_blend":     dict(nombre="MEZCLA CON EQ",     sync=True,  ov=True,  pre=0),
     "bass_swap":    dict(nombre="CAMBIO DE GRAVES",  sync=True,  ov=True,  pre=0),
     "filter_blend": dict(nombre="MEZCLA CON FILTRO", sync=True,  ov=True,  pre=0),
+    "slow_fade":    dict(nombre="FUNDIDO SUAVE",     sync=True,  ov=True,  pre=0, scale=1.5),   # graves y medios se cruzan despacio
+    "quick_swap":   dict(nombre="CAMBIO RAPIDO",     sync=True,  ov=True,  pre=0, scale=0.5),   # solape corto con cambio de graves
+    "lp_open":      dict(nombre="ENTRADA CON FILTRO", sync=True, ov=True,  pre=0),              # el nuevo entra "tapado" y se abre
     "free_blend":   dict(nombre="MEZCLA LIBRE",      sync=False, ov=True,  pre=0),
     "echo_out":     dict(nombre="ECHO OUT",          sync=False, ov=False, pre=4),
     "filter_drop":  dict(nombre="FILTRO + DROP",     sync=False, ov=False, pre=8),
@@ -427,29 +432,58 @@ MOVES = {
 #   max_play : segundos máximos que suena un tema antes de empezar a mezclar
 #   limit    : cuánto se puede acelerar/frenar un tema para igualar tempos
 #   target   : balance espectral objetivo (graves, medios, agudos) para la auto-EQ
+#   harm     : True = géneros tranquilos/melódicos, donde importa que las tonalidades combinen
 # Los cortes secos (cut, brake, backspin, drops) quedaron fuera de los perfiles: suenan forzados.
 # ---------------------------------------------------------------------------
 PROFILES = {
-    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=32, secs=16,
-                        moves=dict(eq_blend=6, filter_blend=1, echo_out=1),
+    "bachata":     dict(nombre="Bachata",     bpm=(100, 145), beats=32, secs=16, harm=True,
+                        moves=dict(eq_blend=5, slow_fade=2, filter_blend=1, echo_out=1),
                         max_play=175, limit=0.06, target=(0.50, 0.42, 0.08)),
     "rock":        dict(nombre="Rock",        bpm=(90, 180),  beats=32, secs=12,
-                        moves=dict(eq_blend=5, filter_blend=1, echo_out=1),
+                        moves=dict(eq_blend=5, filter_blend=1, lp_open=1, echo_out=1),
                         max_play=210, limit=0.08, target=(0.45, 0.45, 0.10)),
     "electronica": dict(nombre="Electrónica", bpm=(105, 150), beats=64, secs=20,
-                        moves=dict(bass_swap=5, filter_blend=4, eq_blend=1, echo_out=1),
+                        moves=dict(bass_swap=5, filter_blend=4, lp_open=2, eq_blend=1, echo_out=1),
                         max_play=300, limit=0.08, target=(0.60, 0.32, 0.08)),
     "techengue":   dict(nombre="Techengue",   bpm=(85, 150),  beats=32, secs=12,
-                        moves=dict(bass_swap=4, filter_blend=3, eq_blend=2, echo_out=1),
+                        moves=dict(bass_swap=4, quick_swap=2, filter_blend=3, eq_blend=2, echo_out=1),
                         max_play=150, limit=0.10, target=(0.58, 0.34, 0.08)),
+    "reggaeton":   dict(nombre="Reggaetón",   bpm=(85, 112),  beats=32, secs=12,
+                        moves=dict(bass_swap=4, quick_swap=3, eq_blend=2, filter_blend=1, echo_out=1),
+                        max_play=170, limit=0.08, target=(0.58, 0.34, 0.08)),
+    "hiphop":      dict(nombre="Hip hop / Trap", bpm=(70, 112), beats=32, secs=12,
+                        moves=dict(quick_swap=3, eq_blend=3, bass_swap=2, echo_out=2),
+                        max_play=150, limit=0.08, target=(0.58, 0.34, 0.08)),
+    "cumbia":      dict(nombre="Cumbia",      bpm=(80, 118),  beats=32, secs=14, harm=True,
+                        moves=dict(eq_blend=5, slow_fade=2, bass_swap=1, echo_out=1),
+                        max_play=170, limit=0.07, target=(0.50, 0.42, 0.08)),
+    "cuarteto":    dict(nombre="Cuarteto",    bpm=(115, 150), beats=32, secs=12,
+                        moves=dict(eq_blend=4, quick_swap=3, bass_swap=2, filter_blend=1),
+                        max_play=170, limit=0.08, target=(0.50, 0.42, 0.08)),
+    "salsa":       dict(nombre="Salsa",       bpm=(140, 200), beats=32, secs=16, harm=True,
+                        moves=dict(eq_blend=5, slow_fade=2, echo_out=1),
+                        max_play=200, limit=0.06, target=(0.46, 0.46, 0.08)),
+    "pop":         dict(nombre="Pop",         bpm=(85, 135),  beats=32, secs=14,
+                        moves=dict(eq_blend=4, filter_blend=2, lp_open=2, quick_swap=1, echo_out=1),
+                        max_play=190, limit=0.08, target=(0.50, 0.42, 0.08)),
+    "balada":      dict(nombre="Baladas / Lentos", bpm=(55, 100), beats=16, secs=18, harm=True,
+                        moves=dict(slow_fade=5, eq_blend=2, echo_out=1),
+                        max_play=200, limit=0.05, target=(0.46, 0.46, 0.08)),
     "general":     dict(nombre="General",     bpm=(80, 170),  beats=32, secs=14,
-                        moves=dict(eq_blend=4, bass_swap=2, filter_blend=2, echo_out=1),
+                        moves=dict(eq_blend=4, bass_swap=2, filter_blend=2, lp_open=1, echo_out=1),
                         max_play=210, limit=0.08, target=(0.52, 0.40, 0.08)),
 }
-KEYWORDS = [
-    ("techengue", ["techengue", "tekengue", "techenge", "tekenge", "dembow", "perreo", "reggaeton"]),
+KEYWORDS = [                      # "xxx$" = palabra exacta; sin $ = cualquier palabra que empiece así
+    ("techengue", ["techengue", "tekengue", "techenge", "tekenge", "dembow"]),
+    ("reggaeton", ["reggaeton", "reggaetón", "regueton", "reguetón", "perreo", "urbano"]),
+    ("hiphop", ["hip hop", "hip-hop", "hiphop", "rap$", "rapero", "trap", "drill"]),
+    ("cuarteto", ["cuarteto"]),
+    ("cumbia", ["cumbia", "villera"]),
+    ("salsa", ["salsa", "timba"]),
     ("bachata", ["bachata"]),
+    ("balada", ["balada", "romantic", "romántic", "lento", "slow$"]),
     ("rock", ["rock", "metal", "punk", "indie", "grunge"]),
+    ("pop", ["pop$"]),
     ("electronica", ["electr", "edm", "house", "techno", "trance", "dance", "remix"]),
 ]
 
@@ -457,8 +491,10 @@ KEYWORDS = [
 def guess_genre(text):
     t = (text or "").lower()
     for key, words in KEYWORDS:
-        if any(w in t for w in words):
-            return key
+        for w in words:
+            pat = r"\b" + re.escape(w[:-1]) + r"\b" if w.endswith("$") else r"\b" + re.escape(w)
+            if re.search(pat, t):
+                return key
     return None
 
 
@@ -801,6 +837,79 @@ def _song_span(o, rms, bpm, phase, med, dur):
     return conf, max(0.0, start_t), end_t
 
 
+NORM = {"on": True}              # normalización de volumen entre temas (Configuración > General)
+LOUD_TARGET = -17.5              # sonoridad objetivo (escala aproximada de LUFS)
+_KS_MAJ = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+_KS_MIN = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+
+
+def loudness(y, sr):
+    """Sonoridad aproximada (parecida a LUFS integrado): filtro de ponderación, bloques de 400 ms y compuertas."""
+    if len(y) < sr:
+        return -70.0
+    hp1 = signal.butter(2, 100.0 / (sr / 2), "high", output="sos")
+    hp2 = signal.butter(2, 2000.0 / (sr / 2), "high", output="sos")
+    yw = signal.sosfilt(hp1, y) + 0.58 * signal.sosfilt(hp2, y)      # corta graves y realza agudos, como el oído
+    sq = np.concatenate([[0.0], np.cumsum(yw.astype(np.float64) ** 2)])
+    blk, hop = int(0.4 * sr), int(0.1 * sr)
+    st = np.arange(0, len(yw) - blk, hop)
+    if len(st) == 0:
+        return -70.0
+    ms = (sq[st + blk] - sq[st]) / blk
+    lk = -0.691 + 10 * np.log10(ms + 1e-12)
+    ms1 = ms[lk > -70]
+    if len(ms1) == 0:
+        return -70.0
+    rel = -0.691 + 10 * np.log10(ms1.mean()) - 10
+    ms2 = ms[lk > max(-70, rel)]
+    return float(-0.691 + 10 * np.log10(ms2.mean() + 1e-12)) if len(ms2) else -70.0
+
+
+def camelot(pc, minor):
+    """Tonalidad (nota 0-11, modo) a código Camelot, por ejemplo (0, mayor) = 8B y (9, menor) = 8A."""
+    major_pc = (pc + 3) % 12 if minor else pc
+    return "%d%s" % (((major_pc * 7) % 12 + 7) % 12 + 1, "A" if minor else "B")
+
+
+def detect_key(y, sr, a, b):
+    """Tonalidad por perfiles de Krumhansl sobre un cromagrama. Devuelve (código Camelot, confianza 0-1) o (None, 0)."""
+    seg = y[int(a * sr): int(b * sr)]
+    if len(seg) > 90 * sr:
+        mid = len(seg) // 2
+        seg = seg[mid - 45 * sr: mid + 45 * sr]
+    n, hop = 4096, 2048
+    if len(seg) < n * 6:
+        return None, 0.0
+    fr = np.lib.stride_tricks.sliding_window_view(seg.astype(np.float32), n)[::hop]
+    mag = np.sqrt(np.abs(np.fft.rfft(fr * np.hanning(n).astype(np.float32), axis=1))).sum(0)
+    f = np.fft.rfftfreq(n, 1.0 / sr)
+    sel = (f >= 65) & (f <= 2100)
+    pc = np.round(12 * np.log2(f[sel] / 440.0) + 69).astype(int) % 12
+    chroma = np.bincount(pc, weights=mag[sel], minlength=12)
+    if chroma.std() < 1e-9:
+        return None, 0.0
+    sc = []
+    for k in range(12):
+        sc.append((np.corrcoef(np.roll(_KS_MAJ, k), chroma)[0, 1], k, False))
+        sc.append((np.corrcoef(np.roll(_KS_MIN, k), chroma)[0, 1], k, True))
+    sc.sort(reverse=True)
+    return camelot(sc[0][1], sc[0][2]), float(sc[0][0])      # confianza = qué tan bien calza con el perfil
+
+
+def key_cost(ka, kb, conf_a=1.0, conf_b=1.0):
+    """0 = tonalidades que combinan (misma, vecina en la rueda Camelot o relativa), 1 = chocan. 0.5 si no se sabe."""
+    if not ka or not kb or min(conf_a, conf_b) < KEY_MIN_CONF:
+        return 0.5
+    na, nb = int(ka[:-1]), int(kb[:-1])
+    d = min((na - nb) % 12, (nb - na) % 12)
+    if ka[-1] == kb[-1]:
+        return (0.0, 0.1, 0.55, 0.9, 1.0, 1.0, 1.0)[d]
+    return (0.1, 0.7, 1.0, 1.0, 1.0, 1.0, 1.0)[d]
+
+
+KEY_MIN_CONF = 0.5
+
+
 def analyze(path, prof, clean=True, cuts=None):
     y = apply_cuts(decode(path, ASR, 1), ASR, cuts)
     if len(y) < ASR * 10:
@@ -880,8 +989,12 @@ def analyze(path, prof, clean=True, cuts=None):
 
     # volumen y balance espectral
     sel = rms > 0.3 * med
-    mean_rms = float(rms[sel].mean()) if sel.any() else med
-    gain = float(np.clip(0.14 / (mean_rms + 1e-9), 0.3, 3.0))
+    seg_y = y[int(active_start * ASR): max(int(play_end * ASR), int(active_start * ASR) + ASR)]
+    loud = loudness(seg_y, ASR)
+    peak = float(np.percentile(np.abs(seg_y), 99.9)) if len(seg_y) else 1.0
+    gain = 10 ** ((LOUD_TARGET - loud) / 20.0) if loud > -69 else 1.0
+    gain = float(np.clip(min(gain, 2.2 / max(peak, 1e-3)), 0.3, 3.2))     # sin pasarse de agudos picos
+    key, key_conf = detect_key(y, ASR, active_start, play_end)
     bp = bands[sel].sum(0) if sel.any() else bands.sum(0)
     share = bp / (bp.sum() + 1e-12)
     eq = [float(np.clip((t / max(s_, 1e-4)) ** 0.25, 0.7, 1.4)) for t, s_ in zip(prof["target"], share)]
@@ -891,6 +1004,7 @@ def analyze(path, prof, clean=True, cuts=None):
     inf.cue_k, inf.cue = cue_k, t0 + cue_k * P
     inf.active_start, inf.play_end = active_start, play_end
     inf.gain, inf.eq = gain, eq
+    inf.loud, inf.key, inf.key_conf = loud, key, key_conf
     inf.energy = float(flux.mean())
     inf.conf, inf.trim_lead, inf.trim_tail = conf, trim_lead, trim_tail
     # huella: energía por 16 bandas cada ~0.5 s, solo del tramo "canción", normalizada
@@ -978,12 +1092,18 @@ def curves(move, p):
     """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) en una mezcla solapada.
     Los graves nunca suenan juntos (se intercambian en el cambio de frase); medios y agudos conviven en el tramo
     central y se compensa el nivel para que la suma no suba."""
-    if move in ("bass_swap", "filter_blend"):   # el nuevo entra sin graves y se los queda de golpe en el cambio de frase
+    if move in ("bass_swap", "filter_blend", "quick_swap", "lp_open"):   # el nuevo entra sin graves y se los queda de golpe
         lb = smooth(p, 0.485, 0.515)
+    elif move == "slow_fade":                   # intercambio de graves muy gradual
+        lb = smooth(p, 0.34, 0.66)
     else:                                       # eq_blend / free_blend: intercambio de graves gradual
         lb = smooth(p, 0.44, 0.56)
-    mi_in, hi_in = smooth(p, 0.04, 0.40), smooth(p, 0.0, 0.30)
-    mi_out, hi_out = 1 - smooth(p, 0.60, 0.98), 1 - smooth(p, 0.52, 0.92)
+    if move == "slow_fade":
+        mi_in, hi_in = smooth(p, 0.02, 0.52), smooth(p, 0.0, 0.40)
+        mi_out, hi_out = 1 - smooth(p, 0.48, 1.0), 1 - smooth(p, 0.40, 0.94)
+    else:
+        mi_in, hi_in = smooth(p, 0.04, 0.40), smooth(p, 0.0, 0.30)
+        mi_out, hi_out = 1 - smooth(p, 0.60, 0.98), 1 - smooth(p, 0.52, 0.92)
     comp = (1.0 + np.minimum(mi_in, mi_out)) ** -0.6
     return (((1 - lb) * comp, mi_out * comp, hi_out * comp),
             (lb * comp, mi_in * comp, hi_in * comp))
@@ -999,6 +1119,12 @@ def plan_mix(a, b, prof, from_sec, last_move=None):
     move = choose_move(a, b, prof, last_move)
     spec = MOVES[move]
     beats = prof["beats"] if spec["sync"] else 0
+    if beats and spec.get("scale", 1) != 1:
+        beats = max(8, int(beats * spec["scale"]) // 4 * 4)
+    clash = prof.get("harm") and key_cost(getattr(a, "key", None), getattr(b, "key", None),
+                                          getattr(a, "key_conf", 0), getattr(b, "key_conf", 0)) >= 0.7
+    if clash and beats > 8:                      # tonalidades que chocan: se las deja convivir menos tiempo
+        beats = max(8, beats // 2)
     secs = prof["secs"] if move == "free_blend" else 0.0
     pre = spec["pre"]
     short = min(a.play_end - a.active_start, b.play_end - b.active_start)
@@ -1205,7 +1331,7 @@ class Deck:
     def bands(self, x):
         lo, self.zl = signal.sosfilt(SOS_LO, x, axis=0, zi=self.zl)
         lp2, self.zh = signal.sosfilt(SOS_LP2, x, axis=0, zi=self.zh)
-        g = self.t.info.gain
+        g = self.t.info.gain if NORM["on"] else 1.0
         e = self.t.info.eq
         return lo * (g * e[0]), (lp2 - lo) * (g * e[1]), (x - lp2) * (g * e[2])
 
@@ -1250,6 +1376,7 @@ class Engine:
         self.fx_buf = None
         self.last_move = None
         self.rng = np.random.default_rng()
+        self.rec = None             # Recorder activo (graba la mezcla final)
         self.tele = dict(move="", move_t=0.0, ga=(1, 1, 1), gb=(0, 0, 0), la=(0.0, 0.0), lb=(0.0, 0.0),
                          sync=False, fx="", xf=0.0, ra=1.0, rb=1.0)
 
@@ -1395,11 +1522,12 @@ class Engine:
                     dga = (float(ga[0][k]), float(ga[1][k]), float(ga[2][k]))
                     dgb = (float(gb[0][k]), float(gb[1][k]), float(gb[2][k]))
                     xf = float(gb[1][k] / (ga[1][k] + gb[1][k] + 1e-9))
-                    if mv == "filter_blend":     # el saliente se va "apagando" con un filtro y el nuevo se abre
+                    if mv in ("filter_blend", "lp_open"):     # el saliente se va "apagando" con un filtro y el nuevo se abre
                         pm = float(p[n // 2])
-                        fcA = 20.0 * (2500.0 / 20.0) ** float(smooth(pm, 0.30, 0.95))
-                        sumA, T.hz = signal.sosfilt(rbj("hp", fcA, 1.0), sumA, axis=0, zi=T.hz)
-                        fcB = 300.0 * (18000.0 / 300.0) ** float(smooth(pm, 0.0, 0.55))
+                        if mv == "filter_blend":
+                            fcA = 20.0 * (2500.0 / 20.0) ** float(smooth(pm, 0.30, 0.95))
+                            sumA, T.hz = signal.sosfilt(rbj("hp", fcA, 1.0), sumA, axis=0, zi=T.hz)
+                        fcB = 300.0 * (18000.0 / 300.0) ** float(smooth(pm, 0.0, 0.55 if mv == "filter_blend" else 0.8))
                         sumB, T.bz = signal.sosfilt(rbj("lp", fcB, 0.8), sumB, axis=0, zi=T.bz)
                         sumA, sumB = sumA.astype(np.float32), sumB.astype(np.float32)
                         fx = "FILTRO"
@@ -1491,7 +1619,106 @@ class Engine:
             out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
         self.pg = pg1
         out = self.meq.process(out)
-        return soft_limit(out * self.volume).astype(np.float32)
+        res = soft_limit(out * self.volume).astype(np.float32)
+        rec = self.rec
+        if rec is not None:
+            rec.feed(res)
+        return res
+
+
+class Recorder:
+    """Graba lo que suena (la mezcla final) a un mp3 mientras el set avanza. Escribe en un hilo aparte,
+    así el audio nunca espera al disco. Al terminar deja también una lista de temas con su minuto."""
+
+    def __init__(self):
+        self.proc = None
+        self.q = None
+        self.th = None
+        self.frames = 0
+        self.dropped = 0
+        self.path = None
+        self.tracks = []
+        self.failed = False
+        self.t_start = 0.0
+
+    @property
+    def active(self):
+        return self.proc is not None
+
+    @property
+    def seconds(self):
+        return self.frames / float(SR)
+
+    def start(self, folder):
+        if self.active:
+            return self.path
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H.%M")
+        self.path = unique_path(folder, "Set Mezclon %s" % stamp, ".mp3")
+        cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
+               "-c:a", "libmp3lame", "-b:a", "192k", "-id3v2_version", "3",
+               "-metadata", "title=Set Mezclon %s" % stamp, self.path]
+        kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        self.q = queue.Queue(maxsize=600)                    # unos 14 s de margen si el disco se atrasa
+        self.frames, self.dropped, self.tracks, self.failed = 0, 0, [], False
+        self.th = threading.Thread(target=self._writer, args=(self.proc, self.q), daemon=True)
+        self.th.start()
+        return self.path
+
+    def _writer(self, proc, q):
+        while True:
+            b = q.get()
+            if b is None:
+                break
+            try:
+                proc.stdin.write(b)
+            except Exception:
+                self.failed = True
+                break
+
+    def feed(self, block):
+        if self.proc is None:
+            return
+        try:
+            self.q.put_nowait(np.ascontiguousarray(block, dtype="<f4").tobytes())
+            self.frames += len(block)
+        except queue.Full:
+            self.dropped += 1
+
+    def add_track(self, title):
+        if self.active:
+            self.tracks.append((self.seconds, title))
+
+    def stop(self):
+        """Cierra el mp3 y escribe la lista de temas. Devuelve la ruta (o None si no se grabó nada)."""
+        proc, q, th, path = self.proc, self.q, self.th, self.path
+        if proc is None:
+            return None
+        self.proc = None
+        try:
+            q.put(None, timeout=5)
+            th.join(timeout=60)
+            proc.stdin.close()
+            proc.wait(timeout=60)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        if self.frames < SR:                                  # menos de un segundo: no vale la pena guardarlo
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+        try:
+            with open(os.path.splitext(path)[0] + " - temas.txt", "w", encoding="utf8") as f:
+                for t, name in self.tracks:
+                    f.write("%s  %s\n" % (("%d:%02d:%02d" % (t // 3600, t % 3600 // 60, t % 60)), name))
+        except OSError:
+            pass
+        return path
 
 
 class Output:
@@ -1641,6 +1868,11 @@ class DJ:
         self.message_t = 0.0
         self.skip_pending = False
         self.save_quality = "light"
+        self.harmonic = True
+        self.rec = Recorder()
+        self.rec_dir = os.path.join(os.path.expanduser("~"), "Music", "Sets")
+        self.auto_rec = False
+        self._rec_seen = set()
         self._add_lock = threading.Lock()
         self._dup_lock = threading.Lock()
         self._stop = threading.Event()
@@ -1879,10 +2111,15 @@ class DJ:
         if not self.smart or cur_info is None:
             return c[0]
 
+        harm = bool(PROFILES[self.session_genre()].get("harm")) and self.harmonic
+
         def cost(e):
             r = min(abs(e.info.bpm * m - cur_info.bpm) / cur_info.bpm for m in (1.0, 2.0, 0.5))
             en = abs(e.info.energy - cur_info.energy) / (cur_info.energy + 1e-9)
-            return r + 0.1 * en + random.random() * 0.01
+            hc = 0.0
+            if harm and PROFILES[self.entry_genre(e)].get("harm"):
+                hc = 0.12 * key_cost(cur_info.key, e.info.key, cur_info.key_conf, e.info.key_conf)
+            return r + 0.1 * en + hc + random.random() * 0.01
         return min(c, key=cost)
 
     def _load(self, e):
@@ -1905,6 +2142,11 @@ class DJ:
                         ce.status = "sonando"
                     self.now = ce
                     self.skip_pending = False
+                if self.rec.active:                    # lista de temas del set: se anota cuando empieza a oírse cada uno
+                    for en in (ce, eng.nxt.t.entry if (eng.trans is not None and eng.nxt is not None) else None):
+                        if en is not None and en.id not in self._rec_seen:
+                            self._rec_seen.add(en.id)
+                            self.rec.add_track(en.title)
                 if not self.playing:
                     continue
                 if cur is None:
@@ -1944,6 +2186,24 @@ class DJ:
         self.playing = True
         if self.paused:
             self.pause(False)
+        if self.auto_rec and not self.rec.active:
+            self.start_recording()
+
+    def start_recording(self):
+        try:
+            path = self.rec.start(self.rec_dir)
+            self._rec_seen = set()
+            self.engine.rec = self.rec
+            self.log("Grabando el set en %s" % path)
+        except Exception as ex:
+            self.log("No pude empezar a grabar: %s" % ex)
+
+    def stop_recording(self):
+        self.engine.rec = None
+        path = self.rec.stop()
+        if path:
+            self.log("Set guardado: %s" % path)
+        return path
 
     def save_entries(self, entries, folder):
         threading.Thread(target=self._save_worker, args=(list(entries), folder), daemon=True).start()
@@ -1981,6 +2241,8 @@ class DJ:
     def stop(self):
         self.playing = False
         self.paused = False
+        if self.rec.active:
+            self.stop_recording()
         self.engine.reset()
         self.output.stop()
         for e in self.entries:
@@ -1988,6 +2250,19 @@ class DJ:
                 e.status = "listo"
             e.played = False
         self.now = None
+
+
+def keep_awake(on):
+    """Pide a Windows que no suspenda el equipo (ni apague la pantalla) mientras dure el modo fiesta. En otros sistemas no hace nada."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        cont, system, display = 0x80000000, 0x00000001, 0x00000002
+        ctypes.windll.kernel32.SetThreadExecutionState(cont | system | display if on else cont)
+        return True
+    except Exception:
+        return False
 
 
 def fmt(t):
@@ -2000,7 +2275,7 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
 
 
 def load_config():
@@ -2116,9 +2391,9 @@ def run_gui():
 
     cfgbtn = ttk.Button(top, text="⚙ Configuración", width=14, command=lambda: show_settings(not view["settings"]))
     cfgbtn.pack(side="right", padx=(10, 2))
-    names = ["Automático (según la carpeta)"] + [PROFILES[k]["nombre"] for k in PROFILES]
+    names = ["Automático (por carpeta)"] + [PROFILES[k]["nombre"] for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
-    genre = ttk.Combobox(top, values=names, state="readonly", width=25)
+    genre = ttk.Combobox(top, values=names, state="readonly", width=22)
     genre.current(0)
     genre.pack(side="right")
     ttk.Label(top, text="Género:").pack(side="right", padx=4)
@@ -2130,6 +2405,12 @@ def run_gui():
     cleanv = tk.BooleanVar(value=cfg["clean"])
     askv = tk.BooleanVar(value=cfg["ask_dir"])
     updv = tk.BooleanVar(value=cfg["auto_update"])
+    normv = tk.BooleanVar(value=cfg["norm"])
+    harmv = tk.BooleanVar(value=cfg["harmonic"])
+    arecv = tk.BooleanVar(value=cfg["auto_rec"])
+    NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
+    dj.rec_dir = os.path.join(cfg["save_dir"], "Sets")
+    party = {"on": False, "saved": [], "after": None, "t0": 0.0, "swallow": False}
     upd_state = {"last": cfg["last_check"]}
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
@@ -2141,6 +2422,7 @@ def run_gui():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "last_check": upd_state["last"],
+                     "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
@@ -2153,8 +2435,12 @@ def run_gui():
     pbtn.pack(side="left", padx=2)
     ttk.Button(ctl, text="■ Detener", command=dj.stop).pack(side="left", padx=2)
     ttk.Button(ctl, text="⏭ Mezclar ya", command=dj.engine.skip).pack(side="left", padx=2)
+    recbtn = ttk.Button(ctl, text="● Grabar", width=11, command=lambda: toggle_rec())
+    recbtn.pack(side="left", padx=(14, 2))
+    partybtn = ttk.Button(ctl, text="🔒 Modo fiesta", width=14, command=lambda: party_click())
+    partybtn.pack(side="left", padx=2)
     ttk.Label(ctl, text="Volumen").pack(side="right")
-    vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=140,
+    vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=100,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
     vol.pack(side="right", padx=6)
 
@@ -2222,6 +2508,7 @@ def run_gui():
             d = last_dir["v"]
         if d:
             last_dir["v"] = d
+            dj.rec_dir = os.path.join(d, "Sets")
             persist()
             dirlbl.config(text=d)
             dj.save_entries(web, d)
@@ -2250,13 +2537,15 @@ def run_gui():
     menu.add_command(label="Guardar esta canción…", command=lambda: save_sel())
 
     def popup(ev):
+        if party["on"]:
+            return
         row = tree.identify_row(ev.y)
         if row:
             if row not in tree.selection():
                 tree.selection_set(row)
             menu.tk_popup(ev.x_root, ev.y_root)
 
-    tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() else None)
+    tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() and not party["on"] else None)
     tree.bind("<Button-3>", popup)
     tree.bind("<Button-2>", popup)
 
@@ -2301,6 +2590,15 @@ def run_gui():
     def on_clean():
         dj.set_clean(cleanv.get()); persist()
 
+    def on_norm():
+        NORM["on"] = normv.get(); persist()
+
+    def on_harm():
+        dj.harmonic = harmv.get(); persist()
+
+    def on_arec():
+        dj.auto_rec = arecv.get(); persist()
+
     mixf = section(cols, 0, "Mezcla")
     option(mixf, "Orden inteligente (BPM y energía)", smart,
            "El DJ elige la siguiente canción según tempo y energía. Si lo apagás, suenan en el orden de la lista.", on_smart)
@@ -2320,6 +2618,7 @@ def run_gui():
         d = filedialog.askdirectory(title="Carpeta para guardar la música", initialdir=last_dir["v"])
         if d:
             last_dir["v"] = d
+            dj.rec_dir = os.path.join(d, "Sets")
             dirlbl.config(text=d)
             persist()
 
@@ -2337,10 +2636,19 @@ def run_gui():
     qbox.bind("<<ComboboxSelected>>", on_quality)
     ttk.Label(sg, text="Se guarda solo el audio (sin video). Si el original ya pesa menos, se copia tal cual.",
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(2, 10))
+    option(sg, "Grabar cada set automáticamente", arecv,
+           "Al apretar Iniciar empieza a grabar la mezcla en un mp3 (más una lista de temas), dentro de la carpeta «Sets» de arriba. "
+           "También se puede grabar a mano con el botón «Grabar».", on_arec)
     option(sg, "Preguntar la carpeta cada vez que guardo", askv,
            "Apagado = «Guardar selección» y «Guardar todo» usan siempre la carpeta de arriba, sin preguntar.", persist)
     ttk.Button(sf, text="Pantalla completa (F11)",
                command=lambda: set_fullscreen(not bool(root.attributes("-fullscreen")))).pack(anchor="w", pady=(0, 10))
+    ttk.Label(sf, text="Sonido", font=fh2, foreground="#7fd4ff").pack(anchor="w", pady=(4, 6))
+    option(sf, "Normalizar el volumen", normv,
+           "Iguala lo fuerte que suena cada canción para que no haya saltos de volumen entre una y otra.", on_norm)
+    option(sf, "Combinar tonalidades (géneros tranquilos)", harmv,
+           "En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa.", on_harm)
+
 
     cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
 
@@ -2363,7 +2671,11 @@ def run_gui():
         for v, k in ((smart, "smart"), (rep, "repeat"), (fxv, "fx"), (cleanv, "clean"), (askv, "ask_dir")):
             v.set(DEFAULTS[k])
         last_dir["v"] = DEFAULTS["save_dir"]
+        dj.rec_dir = os.path.join(last_dir["v"], "Sets")
         dirlbl.config(text=last_dir["v"])
+        for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec")):
+            v.set(DEFAULTS[k])
+        NORM["on"], dj.harmonic, dj.auto_rec = normv.get(), harmv.get(), arecv.get()
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
@@ -2685,11 +2997,103 @@ def run_gui():
             elif eng.nxt is not None and eng.plan is not None:
                 msg = "Siguiente: %s  ·  %s en %s" % (eng.nxt.t.entry.title, MOVES[eng.plan.move]["nombre"].title(),
                                                      fmt((eng.plan.mix_src - cur.pos) / SR / max(cur.rate, 0.1)))
+        if dj.rec.active:
+            recbtn.config(text="■ %s" % fmt(dj.rec.seconds))
+            msg = ("● REC  " + msg) if msg else "● Grabando el set..."
+        else:
+            recbtn.config(text="● Grabar")
+        if party["on"]:
+            msg = "🔒 MODO FIESTA  " + msg
         status.config(text=msg)
         root.after(300, refresh_list)
 
+    # ---- grabar el set
+    def toggle_rec():
+        if dj.rec.active:
+            dj.stop_recording()
+        else:
+            dj.start_recording()
+
+    # ---- modo fiesta: bloquea los controles (nada se pausa ni se cambia sin querer) y evita la suspensión
+    def _widgets(w):
+        yield w
+        for c in w.winfo_children():
+            yield from _widgets(c)
+
+    def set_party(on):
+        if on == party["on"]:
+            return
+        party["on"] = on
+        if on:
+            if view["settings"]:
+                show_settings(False)
+            party["saved"] = []
+            for w in _widgets(root):
+                if w is partybtn or not isinstance(w, (ttk.Button, ttk.Checkbutton, ttk.Combobox, ttk.Scale)):
+                    continue
+                try:
+                    if "disabled" not in w.state():
+                        w.state(["disabled"])
+                        party["saved"].append(w)
+                except Exception:
+                    pass
+            partybtn.config(text="🔓 Mantené 3 s")
+            ok = keep_awake(True)
+            dj.log("Modo fiesta activo: controles bloqueados" + (" y equipo sin suspender" if ok else ""))
+        else:
+            for w in party["saved"]:
+                try:
+                    w.state(["!disabled"])
+                except Exception:
+                    pass
+            party["saved"] = []
+            partybtn.config(text="🔒 Modo fiesta")
+            keep_awake(False)
+            dj.log("Modo fiesta terminado")
+
+    def party_click():
+        if party["swallow"]:                 # al soltar el botón después de desbloquear, no se vuelve a bloquear
+            party["swallow"] = False
+            return
+        set_party(True)
+
+    def party_press(ev):
+        if not party["on"]:
+            return
+        party["t0"] = time.time()
+        party_tick()
+
+    def party_tick():
+        if not party["on"] or party["t0"] <= 0:
+            return
+        left = 3.0 - (time.time() - party["t0"])
+        if left <= 0:
+            party["t0"] = 0.0
+            party["swallow"] = True
+            set_party(False)
+            return
+        partybtn.config(text="🔓 Seguí… %d" % math.ceil(left))
+        party["after"] = root.after(150, party_tick)
+
+    def party_release(ev):
+        party["t0"] = 0.0
+        if party["swallow"]:
+            root.after(80, lambda: party.__setitem__("swallow", False))
+        if party["after"]:
+            root.after_cancel(party["after"])
+            party["after"] = None
+        if party["on"]:
+            partybtn.config(text="🔓 Mantené 3 s")
+
+    partybtn.bind("<ButtonPress-1>", party_press, add="+")
+    partybtn.bind("<ButtonRelease-1>", party_release, add="+")
+
     def on_close():
+        if party["on"]:
+            dj.log("Modo fiesta activo: mantené apretado el botón 3 segundos para salir")
+            return
         dj.stop()
+        keep_awake(False)
         root.destroy()
 
     # ---- la interfaz crece con la ventana (letras, botones y filas) y F11 alterna pantalla completa
@@ -2800,21 +3204,43 @@ def selftest(out=None):
         ta = TrackData(_E(), analyze(A, prof), decode(A, SR, 2))
         tb = TrackData(_E(), analyze(B, prof), decode(B, SR, 2))
         assert 110 < ta.info.bpm < 140, "BPM mal detectado: %s" % ta.info.bpm
-        eng = Engine()
-        eng.meq.set_gains([3, 0, -2, 0, 4])
-        eng.start(ta)
-        eng.queue_next(tb, prof)
-        peak, total = 0.0, 0
-        while total < 90 * SR:
-            blk = eng.render(1024)
-            total += 1024
-            assert np.isfinite(blk).all(), "salida con NaN"
-            peak = max(peak, float(np.abs(blk).max()))
-            if eng.cur is not None and eng.cur.t is tb and eng.trans is None:
-                break
-        assert eng.cur is not None and eng.cur.t is tb, "la mezcla no terminó"
-        assert 0.05 < peak <= 1.0, "nivel fuera de rango: %.3f" % peak
+        def mezclar(pr, rec=None, eq=True):
+            eng = Engine()
+            if eq:
+                eng.meq.set_gains([3, 0, -2, 0, 4])
+            eng.rec = rec
+            eng.start(ta)
+            eng.queue_next(tb, pr)
+            peak, total = 0.0, 0
+            while total < 90 * SR:
+                blk = eng.render(1024)
+                total += 1024
+                assert np.isfinite(blk).all(), "salida con NaN"
+                peak = max(peak, float(np.abs(blk).max()))
+                if eng.cur is not None and eng.cur.t is tb and eng.trans is None:
+                    break
+            assert eng.cur is not None and eng.cur.t is tb, "la mezcla no terminó (%s)" % list(pr["moves"])
+            assert 0.05 < peak <= 1.0, "nivel fuera de rango: %.3f" % peak
+            return peak
+
+        peak = mezclar(prof)
         lines.append("mezcla completa OK (pico %.2f)" % peak)
+        for mv in ("slow_fade", "quick_swap", "lp_open", "bass_swap", "filter_blend"):
+            pr = dict(prof, moves={mv: 1})
+            mezclar(pr, eq=False)
+        lines.append("mezclas nuevas OK (fundido suave, cambio rápido, entrada con filtro)")
+        # sonoridad parejas y tonalidad
+        assert abs(ta.info.loud - tb.info.loud) < 6 and np.isfinite(ta.info.gain), "sonoridad rara"
+        lines.append("volumen: %.1f y %.1f (ganancias %.2f / %.2f)" % (ta.info.loud, tb.info.loud, ta.info.gain, tb.info.gain))
+        # grabación del set
+        rec = Recorder()
+        rec.start(os.path.join(tmp, "sets"))
+        rec.add_track("prueba A")
+        mezclar(prof, rec=rec)
+        rpath = rec.stop()
+        assert rpath and os.path.getsize(rpath) > 20000, "la grabación quedó vacía"
+        assert os.path.exists(os.path.splitext(rpath)[0] + " - temas.txt"), "falta la lista de temas"
+        lines.append("grabación OK (%s, %.0f s)" % (human(os.path.getsize(rpath)), rec.seconds))
         mp3 = os.path.join(tmp, "t.mp3")
         transcode_mp3(A, mp3, 128, "prueba")
         assert os.path.getsize(mp3) > 1000, "no se pudo guardar el mp3"
