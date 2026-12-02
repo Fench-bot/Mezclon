@@ -22,6 +22,8 @@ Todas las canciones suenan parejas: Mezclón mide cuánto "pega" cada una y la s
 
 Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el volumen para que nadie pause o cambie algo sin querer, impide que la compu se suspenda y no deja cerrar la ventana por accidente. Para salir hay que mantener apretado el mismo botón 3 segundos. Y con **Grabar** (o automáticamente al apretar Iniciar, si lo activás en Configuración) guarda el set entero en un mp3, con la mezcla tal como sonó, y una lista de los temas con el minuto en que entra cada uno.
 
+**Pedidos de invitados (beta).** Al apretar Iniciar, Mezclón puede mostrar un QR para que los invitados, conectados al mismo Wi-Fi, pidan temas desde el celular: escriben el nombre o pegan un link de YouTube y eligen cuál es. Solo les aparecen versiones originales (de preferencia en audio, sin videoclips, en vivo ni remixes) y con una duración razonable para el género. Ningún pedido entra solo: lo aprobás vos en la notebook o desde un link de administrador que se ve junto al QR. Con la tapa de la notebook cerrada sigue sonando, para dejarla guardada lejos de golpes y líquidos. Spotify no está soportado. Se activa en la pantalla «Invitados» y se ajusta en Configuración.
+
 En Configuración está el ecualizador general, de cinco bandas, que se aplica sobre todo lo que suena. Lo demás que ahí cambies se acuerda entre sesiones.
 
 ![Ecualizador general](docs/img/ecualizador.png)

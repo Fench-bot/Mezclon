@@ -30,7 +30,7 @@ import unicodedata
 import queue
 import datetime
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 # --- Librerías que se actualizan solas en cada PC (solo versiones estables) -----------------------------
 # Las descargadas viven en ~/.mezclon/libs y, si son más nuevas que las que vienen dentro del programa,
@@ -112,6 +112,8 @@ from urllib.parse import urlparse, parse_qs
 import numpy as np
 from scipy import signal
 from scipy.ndimage import uniform_filter1d, gaussian_filter1d
+
+import guests
 
 APP_NAME = "Mezclón"
 SR = 44100            # frecuencia de reproducción
@@ -236,8 +238,8 @@ def find_lib_updates():
             data = _get_json("%s/pypi/%s/json" % (PYPI_BASE, pypi))
             ver = str(data["info"]["version"])
             cur = lib_version(pypi)
-            if not is_stable(ver) or ver_tuple(ver) <= ver_tuple(cur) or "%s-%s" % (pypi, ver) in rej:
-                continue
+            if cur == "0" or not is_stable(ver) or ver_tuple(ver) <= ver_tuple(cur) or "%s-%s" % (pypi, ver) in rej:
+                continue                                    # versión actual desconocida: mejor no tocar nada
             w = pick_wheel(data.get("urls", []))
             if w:
                 out.append({"name": pypi, "mod": LIBS[pypi], "cur": cur, "new": ver, "url": w["url"],
@@ -1873,6 +1875,11 @@ class DJ:
         self.rec_dir = os.path.join(os.path.expanduser("~"), "Music", "Sets")
         self.auto_rec = False
         self._rec_seen = set()
+        self.guests_on = False        # pedidos de invitados (beta)
+        self.lid_mode = True
+        self.guest_max = dict(guests.DEFAULT_MAX_MIN)
+        self.guest = None             # GuestSession de la sesión actual
+        self.guest_lid = False
         self._add_lock = threading.Lock()
         self._dup_lock = threading.Lock()
         self._stop = threading.Event()
@@ -2188,6 +2195,58 @@ class DJ:
             self.pause(False)
         if self.auto_rec and not self.rec.active:
             self.start_recording()
+        if self.guests_on and self.guest is None:
+            self.start_guests()
+
+    # -- pedidos de invitados (beta)
+    def start_guests(self):
+        """Abre una sesión nueva: servidor local, links nuevos y, si está activado, tapa cerrada sin suspender."""
+        if self.guest is not None:
+            return
+        try:
+            gs = guests.GuestSession(get_max_min=lambda: self.guest_max.get(self.session_genre(), 7),
+                                     on_approve=self._guest_approved,
+                                     now_playing=lambda: self.now.title if self.now is not None else "",
+                                     skip=self.engine.skip)
+            gs.start()
+        except Exception as ex:
+            self.log("No pude abrir los pedidos de invitados: %s" % ex)
+            return
+        self.guest = gs
+        keep_awake(True, "invitados")
+        msg = "Pedidos de invitados activos"
+        if self.lid_mode:
+            ok, m = guests.lid_mode_on(DATA_DIR)
+            self.guest_lid = ok
+            msg += " · " + m
+        if gs.ip is None:
+            msg += " · no encontré una red local: los celulares no van a poder entrar"
+        self.log(msg)
+
+    def stop_guests(self):
+        gs, self.guest = self.guest, None
+        if gs is not None:
+            gs.stop()
+            self.log("Pedidos de invitados cerrados")
+        keep_awake(False, "invitados")
+        if self.guest_lid:
+            guests.lid_mode_off(DATA_DIR)
+            self.guest_lid = False
+
+    def set_guests(self, on):
+        self.guests_on = bool(on)
+        if on and self.playing and self.guest is None:
+            self.start_guests()
+        elif not on:
+            self.stop_guests()
+
+    def _guest_approved(self, req):
+        e = Entry("https://www.youtube.com/watch?v=" + req["id"], req["title"], None, is_url=True)
+        if self._add(e):
+            self.log("Invitados: agregué «%s»" % req["title"][:50])
+            return True
+        self.log("Invitados: «%s» ya estaba en la lista" % req["title"][:50])
+        return False
 
     def start_recording(self):
         try:
@@ -2243,6 +2302,7 @@ class DJ:
         self.paused = False
         if self.rec.active:
             self.stop_recording()
+        self.stop_guests()
         self.engine.reset()
         self.output.stop()
         for e in self.entries:
@@ -2252,14 +2312,39 @@ class DJ:
         self.now = None
 
 
-def keep_awake(on):
-    """Pide a Windows que no suspenda el equipo (ni apague la pantalla) mientras dure el modo fiesta. En otros sistemas no hace nada."""
+_AWAKE = {"who": set(), "ev": threading.Event(), "th": None}
+
+
+def _awake_worker():
+    import ctypes
+    k = ctypes.windll.kernel32
+    cont, system = 0x80000000, 0x00000001
+    while True:
+        _AWAKE["ev"].wait(60)                              # se reafirma cada minuto, por si algo lo pisa
+        _AWAKE["ev"].clear()
+        try:
+            k.SetThreadExecutionState(cont | system if _AWAKE["who"] else cont)
+        except Exception:
+            pass
+
+
+def keep_awake(on, who="party"):
+    """Pide a Windows que no suspenda el equipo mientras alguien lo necesite (modo fiesta, pedidos de invitados).
+    La pantalla NO se mantiene encendida: se apaga sola, para no gastarla. `who=None` con on=False libera todo.
+    Se hace desde un hilo propio porque Windows guarda este estado por hilo. En otros sistemas no hace nada."""
     if os.name != "nt":
         return False
+    if on:
+        _AWAKE["who"].add(who)
+    elif who is None:
+        _AWAKE["who"].clear()
+    else:
+        _AWAKE["who"].discard(who)
     try:
-        import ctypes
-        cont, system, display = 0x80000000, 0x00000001, 0x00000002
-        ctypes.windll.kernel32.SetThreadExecutionState(cont | system | display if on else cont)
+        if _AWAKE["th"] is None:
+            _AWAKE["th"] = threading.Thread(target=_awake_worker, daemon=True)
+            _AWAKE["th"].start()
+        _AWAKE["ev"].set()
         return True
     except Exception:
         return False
@@ -2275,7 +2360,8 @@ def fmt(t):
 # ---------------------------------------------------------------------------
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False, "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
+            "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False,
+            "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
 
 
 def load_config():
@@ -2293,6 +2379,13 @@ def load_config():
             cfg["eq"] = list(DEFAULTS["eq"])
         else:
             cfg["eq"] = [float(max(-12, min(12, v))) for v in eq]
+        gm = dict(guests.DEFAULT_MAX_MIN)
+        if isinstance(data.get("guest_max"), dict):
+            for k in gm:
+                v = data["guest_max"].get(k)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    gm[k] = int(max(1, min(30, v)))
+        cfg["guest_max"] = gm
     except Exception:
         pass
     return cfg
@@ -2411,18 +2504,24 @@ def run_gui():
     NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
     dj.rec_dir = os.path.join(cfg["save_dir"], "Sets")
     party = {"on": False, "saved": [], "after": None, "t0": 0.0, "swallow": False}
+    guestv = tk.BooleanVar(value=cfg["guests_on"])
+    lidv = tk.BooleanVar(value=cfg["lid_mode"])
+    maxv = {g: tk.StringVar(value=str(cfg["guest_max"][g])) for g in guests.DEFAULT_MAX_MIN}
+    dj.guests_on, dj.lid_mode, dj.guest_max = cfg["guests_on"], cfg["lid_mode"], dict(cfg["guest_max"])
+    guests.lid_mode_off(DATA_DIR)          # si la sesión anterior se cortó sin restaurar la tapa, se restaura ahora
     upd_state = {"last": cfg["last_check"]}
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
     dj.save_quality = cfg["quality"]
     dj.engine.meq.set_gains(eq_vals)
-    view = {"settings": False}
+    view = {"settings": False, "guests": False}
 
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "last_check": upd_state["last"],
                      "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
+                     "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
@@ -2461,6 +2560,8 @@ def run_gui():
     tbar = ttk.Frame(tf)
     tbar.pack(side="top", fill="x", pady=(0, 4))
     ttk.Label(tbar, text="Lista de canciones", foreground=DIM).pack(side="left", padx=2)
+    guestbtn = ttk.Button(tbar, text="👥 Invitados", command=lambda: show_guests(not view["guests"]))
+    guestbtn.pack(side="left", padx=(10, 2))
     ttk.Button(tbar, text="Limpiar lista", command=lambda: dj.clear()).pack(side="right", padx=2)
     ttk.Button(tbar, text="Guardar todo", command=lambda: save_all()).pack(side="right", padx=2)
     ttk.Button(tbar, text="Guardar selección", command=lambda: save_sel()).pack(side="right", padx=2)
@@ -2575,6 +2676,9 @@ def run_gui():
     tabs.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 4))
     cols = ttk.Frame(setf)
     eqpage = ttk.Frame(setf)
+    guestcfg = ttk.Frame(setf)
+    guestcfg.columnconfigure(0, weight=1, uniform="g")
+    guestcfg.columnconfigure(1, weight=1, uniform="g")
     cols.columnconfigure(0, weight=1, uniform="c")
     cols.columnconfigure(1, weight=1, uniform="c")
 
@@ -2680,6 +2784,11 @@ def run_gui():
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
         updv.set(DEFAULTS["auto_update"])
+        for g, v in maxv.items():
+            v.set(str(guests.DEFAULT_MAX_MIN[g]))
+        lidv.set(DEFAULTS["lid_mode"])
+        on_max()
+        on_lid()
         qbox.current(qkeys.index(dj.save_quality))
         eq_set([0] * 5)
         persist()
@@ -2831,6 +2940,34 @@ def run_gui():
     ttk.Label(bar, text="(doble clic en un deslizador lo vuelve a 0)", foreground=DESC).pack(side="left", padx=6)
     presetv.set(next((n for n, v in PRESETS.items() if v == [round(x) for x in eq_vals]), "Personalizado"))
 
+    def on_lid():
+        dj.lid_mode = lidv.get(); persist()
+
+    def on_max(*_):
+        for g, v in maxv.items():
+            try:
+                dj.guest_max[g] = int(max(1, min(30, int(v.get()))))
+            except ValueError:
+                pass
+        persist()
+
+    lc = section(guestcfg, 0, "Notebook cerrada")
+    option(lc, "Seguir sonando con la tapa cerrada", lidv,
+           "Mientras hay una sesión con pedidos de invitados, cerrar la tapa no suspende la notebook y la pantalla se apaga sola. "
+           "Al terminar, Windows vuelve a como lo tenías. " + guests.HEAT_WARNING, on_lid)
+    mc = section(guestcfg, 1, "Duración máxima de un pedido (minutos)")
+    ttk.Label(mc, text="Según el género de la sesión. Sirve para que no entren mixes ni videos con varias canciones.",
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
+    mgrid = ttk.Frame(mc)
+    mgrid.pack(anchor="w")
+    for i, g in enumerate(guests.DEFAULT_MAX_MIN):
+        r, c = i % 6, (i // 6) * 2
+        ttk.Label(mgrid, text=PROFILES[g]["nombre"]).grid(row=r, column=c, sticky="w", padx=(0, 8), pady=2)
+        sp = ttk.Spinbox(mgrid, from_=1, to=30, width=4, textvariable=maxv[g], command=on_max)
+        sp.grid(row=r, column=c + 1, sticky="w", padx=(0, 22), pady=2)
+        sp.bind("<FocusOut>", on_max)
+        sp.bind("<Return>", on_max)
+
     tab = {"v": "gen"}
     tbtn = {}
 
@@ -2839,20 +2976,175 @@ def run_gui():
         cols.grid_forget()
         eqpage.grid_forget()
         savepg.grid_forget()
-        {"gen": cols, "save": savepg, "eq": eqpage}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
+        guestcfg.grid_forget()
+        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
         for n, b in tbtn.items():
             b.state(["disabled"] if n == name else ["!disabled"])
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general")):
+    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general"), ("guest", "Invitados")):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
 
+    # ---------- pantalla de invitados (beta): QR, pedidos esperando y link de administrador
+    QRS = 220
+    guestf = ttk.Frame(root)
+    gtop = ttk.Frame(guestf)
+    gtop.pack(fill="x", pady=(2, 4))
+    ttk.Label(gtop, text="Invitados (beta)", font=fh1).pack(side="left", padx=4)
+    ttk.Button(gtop, text="← Volver", command=lambda: show_guests(False)).pack(side="right", padx=4)
+
+    def on_guests():
+        dj.set_guests(guestv.get()); persist()
+
+    ttk.Checkbutton(guestf, text="Dejar que los invitados pidan temas con un QR (se activa al apretar Iniciar)",
+                    variable=guestv, command=on_guests).pack(anchor="w", padx=6)
+    gbody = ttk.Frame(guestf)
+    gbody.pack(fill="both", expand=True, pady=(6, 0))
+    gbody.columnconfigure(1, weight=1)
+    gbody.rowconfigure(0, weight=1)
+    gl = ttk.Frame(gbody)
+    gl.grid(row=0, column=0, sticky="n", padx=(6, 16))
+    qrcap = ttk.Label(gl, text="QR para invitados", foreground=DIM, justify="center", wraplength=QRS)
+    qrcap.pack(pady=(0, 4))
+    qrc = tk.Canvas(gl, width=QRS, height=QRS, bg="#ffffff", highlightthickness=0)
+    qrc.pack()
+    urlv = tk.StringVar()
+    ttk.Label(gl, textvariable=urlv, foreground=DIM, wraplength=QRS, justify="center").pack(pady=(4, 2))
+
+    def copy_text(t):
+        if t:
+            root.clipboard_clear()
+            root.clipboard_append(t)
+            dj.log("Link copiado")
+
+    ttk.Button(gl, text="Copiar link para invitados", command=lambda: copy_text(urlv.get())).pack()
+    gr = ttk.Frame(gbody)
+    gr.grid(row=0, column=1, sticky="nsew")
+    gr.rowconfigure(1, weight=1)
+    gr.columnconfigure(0, weight=1)
+    ttk.Label(gr, text="Pedidos esperando tu aprobación", font=fh2, foreground="#7fd4ff").grid(row=0, column=0, sticky="w")
+    gtree = ttk.Treeview(gr, columns=("t", "c", "d"), show="headings", height=5, selectmode="extended")
+    for c, t, w in (("t", "Tema", 260), ("c", "Canal", 130), ("d", "Dur.", 50)):
+        gtree.heading(c, text=t)
+        gtree.column(c, width=w, anchor="w" if c != "d" else "center")
+    gtree.grid(row=1, column=0, sticky="nsew", pady=(4, 4))
+    gbt = ttk.Frame(gr)
+    gbt.grid(row=2, column=0, sticky="w")
+
+    def decide_sel(ok):
+        gs = dj.guest
+        if gs is not None:
+            for rid in gtree.selection():
+                gs.decide(rid, ok)
+
+    ttk.Button(gbt, text="✓ Aceptar", command=lambda: decide_sel(True)).pack(side="left", padx=(0, 6))
+    ttk.Button(gbt, text="✗ Rechazar", command=lambda: decide_sel(False)).pack(side="left")
+    ttk.Label(gr, text="Link de administrador (para aprobar desde el celular)", foreground=DIM).grid(row=3, column=0, sticky="w", pady=(10, 2))
+    gar = ttk.Frame(gr)
+    gar.grid(row=4, column=0, sticky="we")
+    gar.columnconfigure(0, weight=1)
+    adminv = tk.StringVar()
+    adminent = ttk.Entry(gar, textvariable=adminv, show="•", state="readonly")
+    adminent.grid(row=0, column=0, sticky="we")
+    admin_vis = {"v": False}
+    eye = ttk.Button(gar, text="👁", width=3, command=lambda: toggle_eye())
+    eye.grid(row=0, column=1, padx=(6, 0))
+    ttk.Button(gar, text="Copiar", command=lambda: copy_text(adminv.get())).grid(row=0, column=2, padx=(6, 0))
+    gstat = ttk.Label(gr, text="", foreground=DIM, wraplength=470, justify="left")
+    gstat.grid(row=5, column=0, sticky="w", pady=(8, 0))
+    gshown = {"key": None, "rows": None}
+
+    def toggle_eye():
+        admin_vis["v"] = not admin_vis["v"]
+        adminent.config(show="" if admin_vis["v"] else "•")
+        eye.config(text="🙈" if admin_vis["v"] else "👁")
+        gshown["key"] = None
+
+    def draw_qr(m):
+        qrc.delete("all")
+        n, q = len(m), 4
+        cell = max(1, QRS // (n + 2 * q))
+        off = (QRS - cell * (n + 2 * q)) // 2
+        for y, row in enumerate(m):
+            for x, v in enumerate(row):
+                if v:
+                    qrc.create_rectangle(off + (x + q) * cell, off + (y + q) * cell, off + (x + q + 1) * cell,
+                                         off + (y + q + 1) * cell, fill="#000000", outline="")
+
+    def draw_text(t):
+        qrc.delete("all")
+        qrc.create_text(QRS // 2, QRS // 2, text=t, fill="#444444", width=QRS - 30, justify="center", font=fh2)
+
+    def refresh_guests():
+        gs = dj.guest
+        pend, tot = gs.counts() if gs is not None else (0, 0)
+        guestbtn.config(text="👥 Invitados" + (" (%d)" % pend if pend else ""))
+        if view["guests"]:
+            key = (gs.guest_tok if gs is not None else None, admin_vis["v"], guestv.get())
+            if key != gshown["key"]:
+                gshown["key"] = key
+                try:
+                    if gs is None:
+                        draw_text("Apretá Iniciar y acá aparece el QR" if guestv.get() else "Activá la casilla de arriba")
+                        qrcap.config(text="QR para invitados", foreground=DIM)
+                        urlv.set("")
+                        adminv.set("")
+                    elif admin_vis["v"]:
+                        draw_qr(guests.qr_matrix(gs.admin_url))
+                        qrcap.config(text="QR de ADMINISTRADOR\nno se lo muestres a los invitados", foreground="#ff8a8a")
+                        urlv.set(gs.guest_url)
+                        adminv.set(gs.admin_url)
+                    else:
+                        draw_qr(guests.qr_matrix(gs.guest_url))
+                        qrcap.config(text="QR para invitados", foreground=DIM)
+                        urlv.set(gs.guest_url)
+                        adminv.set(gs.admin_url)
+                except Exception as ex:
+                    draw_text("No pude dibujar el QR: %s" % ex)
+            rows = gs.pending_list() if gs is not None else []
+            sig = tuple(r["rid"] for r in rows)
+            if sig != gshown["rows"]:
+                gshown["rows"] = sig
+                sel = set(gtree.selection())
+                gtree.delete(*gtree.get_children())
+                for r in rows:
+                    gtree.insert("", "end", iid=r["rid"], values=(r["title"], r["channel"], guests.fmt_dur(r["duration"])))
+                    if r["rid"] in sel:
+                        gtree.selection_add(r["rid"])
+            if gs is None:
+                msg = ("Los pedidos se abren al apretar Iniciar y se cierran al Detener." if guestv.get()
+                       else "Están apagados. Activá la casilla de arriba.")
+            else:
+                msg = "Sesión activa · %d pedidos, %d esperando. Los invitados tienen que estar en la misma red Wi-Fi." % (tot, pend)
+                if gs.ip is None:
+                    msg += "\nNo encontré una red local: conectá la compu al Wi-Fi o usá el hotspot del celular."
+                if dj.guest_lid:
+                    msg += "\n" + guests.HEAT_WARNING
+            gstat.config(text=msg)
+        root.after(700, refresh_guests)
+
+    def show_guests(v):
+        if v == view["guests"]:
+            return
+        if v:
+            if view["settings"]:
+                show_settings(False)
+            mid.pack_forget()
+            guestf.pack(fill="both", expand=True, padx=10, pady=4)
+            gshown["key"], gshown["rows"] = None, None
+        else:
+            guestf.pack_forget()
+            mid.pack(fill="both", expand=True, padx=10, pady=4)
+        view["guests"] = v
+
     def show_settings(v):
         view["settings"] = v
         if v:
+            if view["guests"]:
+                show_guests(False)
             refresh_cache()
             mid.pack_forget()
             setf.pack(fill="both", expand=True, padx=10, pady=4)
@@ -3093,7 +3385,8 @@ def run_gui():
             dj.log("Modo fiesta activo: mantené apretado el botón 3 segundos para salir")
             return
         dj.stop()
-        keep_awake(False)
+        keep_awake(False, None)
+        guests.lid_mode_off(DATA_DIR)
         root.destroy()
 
     # ---- la interfaz crece con la ventana (letras, botones y filas) y F11 alterna pantalla completa
@@ -3142,11 +3435,12 @@ def run_gui():
     root.minsize(900, 600)
     root.bind("<Configure>", on_resize)
     root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
-    root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else show_settings(False))
+    root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else (show_settings(False), show_guests(False)))
 
     root.protocol("WM_DELETE_WINDOW", on_close)
     refresh_table()
     refresh_list()
+    refresh_guests()
     if updv.get() and time.time() - upd_state["last"] > 12 * 3600:      # como mucho dos veces por día
         root.after(5000, lambda: start_updates(False))
     root.mainloop()
@@ -3232,6 +3526,21 @@ def selftest(out=None):
         # sonoridad parejas y tonalidad
         assert abs(ta.info.loud - tb.info.loud) < 6 and np.isfinite(ta.info.gain), "sonoridad rara"
         lines.append("volumen: %.1f y %.1f (ganancias %.2f / %.2f)" % (ta.info.loud, tb.info.loud, ta.info.gain, tb.info.gain))
+        # pedidos de invitados: QR y servidor local (con un buscador de mentira)
+        import urllib.request
+        gs = guests.GuestSession(lambda: 5, lambda r: True, search_fn=lambda q, n: [
+            dict(id="abcdefghijk", title="Artista - Tema (Official Audio)", channel="Artista", duration=200)])
+        gs.start()
+        try:
+            assert len(guests.qr_matrix(gs.guest_url)) > 20, "QR vacío"
+            with urllib.request.urlopen("http://127.0.0.1:%d/g/%s/" % (gs.port, gs.guest_tok), timeout=10) as r:
+                assert r.status == 200, "la página de invitados no abre"
+            r = gs.search("127.0.0.1", "artista tema")
+            assert r["ok"] and len(r["results"]) == 1, "la búsqueda de invitados no devolvió nada"
+            assert gs.request("127.0.0.1", "abcdefghijk")["ok"] and gs.decide("1", True), "el pedido no se aprobó"
+        finally:
+            gs.stop()
+        lines.append("invitados OK (QR, servidor local, pedido y aprobación)")
         # grabación del set
         rec = Recorder()
         rec.start(os.path.join(tmp, "sets"))

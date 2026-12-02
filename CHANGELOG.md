@@ -1,8 +1,23 @@
 # Historial de cambios
 
-Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Hasta la 0.9 el programa se llamaba DJ Inteligente.
+Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
-## 0.12.0 · 1 de diciembre de 2026
+## 0.13.0 · Pedí tu tema (beta) · 2 de diciembre de 2026
+
+Primera versión beta de los pedidos de invitados: la gente de la fiesta pide temas desde el celular y vos decidís cuáles entran.
+
+- al apretar Iniciar sale un QR nuevo; los invitados lo escanean (mismo Wi-Fi), buscan por nombre o pegan un link de YouTube y eligen cuál es
+- solo aparecen versiones originales: prefiere el canal del artista o «Artista - Topic», versión audio, y descarta videoclips cuando hay audio, en vivo, covers, remixes, lyrics y compilados
+- cada pedido espera tu aprobación, en la notebook o desde un link de administrador (se ve oculto como una contraseña y se muestra con el ojito)
+- los temas muy largos se rechazan solos; el máximo depende del género y se cambia en Configuración > Invitados
+- con la tapa de la notebook cerrada sigue sonando sin suspenderse (opcional, con aviso de calor); al terminar, Windows vuelve a como estaba
+- los links de la sesión dejan de funcionar al apretar Detener, y el servidor solo acepta conexiones de la red local
+- el modo fiesta y los pedidos impiden que la compu se suspenda, pero ya no mantienen la pantalla encendida: se apaga sola
+- nueva dependencia chica: segno, para dibujar el QR
+
+Es una beta: la búsqueda de versiones originales funciona con reglas y puede fallar con algún tema, y todavía no hay forma de pedir desde Spotify.
+
+## 0.12.0 · Llegó la fiesta · 1 de diciembre de 2026
 
 Esta versión trae cinco cosas pensadas para dejarlo sonando solo en una fiesta.
 
@@ -14,7 +29,7 @@ Esta versión trae cinco cosas pensadas para dejarlo sonando solo en una fiesta.
 
 Cosas chicas: reggaetón y perreo ahora son un género aparte del techengue, y el reconocimiento del género por el nombre de la carpeta es más preciso (por ejemplo "popular" ya no cuenta como pop).
 
-## 0.11.0 · 30 de noviembre de 2026
+## 0.11.0 · Siempre al día · 30 de noviembre de 2026
 
 Mezclón ahora busca actualizaciones solo, y siempre te pregunta antes de instalar nada.
 
@@ -25,7 +40,7 @@ Mezclón ahora busca actualizaciones solo, y siempre te pregunta antes de instal
 - en Configuración, bloque Actualizaciones: se apaga, se busca a mano y se ven las versiones
 - `Mezclon.exe --selftest` hace una prueba rápida de que todo funciona
 
-## 0.10.0 · 29 de noviembre de 2026
+## 0.10.0 · Nace Mezclón · 29 de noviembre de 2026
 
 El programa pasa a llamarse Mezclón, con logo propio y una licencia pensada para publicarlo: el código se puede leer y usar sin fines comerciales, pero no vender.
 

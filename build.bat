@@ -37,7 +37,9 @@ REM --- 4. Compilar
 echo Compilando...
 %VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
   --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice ^
-  --hidden-import scipy.signal dj.py || goto :error
+  --hidden-import scipy.signal --hidden-import segno ^
+  --copy-metadata numpy --copy-metadata scipy --copy-metadata sounddevice ^
+  --copy-metadata imageio-ffmpeg --copy-metadata yt-dlp dj.py || goto :error
 
 REM --- 5. Licencia junto al programa, paquete .zip y huella SHA-256 para verificar la descarga
 copy /y LICENSE "dist\Mezclon\LICENSE" >nul

@@ -1,0 +1,659 @@
+# -*- coding: utf-8 -*-
+"""Mezclón - pedidos de invitados (beta).
+
+Mientras dura una sesión, la notebook levanta un mini servidor web en la red local. Los invitados escanean un QR,
+buscan un tema (o pegan un link de YouTube) desde el celular y el pedido queda esperando a que el DJ lo apruebe,
+desde la notebook o desde un link de administrador. Nada de esto sale a internet: el servidor solo acepta
+conexiones de redes privadas y cada sesión tiene links nuevos que dejan de servir al detener.
+
+Copyright (c) 2026 Nzzo (https://github.com/Fench-bot/mezclon). Licencia PolyForm Noncommercial 1.0.0.
+"""
+import os
+import re
+import json
+import time
+import socket
+import secrets
+import threading
+import subprocess
+import ipaddress
+import unicodedata
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+# Duración máxima (en minutos) de un tema pedido, según el género de la sesión. Se puede cambiar en Configuración.
+DEFAULT_MAX_MIN = {"bachata": 5, "cumbia": 5, "cuarteto": 5, "techengue": 5, "reggaeton": 5, "pop": 5,
+                   "hiphop": 6, "balada": 6, "rock": 7, "salsa": 7, "general": 7, "electronica": 9}
+MIN_SECS = 60                    # menos que esto no es una canción (shorts, intros)
+MAX_PENDING_PER_IP = 3           # pedidos esperando aprobación por celular
+MAX_PENDING_TOTAL = 40
+SEARCH_EVERY = 1.5               # segundos mínimos entre búsquedas del mismo celular
+HEAT_WARNING = ("Con la tapa cerrada la notebook se ventila peor: dejala en un lugar con aire, "
+                "sin apoyarla en telas, y mirá que no se caliente de más.")
+
+
+# ---------------------------------------------------------------------------
+# Búsqueda: solo versiones originales, de preferencia en audio
+# ---------------------------------------------------------------------------
+_BAD = re.compile(
+    r"\b(live|en vivo|en directo|cover|covers|remix|mashup|karaoke|karaoké|instrumental|lyrics?|letra|"
+    r"reaction|reacci[oó]n|tutorial|sped up|slowed|nightcore|8d|full album|[aá]lbum completo|playlist|"
+    r"compilation|compilado|recopilaci[oó]n|mejores|[eé]xitos|top \d+|\d+ ?(hours?|horas?)|1 hora|una hora|"
+    r"concert|concierto|acoustic|ac[uú]stic[oa]|reprise|bootleg|trailer|teaser|preview|avance|behind the scenes|"
+    r"making of|entrevista|interview|rese[ñn]a|review)\b", re.I)
+_VIDEO = re.compile(r"(official (music )?video|video oficial|videoclip|video clip|music video|\(video\)|\[video\]|"
+                    r"clip oficial|\bm/?v\b)", re.I)
+_AUDIO = re.compile(r"(official audio|audio oficial|\(audio\)|\[audio\]|\baudio\b|solo audio)", re.I)
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def _norm(t):
+    t = unicodedata.normalize("NFKD", t or "")
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "", t.lower())
+
+
+def _core(title):
+    """Nombre del tema sin artista ni adornos, para reconocer el mismo tema subido varias veces."""
+    t = (title or "").split(" - ")[-1]
+    t = re.sub(r"[\(\[].*?[\)\]]", "", t)
+    t = re.sub(r"\b(official|oficial|audio|video|hd|hq)\b", "", t, flags=re.I)
+    return _norm(t)
+
+
+def rank_results(query, entries, max_min):
+    """Filtra y ordena resultados crudos de YouTube. Devuelve (lista, descartados_por_duración)."""
+    q = (query or "").lower()
+    out, too_long, best = [], 0, {}
+    for idx, e in enumerate(entries):
+        vid, title = e.get("id"), (e.get("title") or "").strip()
+        if not vid or not _YT_ID.match(vid) or not title:
+            continue
+        dur = e.get("duration")
+        dur = int(dur) if isinstance(dur, (int, float)) else None
+        if dur is not None and dur < MIN_SECS:
+            continue
+        if dur is not None and dur > max_min * 60:
+            too_long += 1
+            continue
+        probe = re.sub(r"original mix", "", title, flags=re.I)
+        if any(m.group(0).lower() not in q for m in _BAD.finditer(probe)):
+            continue                                   # en vivo, cover, remix, mix, lyrics...: no es el original
+        ch = (e.get("channel") or e.get("uploader") or "").strip()
+        topic = ch.endswith(" - Topic")
+        artist = _norm(title.split(" - ")[0]) if " - " in title else ""
+        chan = _norm(re.sub(r"( - topic|vevo|official|oficial|music|records?|tv)", "", ch, flags=re.I))
+        own = bool(artist and chan and len(chan) >= 3 and (artist in chan or chan in artist))
+        score = 0.0
+        score += 60 if topic else 0
+        score += 35 if own else 0
+        score += 25 if _AUDIO.search(title) else 0
+        score += 10 if e.get("channel_is_verified") else 0
+        score -= 30 if _VIDEO.search(title) else 0
+        score -= 1.5 * idx                              # conserva algo del orden de relevancia de YouTube
+        item = dict(id=vid, title=title, channel=ch.replace(" - Topic", ""), duration=dur,
+                    thumb="https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, score=score,
+                    video=bool(_VIDEO.search(title)))
+        key = _core(title) or vid
+        if key not in best or score > best[key]["score"]:
+            best[key] = item
+    out = sorted(best.values(), key=lambda r: -r["score"])
+    return out[:8], too_long
+
+
+def _yt_opts():
+    return {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True,
+            "socket_timeout": 15, "noplaylist": True}
+
+
+def yt_search(query, n=12):
+    import yt_dlp
+    with yt_dlp.YoutubeDL(_yt_opts()) as ydl:
+        r = ydl.extract_info("ytsearch%d:%s" % (n, query), download=False)
+    return list((r or {}).get("entries") or [])
+
+
+def yt_info(url):
+    import yt_dlp
+    o = _yt_opts()
+    o["extract_flat"] = False
+    with yt_dlp.YoutubeDL(o) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
+def video_id_from_link(text):
+    """Id de YouTube si el texto es un link de un video (youtube.com, youtu.be, music.youtube.com, shorts); si no, None."""
+    from urllib.parse import urlparse, parse_qs
+    try:
+        u = urlparse(text.strip())
+    except Exception:
+        return None
+    host = (u.netloc or "").lower()
+    if "youtu" not in host:
+        return None
+    v = parse_qs(u.query).get("v")
+    cand = v[0] if v else None
+    if not cand:
+        parts = [p for p in u.path.split("/") if p]
+        if "youtu.be" in host and parts:
+            cand = parts[0]
+        elif len(parts) >= 2 and parts[0] in ("shorts", "embed", "live", "v"):
+            cand = parts[1]
+    return cand if cand and _YT_ID.match(cand) else None
+
+
+def is_playlist_link(text):
+    from urllib.parse import urlparse, parse_qs
+    try:
+        u = urlparse(text.strip())
+        return "youtu" in (u.netloc or "").lower() and u.path.rstrip("/").endswith("/playlist")
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Red local, QR y tapa cerrada
+# ---------------------------------------------------------------------------
+def is_private_ip(ip):
+    try:
+        a = ipaddress.ip_address(ip.split("%")[0])
+        return a.is_private or a.is_loopback or a.is_link_local
+    except Exception:
+        return False
+
+
+def local_ip():
+    """IP de esta compu en la red local (la que usan los celulares) o None si no hay una privada."""
+    cands = []
+    for target in ("10.255.255.255", "192.168.255.255", "8.8.8.8"):
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.settimeout(0.3)
+            s.connect((target, 9))
+            cands.append(s.getsockname()[0])
+            s.close()
+        except Exception:
+            pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            cands.append(info[4][0])
+    except Exception:
+        pass
+    for ip in cands:
+        if is_private_ip(ip) and not ip.startswith("127.") and not ip.startswith("169.254."):
+            return ip
+    return None
+
+
+def qr_matrix(text):
+    """Matriz de módulos (lista de listas de bool) del QR de `text`, sin zona silenciosa."""
+    import segno
+    qr = segno.make(text, error="m", micro=False)
+    return [[bool(c) for c in row] for row in qr.matrix]
+
+
+def parse_power_values(text):
+    """Los dos últimos valores hexadecimales de 8 dígitos que imprime `powercfg /query` son el índice actual en CA y en CC.
+    Sirve en cualquier idioma de Windows."""
+    vals = re.findall(r"0x([0-9a-fA-F]{8})", text or "")
+    if len(vals) < 2:
+        return None
+    return int(vals[-2], 16), int(vals[-1], 16)
+
+
+def _powercfg(*args):
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    return subprocess.run(["powercfg", *args], capture_output=True, text=True, errors="ignore", timeout=20, **kw)
+
+
+def lid_mode_on(data_dir):
+    """Cierra la tapa = no hacer nada (se restaura con lid_mode_off). Devuelve (ok, mensaje)."""
+    if os.name != "nt":
+        return False, "El modo tapa cerrada solo existe en Windows"
+    backup = os.path.join(data_dir, "lid_backup.json")
+    try:
+        if not os.path.exists(backup):                       # si ya hay copia es que quedó de antes: no la pisamos
+            r = _powercfg("/query", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION")
+            vals = parse_power_values(r.stdout)
+            if r.returncode != 0 or vals is None:
+                return False, "No pude leer la configuración de la tapa; la dejé como estaba"
+            os.makedirs(data_dir, exist_ok=True)
+            with open(backup, "w", encoding="utf8") as f:
+                json.dump({"ac": vals[0], "dc": vals[1]}, f)
+        for cmd in ("/setacvalueindex", "/setdcvalueindex"):
+            _powercfg(cmd, "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION", "0")
+        _powercfg("/setactive", "SCHEME_CURRENT")
+        return True, "Tapa cerrada sin suspender: activado"
+    except Exception as ex:
+        return False, "No pude activar el modo tapa cerrada: %s" % ex
+
+
+def lid_mode_off(data_dir):
+    """Devuelve la tapa a lo que el usuario tenía. No hace nada si no hay copia de seguridad."""
+    backup = os.path.join(data_dir, "lid_backup.json")
+    if os.name != "nt" or not os.path.exists(backup):
+        return False
+    try:
+        with open(backup, encoding="utf8") as f:
+            b = json.load(f)
+        _powercfg("/setacvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION", str(int(b["ac"])))
+        _powercfg("/setdcvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION", str(int(b["dc"])))
+        _powercfg("/setactive", "SCHEME_CURRENT")
+        os.remove(backup)
+        return True
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Sesión de invitados
+# ---------------------------------------------------------------------------
+def fmt_dur(s):
+    if s is None:
+        return "?"
+    s = int(s)
+    return "%d:%02d" % (s // 60, s % 60)
+
+
+class GuestSession:
+    def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
+                 search_fn=None, info_fn=None):
+        self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
+        self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
+        self.now_playing = now_playing
+        self.skip = skip
+        self.search_fn = search_fn or yt_search
+        self.info_fn = info_fn or yt_info
+        self.guest_tok = secrets.token_urlsafe(12)
+        self.admin_tok = secrets.token_urlsafe(18)
+        self.lock = threading.RLock()
+        self.reqs = {}                          # rid -> pedido
+        self.results = {}                       # id de YouTube -> resultado que se le mostró a alguien
+        self.last_search = {}
+        self.seq = 0
+        self.srv = None
+        self.port = None
+        self.ip = None
+        self.active = False
+
+    # -- servidor
+    def start(self):
+        sess = self
+
+        class H(_Handler):
+            session = sess
+
+        for port in range(8765, 8800):
+            try:
+                self.srv = ThreadingHTTPServer(("0.0.0.0", port), H)
+                self.port = port
+                break
+            except OSError:
+                continue
+        if self.srv is None:
+            raise OSError("No encontré un puerto libre para el servidor de invitados")
+        self.srv.daemon_threads = True
+        self.ip = local_ip()
+        self.active = True
+        threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.3}, daemon=True).start()
+
+    def stop(self):
+        self.active = False
+        srv, self.srv = self.srv, None
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+
+    def _base(self):
+        return "http://%s:%d" % (self.ip or "127.0.0.1", self.port)
+
+    @property
+    def guest_url(self):
+        return "%s/g/%s/" % (self._base(), self.guest_tok)
+
+    @property
+    def admin_url(self):
+        return "%s/a/%s/" % (self._base(), self.admin_tok)
+
+    # -- búsqueda
+    def search(self, ip, q):
+        q = (q or "").strip()[:150]
+        if len(q) < 2:
+            return dict(ok=False, msg="Escribí el nombre del tema o pegá un link")
+        now = time.time()
+        with self.lock:
+            if now - self.last_search.get(ip, 0) < SEARCH_EVERY:
+                return dict(ok=False, msg="Esperá un segundo y probá de nuevo")
+            self.last_search[ip] = now
+        mx = self.get_max_min()
+        try:
+            if re.match(r"https?://", q, re.I) and not video_id_from_link(q) and not is_playlist_link(q):
+                return dict(ok=False, msg="Solo se aceptan links de YouTube (Spotify no). Buscá el tema por nombre")
+            if is_playlist_link(q):
+                return dict(ok=False, msg="Los links de playlists no se pueden pedir: pegá el link de un tema")
+            vid = video_id_from_link(q)
+            if vid:
+                info = self.info_fn("https://www.youtube.com/watch?v=" + vid) or {}
+                entries = [dict(id=vid, title=info.get("title"), duration=info.get("duration"),
+                                channel=info.get("channel") or info.get("uploader"),
+                                channel_is_verified=info.get("channel_is_verified"))]
+                res, too_long = [], 0
+                e = entries[0]
+                if e["duration"] is not None and e["duration"] > mx * 60:
+                    too_long = 1
+                elif e["duration"] is not None and e["duration"] < MIN_SECS:
+                    pass
+                elif e["title"]:
+                    res = [dict(id=vid, title=e["title"], channel=(e["channel"] or "").replace(" - Topic", ""),
+                                duration=e["duration"], thumb="https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid,
+                                score=0, video=False)]
+            else:
+                results = {}
+                errs = []
+
+                def run(qq):
+                    try:
+                        for e in self.search_fn(qq, 12):
+                            results.setdefault(e.get("id"), e)
+                    except Exception as ex:
+                        errs.append(ex)
+
+                ts = [threading.Thread(target=run, args=(qq,), daemon=True) for qq in (q + " audio", q)]
+                for t in ts:
+                    t.start()
+                for t in ts:
+                    t.join(30)
+                if not results and errs:
+                    return dict(ok=False, msg="No pude buscar ahora (¿el equipo tiene internet?)")
+                res, too_long = rank_results(q, list(results.values()), mx)
+        except Exception:
+            return dict(ok=False, msg="No pude buscar ahora, probá de nuevo")
+        with self.lock:
+            for r in res:
+                self.results[r["id"]] = r
+        note = ""
+        if too_long:
+            note = "Se descartaron %d resultado(s) por durar más de %d minutos." % (too_long, mx)
+        if not res:
+            return dict(ok=True, results=[], note=note or "No encontré una versión original. Probá agregando el artista.")
+        return dict(ok=True, results=[dict(id=r["id"], title=r["title"], channel=r["channel"],
+                                           dur=fmt_dur(r["duration"]), thumb=r["thumb"], video=r["video"])
+                                      for r in res], note=note)
+
+    # -- pedidos
+    def request(self, ip, vid):
+        with self.lock:
+            r = self.results.get(vid)
+            if r is None:
+                return dict(ok=False, msg="Buscá el tema de nuevo y elegilo de la lista")
+            for q in self.reqs.values():
+                if q["id"] == vid and q["status"] in ("pendiente", "aceptado"):
+                    return dict(ok=False, msg="Ese tema ya fue pedido")
+            pend = [q for q in self.reqs.values() if q["status"] == "pendiente"]
+            if len(pend) >= MAX_PENDING_TOTAL:
+                return dict(ok=False, msg="Hay muchos pedidos esperando. Probá en un rato")
+            if sum(1 for q in pend if q["ip"] == ip) >= MAX_PENDING_PER_IP:
+                return dict(ok=False, msg="Ya tenés %d pedidos esperando; esperá a que el DJ los revise" % MAX_PENDING_PER_IP)
+            self.seq += 1
+            rid = str(self.seq)
+            self.reqs[rid] = dict(rid=rid, id=vid, title=r["title"], channel=r["channel"], duration=r["duration"],
+                                  ip=ip, status="pendiente", t=time.time())
+        return dict(ok=True, msg="¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista.")
+
+    def decide(self, rid, ok):
+        with self.lock:
+            q = self.reqs.get(str(rid))
+            if q is None or q["status"] != "pendiente":
+                return False
+            q["status"] = "aceptado" if ok else "rechazado"
+        if ok:
+            try:
+                added = self.on_approve(dict(q))
+            except Exception:
+                added = False
+            if added is False:
+                with self.lock:
+                    q["status"] = "aceptado (ya estaba)"
+        return True
+
+    # -- estado
+    def state_guest(self, ip):
+        with self.lock:
+            mine = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["ip"] == ip][-8:]
+        return dict(now=self.now_playing() or "", mine=mine)
+
+    def pending_list(self):
+        with self.lock:
+            return [dict(q) for q in self.reqs.values() if q["status"] == "pendiente"]
+
+    def state_admin(self):
+        with self.lock:
+            pend = [dict(rid=q["rid"], title=q["title"], channel=q["channel"], dur=fmt_dur(q["duration"]))
+                    for q in self.reqs.values() if q["status"] == "pendiente"]
+            done = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["status"] != "pendiente"][-10:]
+        return dict(now=self.now_playing() or "", pending=pend, done=done)
+
+    def counts(self):
+        with self.lock:
+            return sum(1 for q in self.reqs.values() if q["status"] == "pendiente"), len(self.reqs)
+
+
+# ---------------------------------------------------------------------------
+# Servidor HTTP
+# ---------------------------------------------------------------------------
+_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src https://i.ytimg.com data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
+
+
+class _Handler(BaseHTTPRequestHandler):
+    session = None
+    protocol_version = "HTTP/1.1"
+    server_version = "Mezclon"
+    timeout = 15
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="text/html; charset=utf-8", extra=None):
+        data = body if isinstance(body, bytes) else body.encode("utf8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", _CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def _route(self, method):
+        s = self.session
+        ip = self.client_address[0]
+        if not s.active or not is_private_ip(ip):          # solo la red local
+            return self._send(403, "No")
+        m = re.match(r"^/([ga])/([A-Za-z0-9_-]+)(/.*)?$", self.path.split("?")[0])
+        if not m:
+            return self._send(404, "No encontrado")
+        role, tok, rest = m.group(1), m.group(2), m.group(3)
+        good = s.guest_tok if role == "g" else s.admin_tok
+        if not secrets.compare_digest(tok, good):
+            return self._send(404, "No encontrado")
+        if rest is None:                                     # sin barra final: se agrega para que app.js cargue bien
+            return self._send(302, "", extra={"Location": "/%s/%s/" % (role, tok)})
+        rest = rest[1:]
+        body = {}
+        if method == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 4096:
+                return self._send(413, "Demasiado grande")
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    body = {}
+            except Exception:
+                body = {}
+        if rest == "":
+            return self._send(200, GUEST_HTML if role == "g" else ADMIN_HTML)
+        if rest == "app.js":
+            return self._send(200, GUEST_JS if role == "g" else ADMIN_JS, "application/javascript; charset=utf-8")
+        if role == "g":
+            if rest == "api/search" and method == "POST":
+                return self._json(s.search(ip, str(body.get("q", ""))))
+            if rest == "api/request" and method == "POST":
+                return self._json(s.request(ip, str(body.get("id", ""))))
+            if rest == "api/state":
+                return self._json(s.state_guest(ip))
+        else:
+            if rest == "api/state":
+                return self._json(s.state_admin())
+            if rest == "api/decide" and method == "POST":
+                return self._json(dict(ok=s.decide(str(body.get("rid", "")), bool(body.get("ok")))))
+            if rest == "api/skip" and method == "POST":
+                try:
+                    s.skip()
+                except Exception:
+                    pass
+                return self._json(dict(ok=True))
+        return self._send(404, "No encontrado")
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+
+# ---------------------------------------------------------------------------
+# Páginas del celular (oscuras, como el programa)
+# ---------------------------------------------------------------------------
+_CSS = """
+:root{--bg:#101218;--panel:#1a1d26;--txt:#e9ecf2;--dim:#8a93a8;--c1:#19e6ff;--c2:#ff3bd4;--ok:#5be38a;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0 2px}h1 b{color:var(--c1)}
+.sub{color:var(--dim);font-size:14px;margin:0 0 14px}.now{background:var(--panel);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+.now span{color:var(--c2);font-weight:600}form{display:flex;gap:8px;margin-bottom:8px}
+input{flex:1;min-width:0;background:var(--panel);border:1px solid #2c3142;border-radius:10px;color:var(--txt);padding:12px;font-size:16px}
+button{background:var(--c1);color:#06222a;border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:600}
+button.no{background:#3a2330;color:#ffb3b3}button:disabled{opacity:.45}button.sec{background:#2a3042;color:var(--txt)}
+.msg{min-height:22px;font-size:14px;margin:6px 0 10px;color:var(--dim)}ul{list-style:none;margin:0;padding:0}
+li.r{display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:12px;padding:8px;margin-bottom:8px}
+li.r img{width:84px;height:47px;object-fit:cover;border-radius:8px;background:#222}li.r .t{flex:1;min-width:0}
+.t div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t .a{font-weight:600}.t .b{color:var(--dim);font-size:13px}
+h2{font-size:15px;color:var(--dim);margin:18px 0 8px;font-weight:600}.st{font-size:13px;color:var(--dim)}
+.st.ok{color:var(--ok)}.st.no{color:var(--bad)}li.m{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:1px solid #222736;font-size:14px}
+li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:8px;margin-top:6px}
+.card{background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:8px}.card .t{margin-bottom:6px}
+"""
+
+GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Pedí tu tema</title><style>%s</style></head><body><main>
+<h1><b>Mezclón</b> · Pedí tu tema</h1><p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
+<div class="now">Ahora suena: <span id="now">...</span></div>
+<form id="f"><input id="q" placeholder="Artista - tema, o link de YouTube" autocomplete="off" enterkeyhint="search"><button id="go">Buscar</button></form>
+<div class="msg" id="msg"></div><ul id="res"></ul>
+<h2>Tus pedidos</h2><ul id="mine"></ul></main><script src="app.js"></script></body></html>""" % _CSS
+
+GUEST_JS = r"""
+const base = location.pathname.replace(/\/$/, '') + '/';
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(base + path, o);
+  return r.json();
+}
+function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
+function say(t) { $('msg').textContent = t || ''; }
+$('f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const q = $('q').value.trim(); if (!q) return;
+  $('go').disabled = true; say('Buscando...'); $('res').textContent = '';
+  try {
+    const j = await api('api/search', {q});
+    if (!j.ok) { say(j.msg); return; }
+    say(j.note || (j.results.length ? 'Elegí cuál es:' : ''));
+    j.results.forEach(r => {
+      const li = document.createElement('li'); li.className = 'r';
+      const img = document.createElement('img'); img.src = r.thumb; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
+      const t = document.createElement('div'); t.className = 't';
+      t.appendChild(div('a', r.title)); t.appendChild(div('b', r.channel + ' · ' + r.dur + (r.video ? ' · videoclip' : ' · audio')));
+      const b = document.createElement('button'); b.textContent = 'Pedir';
+      b.onclick = async () => {
+        b.disabled = true;
+        try { const k = await api('api/request', {id: r.id}); say(k.msg); if (k.ok) b.textContent = '✓'; else b.disabled = false; }
+        catch (e) { say('No se pudo enviar, probá de nuevo'); b.disabled = false; }
+        poll();
+      };
+      li.append(img, t, b); $('res').appendChild(li);
+    });
+  } catch (e) { say('No se pudo conectar con el DJ'); }
+  finally { $('go').disabled = false; }
+});
+async function poll() {
+  try {
+    const j = await api('api/state');
+    $('now').textContent = j.now || '—';
+    const ul = $('mine'); ul.textContent = '';
+    if (!j.mine.length) { const li = document.createElement('li'); li.className = 'm'; li.textContent = 'Todavía no pediste nada'; ul.appendChild(li); }
+    j.mine.slice().reverse().forEach(m => {
+      const li = document.createElement('li'); li.className = 'm';
+      const a = document.createElement('span'); a.textContent = m.title;
+      const s = document.createElement('span'); s.className = 'st ' + (m.status.startsWith('aceptado') ? 'ok' : m.status === 'rechazado' ? 'no' : '');
+      s.textContent = m.status === 'pendiente' ? 'esperando al DJ' : m.status.startsWith('aceptado') ? 'en la lista' : 'rechazado';
+      li.append(a, s); ul.appendChild(li);
+    });
+  } catch (e) {}
+}
+poll(); setInterval(poll, 4000);
+"""
+
+ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Panel del DJ</title><style>%s</style></head><body><main>
+<h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
+<div class="now">Ahora suena: <span id="now">...</span> <button class="sec" id="skip" style="float:right;padding:4px 10px">Mezclar ya</button></div>
+<h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul></main><script src="app.js"></script></body></html>""" % _CSS
+
+ADMIN_JS = r"""
+const base = location.pathname.replace(/\/$/, '') + '/';
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(base + path, o); return r.json();
+}
+function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
+async function decide(rid, ok) { await api('api/decide', {rid, ok}); poll(); }
+$('skip').onclick = async () => { await api('api/skip', {}); poll(); };
+async function poll() {
+  try {
+    const j = await api('api/state');
+    $('now').textContent = j.now || '—';
+    const p = $('pend'); p.textContent = '';
+    if (!j.pending.length) p.appendChild(div('sub', 'No hay pedidos esperando.'));
+    j.pending.forEach(q => {
+      const c = document.createElement('div'); c.className = 'card';
+      c.appendChild(div('t', q.title)); c.appendChild(div('st', q.channel + ' · ' + q.dur));
+      const row = document.createElement('div'); row.className = 'row';
+      const a = document.createElement('button'); a.textContent = 'Aceptar'; a.onclick = () => { a.disabled = true; decide(q.rid, true); };
+      const n = document.createElement('button'); n.className = 'no'; n.textContent = 'Rechazar'; n.onclick = () => { n.disabled = true; decide(q.rid, false); };
+      row.append(a, n); c.appendChild(row); p.appendChild(c);
+    });
+    const d = $('done'); d.textContent = '';
+    j.done.slice().reverse().forEach(m => {
+      const li = document.createElement('li'); li.className = 'm';
+      const a = document.createElement('span'); a.textContent = m.title;
+      const s = document.createElement('span'); s.className = 'st ' + (m.status.startsWith('aceptado') ? 'ok' : 'no'); s.textContent = m.status;
+      li.append(a, s); d.appendChild(li);
+    });
+  } catch (e) {}
+}
+poll(); setInterval(poll, 2500);
+"""
