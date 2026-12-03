@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/social-preview.png" alt="Mezclón" width="720">
+  <img src="assets/banner.png" alt="Mezclón, el DJ que mezcla solo" width="100%">
 </p>
 
 # Mezclón
