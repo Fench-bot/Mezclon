@@ -20,7 +20,7 @@ El ejecutable no está firmado digitalmente, así que Windows SmartScreen puede 
 
 Lee los archivos y carpetas que le des y guarda su configuración en `~/.mezclon/config.json`. No junta ni envía datos personales ni estadísticas de uso.
 
-Si activás los pedidos de invitados, abre un servidor en tu red local (puertos 8765 en adelante) mientras dura la sesión. Solo acepta conexiones de redes privadas, cada sesión tiene links secretos nuevos y todo se cierra al apretar Detener. Windows va a preguntarte la primera vez si lo dejás usar la red privada.
+Si activás los pedidos de invitados, abre un servidor en tu red local (puertos 8765 en adelante) mientras dura la sesión. Solo acepta conexiones de redes privadas, cada sesión tiene links secretos nuevos y todo se cierra al apretar Detener. Si activás los avisos al celular con ntfy (apagado por defecto), el título de cada pedido nuevo se envía a ntfy.sh con un nombre de tema aleatorio; el link de administrador nunca se envía. Windows va a preguntarte la primera vez si lo dejás usar la red privada.
 
 Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
 

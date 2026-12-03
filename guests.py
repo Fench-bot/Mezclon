@@ -247,6 +247,38 @@ def lid_mode_off(data_dir):
 # ---------------------------------------------------------------------------
 # Sesión de invitados
 # ---------------------------------------------------------------------------
+NTFY_BASE = os.environ.get("MEZCLON_NTFY", "https://ntfy.sh")
+_TOPIC = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def new_ntfy_topic():
+    return "mezclon-" + secrets.token_urlsafe(9).replace("=", "")
+
+
+def ntfy_push(topic, text):
+    """Aviso al celular con ntfy (opcional). Devuelve True si el servidor lo aceptó."""
+    if not _TOPIC.match(topic or ""):
+        return False
+    import urllib.request
+    req = urllib.request.Request("%s/%s" % (NTFY_BASE.rstrip("/"), topic), data=text.encode("utf8"),
+                                 headers={"Title": "Mezclon", "Tags": "musical_note", "Priority": "high"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return 200 <= r.status < 300
+    except Exception:
+        return False
+
+
+def info_text(info):
+    """Texto de un video de YouTube que sirve para adivinar el género: etiquetas, género, tema, álbum (no la descripción)."""
+    info = info or {}
+    parts = [info.get("title") or "", info.get("channel") or info.get("uploader") or "", info.get("track") or "",
+             info.get("album") or "", " ".join(str(x) for x in (info.get("genres") or [info.get("genre")] if info.get("genre") else [])),
+             " ".join(str(x) for x in (info.get("tags") or [])[:25]),
+             " ".join(str(x) for x in (info.get("categories") or []) if str(x).lower() != "music")]
+    return " ".join(p for p in parts if p)
+
+
 def fmt_dur(s):
     if s is None:
         return "?"
@@ -256,13 +288,18 @@ def fmt_dur(s):
 
 class GuestSession:
     def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
-                 search_fn=None, info_fn=None):
+                 search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
+                 genre_name=lambda k: k or "", on_new=lambda req: None):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
         self.skip = skip
         self.search_fn = search_fn or yt_search
         self.info_fn = info_fn or yt_info
+        self.get_genre = get_genre              # () -> (clave, nombre) del género de la sesión; clave None = sin género
+        self.classify = classify                # (texto) -> clave de género o None
+        self.genre_name = genre_name
+        self.on_new = on_new                    # (pedido) -> aviso al anfitrión cuando llega un pedido
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
         self.lock = threading.RLock()
@@ -348,7 +385,7 @@ class GuestSession:
                 elif e["title"]:
                     res = [dict(id=vid, title=e["title"], channel=(e["channel"] or "").replace(" - Topic", ""),
                                 duration=e["duration"], thumb="https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid,
-                                score=0, video=False)]
+                                score=0, video=False, meta=info_text(info), meta_done=True)]
             else:
                 results = {}
                 errs = []
@@ -378,9 +415,23 @@ class GuestSession:
             note = "Se descartaron %d resultado(s) por durar más de %d minutos." % (too_long, mx)
         if not res:
             return dict(ok=True, results=[], note=note or "No encontré una versión original. Probá agregando el artista.")
-        return dict(ok=True, results=[dict(id=r["id"], title=r["title"], channel=r["channel"],
-                                           dur=fmt_dur(r["duration"]), thumb=r["thumb"], video=r["video"])
-                                      for r in res], note=note)
+        out = []
+        for r in res:
+            g = self._genre_of(r)
+            out.append(dict(id=r["id"], title=r["title"], channel=r["channel"], dur=fmt_dur(r["duration"]),
+                            thumb=r["thumb"], video=r["video"], other=self._other(g), genre=self.genre_name(g) if g else ""))
+        return dict(ok=True, results=out, note=note)
+
+    def _genre_of(self, r):
+        try:
+            return self.classify("%s %s %s" % (r.get("title") or "", r.get("channel") or "", r.get("meta") or ""))
+        except Exception:
+            return None
+
+    def _other(self, g):
+        """True si el tema es de un género conocido y distinto al de la fiesta."""
+        sk, _ = self.get_genre()
+        return bool(g and sk and g != sk)
 
     # -- pedidos
     def request(self, ip, vid):
@@ -398,9 +449,42 @@ class GuestSession:
                 return dict(ok=False, msg="Ya tenés %d pedidos esperando; esperá a que el DJ los revise" % MAX_PENDING_PER_IP)
             self.seq += 1
             rid = str(self.seq)
+            g = self._genre_of(r)
             self.reqs[rid] = dict(rid=rid, id=vid, title=r["title"], channel=r["channel"], duration=r["duration"],
-                                  ip=ip, status="pendiente", t=time.time())
-        return dict(ok=True, msg="¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista.")
+                                  ip=ip, status="pendiente", t=time.time(), genre=g, notified=False)
+            snap = dict(self.reqs[rid])
+        threading.Thread(target=self._classify_and_notify, args=(rid, r), daemon=True).start()
+        msg = "¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista."
+        if self._other(g):
+            _, sname = self.get_genre()
+            msg += " Ojo: parece %s y la fiesta va con %s; el DJ decide." % (self.genre_name(g), sname)
+        return dict(ok=True, msg=msg)
+
+    def _classify_and_notify(self, rid, r):
+        """Mejora el género con los datos completos del video (etiquetas, género) y avisa al anfitrión."""
+        try:
+            if not r.get("meta_done"):
+                info = self.info_fn("https://www.youtube.com/watch?v=" + r["id"]) or {}
+                r["meta"] = info_text(info)
+                r["meta_done"] = True
+                g = self._genre_of(r)
+                with self.lock:
+                    q = self.reqs.get(rid)
+                    if q is not None and g:
+                        q["genre"] = g
+        except Exception:
+            pass
+        with self.lock:
+            q = self.reqs.get(rid)
+            snap = dict(q) if q is not None else None
+            if q is not None:
+                q["notified"] = True
+        if snap is not None:
+            snap["genre_label"] = self.genre_name(snap.get("genre")) if snap.get("genre") else ""
+            try:
+                self.on_new(snap)
+            except Exception:
+                pass
 
     def decide(self, rid, ok):
         with self.lock:
@@ -422,18 +506,26 @@ class GuestSession:
     def state_guest(self, ip):
         with self.lock:
             mine = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["ip"] == ip][-8:]
-        return dict(now=self.now_playing() or "", mine=mine)
+        sk, sname = self.get_genre()
+        return dict(now=self.now_playing() or "", mine=mine, genre=sname if sk else "")
 
     def pending_list(self):
         with self.lock:
-            return [dict(q) for q in self.reqs.values() if q["status"] == "pendiente"]
+            out = [dict(q) for q in self.reqs.values() if q["status"] == "pendiente"]
+        for q in out:
+            q["genre_label"] = self.genre_name(q.get("genre")) if q.get("genre") else ""
+            q["other"] = self._other(q.get("genre"))
+        return out
 
     def state_admin(self):
         with self.lock:
-            pend = [dict(rid=q["rid"], title=q["title"], channel=q["channel"], dur=fmt_dur(q["duration"]))
+            pend = [dict(rid=q["rid"], title=q["title"], channel=q["channel"], dur=fmt_dur(q["duration"]),
+                         genre=self.genre_name(q.get("genre")) if q.get("genre") else "", other=self._other(q.get("genre")),
+                         ready=q.get("notified", False))
                     for q in self.reqs.values() if q["status"] == "pendiente"]
             done = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["status"] != "pendiente"][-10:]
-        return dict(now=self.now_playing() or "", pending=pend, done=done)
+        sk, sname = self.get_genre()
+        return dict(now=self.now_playing() or "", pending=pend, done=done, genre=sname if sk else "")
 
     def counts(self):
         with self.lock:
@@ -551,6 +643,9 @@ h2{font-size:15px;color:var(--dim);margin:18px 0 8px;font-weight:600}.st{font-si
 .st.ok{color:var(--ok)}.st.no{color:var(--bad)}li.m{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:1px solid #222736;font-size:14px}
 li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:8px;margin-top:6px}
 .card{background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:8px}.card .t{margin-bottom:6px}
+.tip{background:#1d2230;border-left:3px solid var(--c2);border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:14px}.tip b{color:var(--c2)}
+.chip{display:inline-block;font-size:12px;border-radius:99px;padding:1px 9px;background:#26304a;color:#9fe9ff;margin-left:6px;white-space:nowrap}
+.chip.warn{background:#4a3320;color:#ffc98a}.bell{float:right;padding:4px 10px;font-size:13px}
 """
 
 GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -558,6 +653,7 @@ GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Pedí tu tema</title><style>%s</style></head><body><main>
 <h1><b>Mezclón</b> · Pedí tu tema</h1><p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
 <div class="now">Ahora suena: <span id="now">...</span></div>
+<div class="tip" id="tip" hidden></div>
 <form id="f"><input id="q" placeholder="Artista - tema, o link de YouTube" autocomplete="off" enterkeyhint="search"><button id="go">Buscar</button></form>
 <div class="msg" id="msg"></div><ul id="res"></ul>
 <h2>Tus pedidos</h2><ul id="mine"></ul></main><script src="app.js"></script></body></html>""" % _CSS
@@ -584,7 +680,9 @@ $('f').addEventListener('submit', async ev => {
       const li = document.createElement('li'); li.className = 'r';
       const img = document.createElement('img'); img.src = r.thumb; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
       const t = document.createElement('div'); t.className = 't';
-      t.appendChild(div('a', r.title)); t.appendChild(div('b', r.channel + ' · ' + r.dur + (r.video ? ' · videoclip' : ' · audio')));
+      t.appendChild(div('a', r.title)); const bb = div('b', r.channel + ' · ' + r.dur + (r.video ? ' · videoclip' : ' · audio'));
+      if (r.genre) { const c = document.createElement('span'); c.className = 'chip' + (r.other ? ' warn' : ''); c.textContent = r.genre; bb.appendChild(c); }
+      t.appendChild(bb);
       const b = document.createElement('button'); b.textContent = 'Pedir';
       b.onclick = async () => {
         b.disabled = true;
@@ -601,6 +699,10 @@ async function poll() {
   try {
     const j = await api('api/state');
     $('now').textContent = j.now || '—';
+    const tip = $('tip');
+    if (j.genre) { tip.hidden = false; tip.textContent = ''; const b = document.createElement('b'); b.textContent = j.genre;
+      tip.append('Hoy va con ', b, ': pedí temas de ese estilo y es más fácil que entren. Si es de otro género, el DJ decide.'); $('q').placeholder = 'Un tema de ' + j.genre + ', o link de YouTube'; }
+    else tip.hidden = true;
     const ul = $('mine'); ul.textContent = '';
     if (!j.mine.length) { const li = document.createElement('li'); li.className = 'm'; li.textContent = 'Todavía no pediste nada'; ul.appendChild(li); }
     j.mine.slice().reverse().forEach(m => {
@@ -620,6 +722,7 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Panel del DJ</title><style>%s</style></head><body><main>
 <h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
 <div class="now">Ahora suena: <span id="now">...</span> <button class="sec" id="skip" style="float:right;padding:4px 10px">Mezclar ya</button></div>
+<div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
 <h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul></main><script src="app.js"></script></body></html>""" % _CSS
 
 ADMIN_JS = r"""
@@ -632,15 +735,41 @@ async function api(path, body) {
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 async function decide(rid, ok) { await api('api/decide', {rid, ok}); poll(); }
 $('skip').onclick = async () => { await api('api/skip', {}); poll(); };
+let actx = null, alertsOn = false, seen = null, flashT = null;
+const baseTitle = document.title;
+function beep() {
+  try { const o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
+    o.frequency.value = 880; g.gain.setValueAtTime(0.25, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.5);
+    o.start(); o.stop(actx.currentTime + 0.5); } catch (e) {}
+}
+$('bell').onclick = () => {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  alertsOn = true; $('bell').textContent = '🔔 Avisos activados'; beep();
+  try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
+};
+function newRequest(q) {
+  if (alertsOn) { beep(); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
+  try { if (window.Notification && Notification.permission === 'granted' && document.hidden) new Notification('Nuevo pedido', {body: q.title}); } catch (e) {}
+  clearInterval(flashT); let k = 0;
+  flashT = setInterval(() => { document.title = (k++ % 2 ? baseTitle : '🎵 Nuevo pedido'); if (k > 12) { clearInterval(flashT); document.title = baseTitle; } }, 800);
+}
 async function poll() {
   try {
     const j = await api('api/state');
     $('now').textContent = j.now || '—';
+    const gen = $('gen');
+    if (j.genre) { gen.hidden = false; gen.textContent = 'Género de la fiesta: ' + j.genre; } else gen.hidden = true;
+    const ids = new Set(j.pending.map(q => q.rid));
+    if (seen !== null) j.pending.forEach(q => { if (!seen.has(q.rid)) newRequest(q); });
+    seen = ids;
     const p = $('pend'); p.textContent = '';
     if (!j.pending.length) p.appendChild(div('sub', 'No hay pedidos esperando.'));
     j.pending.forEach(q => {
       const c = document.createElement('div'); c.className = 'card';
-      c.appendChild(div('t', q.title)); c.appendChild(div('st', q.channel + ' · ' + q.dur));
+      c.appendChild(div('t', q.title)); const st = div('st', q.channel + ' · ' + q.dur);
+      const ch = document.createElement('span'); ch.className = 'chip' + (q.other ? ' warn' : '');
+      ch.textContent = q.genre ? (q.other ? 'Género: ' + q.genre + ' (distinto)' : 'Género: ' + q.genre) : (q.ready ? 'Género sin identificar' : 'mirando el género...');
+      st.appendChild(ch); c.appendChild(st);
       const row = document.createElement('div'); row.className = 'row';
       const a = document.createElement('button'); a.textContent = 'Aceptar'; a.onclick = () => { a.disabled = true; decide(q.rid, true); };
       const n = document.createElement('button'); n.className = 'no'; n.textContent = 'Rechazar'; n.onclick = () => { n.disabled = true; decide(q.rid, false); };

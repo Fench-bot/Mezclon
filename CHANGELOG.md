@@ -2,6 +2,17 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.13.1 (beta) · 2 de diciembre de 2026
+
+Mejoras a los pedidos de invitados.
+
+- la página del QR recomienda pedir temas del género que está sonando y marca en los resultados los que parecen de otro género
+- en el panel de administrador y en la lista de la notebook ves de qué género es cada pedido; si no coincide con el de la fiesta, queda marcado
+- aviso por cada pedido nuevo: sonido y parpadeo en la barra de tareas de la notebook, y sonido, vibración y título parpadeante en el panel del celular (hay que tocar «Activar avisos» una vez)
+- opcional: aviso al celular con la app ntfy, que llega aunque el celular esté bloqueado (necesita internet)
+- los temas pedidos por invitados tienen una ventaja para ser el próximo (25 % por defecto, se cambia en Configuración > Pedidos), solo si se mezclan bien con el que suena y son del género de la fiesta
+- el género de un pedido se adivina por título, canal y etiquetas del video, así que a veces queda «sin identificar»
+
 ## 0.13.0 · Pedí tu tema (beta) · 2 de diciembre de 2026
 
 Primera versión beta de los pedidos de invitados: la gente de la fiesta pide temas desde el celular y vos decidís cuáles entran.

@@ -30,7 +30,7 @@ import unicodedata
 import queue
 import datetime
 
-__version__ = "0.13.0"
+__version__ = "0.13.1"
 
 # --- Librerías que se actualizan solas en cada PC (solo versiones estables) -----------------------------
 # Las descargadas viven en ~/.mezclon/libs y, si son más nuevas que las que vienen dentro del programa,
@@ -488,6 +488,19 @@ KEYWORDS = [                      # "xxx$" = palabra exacta; sin $ = cualquier p
     ("pop", ["pop$"]),
     ("electronica", ["electr", "edm", "house", "techno", "trance", "dance", "remix"]),
 ]
+
+
+GUEST_MAX_GAP = 0.25        # diferencia de tempo máxima (en proporción) para que un pedido de invitado tenga ventaja
+GUEST_MAX_KEYCOST = 0.09    # y tonalidad que no choque (en géneros donde se mira)
+
+
+def classify_text(text):
+    """Género probable de un tema según su título, canal y etiquetas (None si no se nota)."""
+    return guess_genre(re.sub(r"\b(remix\w*|dance\w*)", " ", text or "", flags=re.I))
+
+
+def genre_label(key):
+    return PROFILES[key]["nombre"] if key in PROFILES else (key or "")
 
 
 def guess_genre(text):
@@ -1831,6 +1844,8 @@ class Entry:
         self.cuts = None         # tramos no musicales de YouTube (None = sin consultar, False = no hay)
         self.cuts_used = None
         self.order = Entry._n
+        self.guest = False       # lo pidió un invitado
+        self.ggenre = None       # género que se le adivinó al pedido (solo para dar prioridad)
         self.removed = False
         self._keys = None
 
@@ -1880,6 +1895,11 @@ class DJ:
         self.guest_max = dict(guests.DEFAULT_MAX_MIN)
         self.guest = None             # GuestSession de la sesión actual
         self.guest_lid = False
+        self.guest_boost = 25         # % de ventaja en la elección del próximo tema para los pedidos de invitados
+        self.notify_host = True       # sonido y aviso en esta compu cuando llega un pedido
+        self.ntfy_on = False          # aviso al celular con ntfy (opcional)
+        self.ntfy_topic = ""
+        self.guest_alerts = []        # pedidos nuevos que la ventana todavía no avisó
         self._add_lock = threading.Lock()
         self._dup_lock = threading.Lock()
         self._stop = threading.Event()
@@ -2120,13 +2140,20 @@ class DJ:
 
         harm = bool(PROFILES[self.session_genre()].get("harm")) and self.harmonic
 
+        sg = self.session_genre()
+
         def cost(e):
             r = min(abs(e.info.bpm * m - cur_info.bpm) / cur_info.bpm for m in (1.0, 2.0, 0.5))
             en = abs(e.info.energy - cur_info.energy) / (cur_info.energy + 1e-9)
             hc = 0.0
             if harm and PROFILES[self.entry_genre(e)].get("harm"):
                 hc = 0.12 * key_cost(cur_info.key, e.info.key, cur_info.key_conf, e.info.key_conf)
-            return r + 0.1 * en + hc + random.random() * 0.01
+            c = r + 0.1 * en + hc
+            # pedidos de invitados: ventaja, pero solo si el tema se puede mezclar bien y es del género de la fiesta
+            if (e.guest and self.guest_boost > 0 and r <= GUEST_MAX_GAP and hc <= GUEST_MAX_KEYCOST
+                    and not (e.ggenre and sg != "general" and e.ggenre != sg)):
+                c *= 1.0 - min(self.guest_boost, 90) / 100.0
+            return c + random.random() * 0.01
         return min(c, key=cost)
 
     def _load(self, e):
@@ -2207,7 +2234,8 @@ class DJ:
             gs = guests.GuestSession(get_max_min=lambda: self.guest_max.get(self.session_genre(), 7),
                                      on_approve=self._guest_approved,
                                      now_playing=lambda: self.now.title if self.now is not None else "",
-                                     skip=self.engine.skip)
+                                     skip=self.engine.skip, get_genre=self._guest_genre,
+                                     classify=classify_text, genre_name=genre_label, on_new=self._guest_new)
             gs.start()
         except Exception as ex:
             self.log("No pude abrir los pedidos de invitados: %s" % ex)
@@ -2240,8 +2268,23 @@ class DJ:
         elif not on:
             self.stop_guests()
 
+    def _guest_genre(self):
+        k = self.session_genre()
+        return (None, "") if k == "general" else (k, PROFILES[k]["nombre"])
+
+    def _guest_new(self, req):
+        """Llegó un pedido: aviso en esta compu (la ventana lo recoge) y, si está activado, en el celular."""
+        g = req.get("genre_label") or ""
+        self.log("Pedido nuevo: «%s»%s" % (req["title"][:50], " (%s)" % g if g else ""))
+        if self.notify_host:
+            self.guest_alerts.append(req)
+        if self.ntfy_on and self.ntfy_topic:
+            txt = "Nuevo pedido: %s%s" % (req["title"][:80], " (%s)" % g if g else "")
+            threading.Thread(target=guests.ntfy_push, args=(self.ntfy_topic, txt), daemon=True).start()
+
     def _guest_approved(self, req):
         e = Entry("https://www.youtube.com/watch?v=" + req["id"], req["title"], None, is_url=True)
+        e.guest, e.ggenre = True, req.get("genre")
         if self._add(e):
             self.log("Invitados: agregué «%s»" % req["title"][:50])
             return True
@@ -2361,7 +2404,8 @@ def fmt(t):
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
             "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False,
-            "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0]}
+            "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "guest_boost": 25, "notify_host": True, "ntfy_on": False, "ntfy_topic": ""}
 
 
 def load_config():
@@ -2386,6 +2430,9 @@ def load_config():
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     gm[k] = int(max(1, min(30, v)))
         cfg["guest_max"] = gm
+        cfg["guest_boost"] = int(max(0, min(90, cfg["guest_boost"])))
+        if not re.match(r"^[A-Za-z0-9_-]{8,64}$", cfg["ntfy_topic"] or ""):
+            cfg["ntfy_topic"] = ""
     except Exception:
         pass
     return cfg
@@ -2508,6 +2555,11 @@ def run_gui():
     lidv = tk.BooleanVar(value=cfg["lid_mode"])
     maxv = {g: tk.StringVar(value=str(cfg["guest_max"][g])) for g in guests.DEFAULT_MAX_MIN}
     dj.guests_on, dj.lid_mode, dj.guest_max = cfg["guests_on"], cfg["lid_mode"], dict(cfg["guest_max"])
+    boostv = tk.StringVar(value=str(cfg["guest_boost"]))
+    hostv = tk.BooleanVar(value=cfg["notify_host"])
+    ntfyv = tk.BooleanVar(value=cfg["ntfy_on"])
+    topicv = tk.StringVar(value=cfg["ntfy_topic"])
+    dj.guest_boost, dj.notify_host, dj.ntfy_on, dj.ntfy_topic = cfg["guest_boost"], cfg["notify_host"], cfg["ntfy_on"], cfg["ntfy_topic"]
     guests.lid_mode_off(DATA_DIR)          # si la sesión anterior se cortó sin restaurar la tapa, se restaura ahora
     upd_state = {"last": cfg["last_check"]}
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
@@ -2522,7 +2574,8 @@ def run_gui():
                      "auto_update": updv.get(), "last_check": upd_state["last"],
                      "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
-                     "eq": list(eq_vals)})
+                     "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
+                     "ntfy_topic": dj.ntfy_topic, "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     status = ttk.Label(root, text="", foreground="#9aa3b5")
@@ -2660,9 +2713,9 @@ def run_gui():
     fh2 = tkfont.Font(font="TkDefaultFont"); fh2.configure(weight="bold")
     hbase = {"f1": 1.5, "f2": 1.15}
 
-    def section(parent, col, title):
+    def section(parent, col, title, row=0):
         f = ttk.Frame(parent, padding=(14, 6))
-        f.grid(row=0, column=col, sticky="nsew", padx=6, pady=4)
+        f.grid(row=row, column=col, sticky="nsew", padx=6, pady=4)
         ttk.Label(f, text=title, font=fh2, foreground="#7fd4ff").pack(anchor="w", pady=(0, 8))
         return f
 
@@ -2679,6 +2732,9 @@ def run_gui():
     guestcfg = ttk.Frame(setf)
     guestcfg.columnconfigure(0, weight=1, uniform="g")
     guestcfg.columnconfigure(1, weight=1, uniform="g")
+    reqcfg = ttk.Frame(setf)
+    reqcfg.columnconfigure(0, weight=1, uniform="r")
+    reqcfg.columnconfigure(1, weight=1, uniform="r")
     cols.columnconfigure(0, weight=1, uniform="c")
     cols.columnconfigure(1, weight=1, uniform="c")
 
@@ -2968,6 +3024,41 @@ def run_gui():
         sp.bind("<FocusOut>", on_max)
         sp.bind("<Return>", on_max)
 
+    def on_boost(*_):
+        try:
+            dj.guest_boost = int(max(0, min(90, int(boostv.get()))))
+        except ValueError:
+            pass
+        persist()
+
+    def on_host():
+        dj.notify_host = hostv.get(); persist()
+
+    def on_ntfy():
+        if ntfyv.get() and not topicv.get():
+            topicv.set(guests.new_ntfy_topic())
+        dj.ntfy_on, dj.ntfy_topic = ntfyv.get(), topicv.get()
+        persist()
+
+    pc_ = section(reqcfg, 0, "Prioridad a los invitados")
+    ttk.Label(pc_, text="Los temas pedidos por invitados tienen este % de ventaja para ser el próximo, "
+              "pero solo si se mezclan bien con el que suena (tempo y tono parecidos) y son del género de la fiesta. 0 = sin ventaja.",
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
+    br = ttk.Frame(pc_)
+    br.pack(anchor="w")
+    bsp = ttk.Spinbox(br, from_=0, to=90, increment=5, width=4, textvariable=boostv, command=on_boost)
+    bsp.pack(side="left")
+    bsp.bind("<FocusOut>", on_boost)
+    bsp.bind("<Return>", on_boost)
+    ttk.Label(br, text="%").pack(side="left", padx=4)
+    nc_ = section(reqcfg, 1, "Avisos de pedidos nuevos")
+    option(nc_, "Sonido y aviso en esta compu", hostv,
+           "Suena un aviso y parpadea la barra de tareas cuando llega un pedido. El celular de administrador avisa solo con el panel abierto.", on_host)
+    option(nc_, "Avisar también al celular con la app ntfy", ntfyv,
+           "Llega aunque el celular esté bloqueado. Instalá la app ntfy, suscribite al tema de abajo y listo. "
+           "Necesita internet y el título del pedido pasa por ntfy.sh.", on_ntfy)
+    ttk.Entry(nc_, textvariable=topicv, state="readonly", width=34).pack(anchor="w", padx=(24, 0))
+
     tab = {"v": "gen"}
     tbtn = {}
 
@@ -2977,13 +3068,14 @@ def run_gui():
         eqpage.grid_forget()
         savepg.grid_forget()
         guestcfg.grid_forget()
-        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
+        reqcfg.grid_forget()
+        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg, "req": reqcfg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
         for n, b in tbtn.items():
             b.state(["disabled"] if n == name else ["!disabled"])
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general"), ("guest", "Invitados")):
+    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general"), ("guest", "Invitados"), ("req", "Pedidos")):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
@@ -3026,8 +3118,8 @@ def run_gui():
     gr.rowconfigure(1, weight=1)
     gr.columnconfigure(0, weight=1)
     ttk.Label(gr, text="Pedidos esperando tu aprobación", font=fh2, foreground="#7fd4ff").grid(row=0, column=0, sticky="w")
-    gtree = ttk.Treeview(gr, columns=("t", "c", "d"), show="headings", height=5, selectmode="extended")
-    for c, t, w in (("t", "Tema", 260), ("c", "Canal", 130), ("d", "Dur.", 50)):
+    gtree = ttk.Treeview(gr, columns=("t", "c", "g", "d"), show="headings", height=5, selectmode="extended")
+    for c, t, w in (("t", "Tema", 230), ("c", "Canal", 110), ("g", "Género", 90), ("d", "Dur.", 45)):
         gtree.heading(c, text=t)
         gtree.column(c, width=w, anchor="w" if c != "d" else "center")
     gtree.grid(row=1, column=0, sticky="nsew", pady=(4, 4))
@@ -3078,7 +3170,26 @@ def run_gui():
         qrc.delete("all")
         qrc.create_text(QRS // 2, QRS // 2, text=t, fill="#444444", width=QRS - 30, justify="center", font=fh2)
 
+    def host_alert(n):
+        try:
+            import winsound
+            winsound.MessageBeep(winsound.MB_ICONASTERISK)
+        except Exception:
+            try:
+                root.bell()
+            except Exception:
+                pass
+        try:
+            import ctypes
+            ctypes.windll.user32.FlashWindow(int(root.wm_frame(), 16), True)
+        except Exception:
+            pass
+
     def refresh_guests():
+        if dj.guest_alerts:
+            n = len(dj.guest_alerts)
+            del dj.guest_alerts[:]
+            host_alert(n)
         gs = dj.guest
         pend, tot = gs.counts() if gs is not None else (0, 0)
         guestbtn.config(text="👥 Invitados" + (" (%d)" % pend if pend else ""))
@@ -3105,13 +3216,14 @@ def run_gui():
                 except Exception as ex:
                     draw_text("No pude dibujar el QR: %s" % ex)
             rows = gs.pending_list() if gs is not None else []
-            sig = tuple(r["rid"] for r in rows)
+            sig = tuple((r["rid"], r.get("genre")) for r in rows)
             if sig != gshown["rows"]:
                 gshown["rows"] = sig
                 sel = set(gtree.selection())
                 gtree.delete(*gtree.get_children())
                 for r in rows:
-                    gtree.insert("", "end", iid=r["rid"], values=(r["title"], r["channel"], guests.fmt_dur(r["duration"])))
+                    gl_ = (r["genre_label"] + (" ⚠" if r.get("other") else "")) if r.get("genre_label") else "—"
+                    gtree.insert("", "end", iid=r["rid"], values=(r["title"], r["channel"], gl_, guests.fmt_dur(r["duration"])))
                     if r["rid"] in sel:
                         gtree.selection_add(r["rid"])
             if gs is None:
@@ -3540,7 +3652,9 @@ def selftest(out=None):
             assert gs.request("127.0.0.1", "abcdefghijk")["ok"] and gs.decide("1", True), "el pedido no se aprobó"
         finally:
             gs.stop()
-        lines.append("invitados OK (QR, servidor local, pedido y aprobación)")
+        assert classify_text("Artista - Tema (Bachata)") == "bachata" and classify_text("Artista - Tema remix") is None, "género de pedidos"
+        assert not guests.ntfy_push("../mal", "x"), "tema de ntfy sin validar"
+        lines.append("invitados OK (QR, servidor local, pedido, aprobación y género)")
         # grabación del set
         rec = Recorder()
         rec.start(os.path.join(tmp, "sets"))
