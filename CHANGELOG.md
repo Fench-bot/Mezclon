@@ -2,6 +2,17 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.14.0 · Cada fiesta distinta · 3 de diciembre de 2026
+
+Una versión para que cada fiesta suene distinta y el programa se vea más de Mezclón.
+
+- cada sesión arranca con un tema al azar, sin repetir los de las últimas sesiones, y el próximo tema se sortea entre los 4 que mejor mezclan (nunca uno que choque); con la mezcla inteligente apagada se respeta el orden de la lista
+- la interfaz lleva los dos colores de Mezclón, cian y magenta: botones, pestañas, listas, selecciones, controles deslizantes, títulos de Configuración y una franja de color arriba; los decks tienen un degradé suave de su color
+- el deck 2 ahora es el espejo del deck 1: el disco queda a la derecha y los datos (BPM, SYNC, CUE y medidor) a la izquierda
+- nuevo «Acerca de» (abajo a la derecha) con la versión, el creador y la licencia
+- el aviso de un pedido nuevo ya no suena en la compu ni corta la música: solo parpadea la barra de tareas y se marca en el botón Invitados; el sonido queda para el celular de administrador si lo activás
+- la ventaja de los invitados y los avisos ahora se ajustan en Configuración > Pedidos
+
 ## 0.13.1 (beta) · 2 de diciembre de 2026
 
 Mejoras a los pedidos de invitados.
