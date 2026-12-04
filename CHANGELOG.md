@@ -2,6 +2,15 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.14.1 · 3 de diciembre de 2026
+
+Arreglo de las actualizaciones automáticas y novedades al actualizar.
+
+- las actualizaciones del programa ya no fallan con «HTTP Error 403: rate limit exceeded»: Mezclón mira ahora la página pública de Releases de GitHub, que no tiene ese límite
+- al abrir, busca a la vez las librerías y la versión nueva de Mezclón, y el aviso aparece en unos 5 segundos como mucho
+- al decir que sí aparece la ventana «Actualizando programa» con una barra de avance: descarga, verificación e instalación
+- cuando el programa se reinicia ya actualizado, muestra una ventana con las novedades de la versión (y de las que te saltaste)
+
 ## 0.14.0 · Cada fiesta distinta · 3 de diciembre de 2026
 
 Una versión para que cada fiesta suene distinta y el programa se vea más de Mezclón.

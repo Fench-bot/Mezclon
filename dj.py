@@ -30,7 +30,7 @@ import unicodedata
 import queue
 import datetime
 
-__version__ = "0.14.0"
+__version__ = "0.14.1"
 
 # --- Librerías que se actualizan solas en cada PC (solo versiones estables) -----------------------------
 # Las descargadas viven en ~/.mezclon/libs y, si son más nuevas que las que vienen dentro del programa,
@@ -114,6 +114,7 @@ from scipy import signal
 from scipy.ndimage import uniform_filter1d, gaussian_filter1d
 
 import guests
+import novedades
 
 APP_NAME = "Mezclón"
 SR = 44100            # frecuencia de reproducción
@@ -139,7 +140,8 @@ CACHE = os.path.join(DATA_DIR, "cache")
 #   Nada se instala sin preguntar. GitHub solo recibe lo que publica el autor.
 # ---------------------------------------------------------------------------
 GITHUB_REPO = "Fench-bot/mezclon"                   # usuario/repositorio donde se publican las versiones
-API_BASE = os.environ.get("MEZCLON_API", "https://api.github.com")
+WEB_BASE = os.environ.get("MEZCLON_WEB", "https://github.com")   # página pública de GitHub (no la API: esa limita por conexión)
+CHECK_TIMEOUT = 4                                   # segundos máximos por consulta al buscar actualizaciones
 PYPI_BASE = os.environ.get("MEZCLON_PYPI", "https://pypi.org")
 UPDATE_DIR = os.path.join(DATA_DIR, "update")
 ZIP_NAME = "Mezclon-win64.zip"
@@ -152,8 +154,9 @@ def _get_json(url, timeout=15):
         return json.loads(r.read().decode("utf8"))
 
 
-def _download(url, dest, sha256=None, timeout=60):
-    """Descarga a un .part, verifica la huella SHA-256 (si se conoce) y recién ahí lo deja en su lugar."""
+def _download(url, dest, sha256=None, timeout=60, progress=None):
+    """Descarga a un .part, verifica la huella SHA-256 (si se conoce) y recién ahí lo deja en su lugar.
+    `progress(fracción)` se llama mientras baja (0 a 1)."""
     import urllib.request
     import hashlib
     req = urllib.request.Request(url, headers={"User-Agent": "Mezclon/" + __version__})
@@ -161,12 +164,18 @@ def _download(url, dest, sha256=None, timeout=60):
     part = dest + ".part"
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with urllib.request.urlopen(req, timeout=timeout) as r, open(part, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        got, last = 0, -1.0
         while True:
             b = r.read(1 << 16)
             if not b:
                 break
             h.update(b)
             f.write(b)
+            got += len(b)
+            if progress and total and got / total - last >= 0.01:
+                last = got / total
+                progress(min(1.0, last))
     if sha256 and h.hexdigest().lower() != sha256.lower():
         os.remove(part)
         raise RuntimeError("La descarga no coincide con su huella SHA-256")
@@ -230,45 +239,99 @@ def _rejected():
         return set()
 
 
+def _check_lib(pypi, rej):
+    """Una librería: (dict de actualización | None, error | None)."""
+    try:
+        data = _get_json("%s/pypi/%s/json" % (PYPI_BASE, pypi), CHECK_TIMEOUT)
+        ver = str(data["info"]["version"])
+        cur = lib_version(pypi)
+        if cur == "0" or not is_stable(ver) or ver_tuple(ver) <= ver_tuple(cur) or "%s-%s" % (pypi, ver) in rej:
+            return None, None                               # versión actual desconocida: mejor no tocar nada
+        w = pick_wheel(data.get("urls", []))
+        if w:
+            return {"name": pypi, "mod": LIBS[pypi], "cur": cur, "new": ver, "url": w["url"],
+                    "sha256": w["digests"]["sha256"], "filename": w["filename"]}, None
+    except Exception as ex:
+        return None, "%s: %s" % (pypi, str(ex)[:50])
+    return None, None
+
+
 def find_lib_updates():
     """Librerías con una versión estable más nueva que la que se usa. Lista de dicts; no descarga nada."""
-    out, errs, rej = [], [], _rejected()
-    for pypi in LIBS:
-        try:
-            data = _get_json("%s/pypi/%s/json" % (PYPI_BASE, pypi))
-            ver = str(data["info"]["version"])
-            cur = lib_version(pypi)
-            if cur == "0" or not is_stable(ver) or ver_tuple(ver) <= ver_tuple(cur) or "%s-%s" % (pypi, ver) in rej:
-                continue                                    # versión actual desconocida: mejor no tocar nada
-            w = pick_wheel(data.get("urls", []))
-            if w:
-                out.append({"name": pypi, "mod": LIBS[pypi], "cur": cur, "new": ver, "url": w["url"],
-                            "sha256": w["digests"]["sha256"], "filename": w["filename"]})
-        except Exception as ex:
-            errs.append("%s: %s" % (pypi, str(ex)[:50]))
-    return out, errs
+    rej = _rejected()
+    with ThreadPoolExecutor(max_workers=len(LIBS)) as ex:
+        res = list(ex.map(lambda p: _check_lib(p, rej), LIBS))
+    return [r for r, _ in res if r], [e for _, e in res if e]
+
+
+def _get_text(url, timeout=CHECK_TIMEOUT):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Mezclon/" + __version__})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf8", "replace")
+
+
+def latest_stable_tag():
+    """Tag del último Release estable, leído de la página pública de GitHub (el feed de Releases y, si falla, la
+    redirección de /releases/latest). No usa la API, que corta con «rate limit exceeded» si hay muchas consultas
+    desde la misma conexión. Devuelve None si no hay ninguno estable."""
+    import urllib.request
+    import urllib.error
+    from urllib.parse import unquote
+    try:
+        feed = _get_text("%s/%s/releases.atom" % (WEB_BASE, GITHUB_REPO))
+        tags = [unquote(t) for t in re.findall(r'/releases/tag/([^"<>\s?#]+)', feed)]
+        tags = [t for t in tags if is_stable(t)]
+        return max(tags, key=ver_tuple) if tags else None
+    except Exception as first:
+        err = first
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    try:
+        req = urllib.request.Request("%s/%s/releases/latest" % (WEB_BASE, GITHUB_REPO), headers={"User-Agent": "Mezclon/" + __version__})
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=CHECK_TIMEOUT)
+    except urllib.error.HTTPError as e:
+        m = re.search(r"/releases/tag/([^/?#]+)$", e.headers.get("Location") or "")
+        if e.code in (301, 302, 303, 307, 308) and m:
+            tag = unquote(m.group(1))
+            return tag if is_stable(tag) else None
+    except Exception:
+        pass
+    raise err
 
 
 def check_app_update():
     """Último Release estable de GitHub si es más nuevo que esta versión: (version, {nombre: url}, link) o None."""
-    data = _get_json("%s/repos/%s/releases/latest" % (API_BASE, GITHUB_REPO))
-    if data.get("draft") or data.get("prerelease"):
+    from urllib.parse import quote
+    tag = latest_stable_tag()
+    if not tag or ver_tuple(tag) <= ver_tuple(__version__):
         return None
-    tag = str(data.get("tag_name", ""))
-    if not is_stable(tag) or ver_tuple(tag) <= ver_tuple(__version__):
-        return None
-    assets = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
-    return tag.lstrip("v"), assets, data.get("html_url", "")
+    base = "%s/%s/releases/download/%s/" % (WEB_BASE, GITHUB_REPO, quote(tag))
+    assets = {ZIP_NAME: base + ZIP_NAME, "SHA256SUMS.txt": base + "SHA256SUMS.txt"}
+    return tag.lstrip("v"), assets, "%s/%s/releases/tag/%s" % (WEB_BASE, GITHUB_REPO, quote(tag))
 
 
 def find_updates():
-    """Todo lo que hay para actualizar: {"app": (ver, assets, url) | None, "libs": [...], "errors": [...]}."""
-    libs, errs = find_lib_updates()
-    app = None
-    try:
-        app = check_app_update()
-    except Exception as ex:
-        errs.append("Mezclón: %s" % str(ex)[:50])
+    """Todo lo que hay para actualizar, buscando todo a la vez (así tarda unos segundos como mucho):
+    {"app": (ver, assets, url) | None, "libs": [...], "errors": [...]}."""
+    rej = _rejected()
+    with ThreadPoolExecutor(max_workers=len(LIBS) + 1) as ex:
+        fa = ex.submit(check_app_update)
+        fl = [ex.submit(_check_lib, p, rej) for p in LIBS]
+        libs, errs = [], []
+        for f in fl:
+            r, e = f.result()
+            if r:
+                libs.append(r)
+            if e:
+                errs.append(e)
+        app = None
+        try:
+            app = fa.result()
+        except Exception as ex_:
+            errs.append("Mezclón: %s" % str(ex_)[:50])
     return {"app": app, "libs": libs, "errors": errs}
 
 
@@ -285,17 +348,35 @@ def describe_updates(u):
     return lines
 
 
-def stage_libs(libs, log=lambda m: None):
+class Progress:
+    """Reparte una barra de avance (0 a 1) entre varios pasos con distinto peso. `cb(fracción, texto)`."""
+
+    def __init__(self, cb=None, total=1.0):
+        self.cb, self.total, self.base = cb or (lambda f, t: None), float(total), 0.0
+
+    def step(self, weight, text):
+        base = self.base
+        self.base += weight
+
+        def f(frac=0.0, t=None):
+            self.cb(min(1.0, (base + weight * frac) / self.total), t or text)
+        f(0.0)
+        return f
+
+
+def stage_libs(libs, log=lambda m: None, prog=None):
     """Descarga las librerías, verifica su SHA-256, las prueba en un proceso aparte con --selftest y recién ahí las confirma."""
     import zipfile
+    prog = prog or Progress(None, len(libs) + 1)
     trial = os.path.join(UPDATE_DIR, "libs-prueba")
     shutil.rmtree(trial, ignore_errors=True)
     os.makedirs(trial)
     try:
         for l in libs:
             log("Descargando %s %s..." % (l["name"], l["new"]))
+            pf = prog.step(1, "Descargando %s %s" % (l["name"], l["new"]))
             whl = os.path.join(UPDATE_DIR, l["filename"])
-            _download(l["url"], whl, l["sha256"], timeout=180)
+            _download(l["url"], whl, l["sha256"], timeout=180, progress=pf)
             dest = os.path.join(trial, "%s-%s" % (l["mod"], l["new"]))
             try:
                 with zipfile.ZipFile(whl) as z:
@@ -305,6 +386,7 @@ def stage_libs(libs, log=lambda m: None):
             if not (os.path.isdir(os.path.join(dest, l["mod"])) or os.path.isfile(os.path.join(dest, l["mod"] + ".py"))):
                 raise RuntimeError("El paquete de %s descargado está incompleto" % l["name"])
         log("Probando las librerías nuevas...")
+        prog.step(1, "Probando las librerías nuevas")
         out = os.path.join(UPDATE_DIR, "prueba.txt")
         cmd = [sys.executable, "--selftest", out] if is_frozen() else [sys.executable, os.path.abspath(__file__), "--selftest", out]
         env = dict(os.environ, MEZCLON_LIBS_TRY=trial)
@@ -331,14 +413,16 @@ def stage_libs(libs, log=lambda m: None):
     return True
 
 
-def stage_app_update(ver, assets):
+def stage_app_update(ver, assets, prog=None):
     """Descarga el zip del Release, verifica su SHA-256 contra SHA256SUMS.txt y lo extrae. Devuelve (carpeta_archivos, carpeta_trabajo)."""
     import zipfile
     if ZIP_NAME not in assets or "SHA256SUMS.txt" not in assets:
         raise RuntimeError("El Release %s no trae el zip y su SHA256SUMS.txt" % ver)
+    prog = prog or Progress(None, 1.0)
     d = os.path.join(UPDATE_DIR, ver)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
+    prog.step(0.3, "Verificando la versión %s" % ver)
     sums = os.path.join(d, "SHA256SUMS.txt")
     _download(assets["SHA256SUMS.txt"], sums)
     want = None
@@ -349,7 +433,8 @@ def stage_app_update(ver, assets):
     if not want:
         raise RuntimeError("SHA256SUMS.txt no incluye " + ZIP_NAME)
     zp = os.path.join(d, ZIP_NAME)
-    _download(assets[ZIP_NAME], zp, want, timeout=300)
+    _download(assets[ZIP_NAME], zp, want, timeout=300, progress=prog.step(4.7, "Descargando Mezclón %s" % ver))
+    prog.step(1.0, "Instalando los archivos nuevos")
     files = os.path.join(d, "files")
     with zipfile.ZipFile(zp) as z:
         _safe_extract(z, files)
@@ -359,14 +444,19 @@ def stage_app_update(ver, assets):
     return files, d
 
 
-def prepare_updates(u, log=lambda m: None):
-    """Descarga y verifica todo lo elegido. Devuelve lo que hay que instalar al reiniciar: (carpeta_archivos, carpeta_trabajo) o None."""
+def prepare_updates(u, log=lambda m: None, progress=None):
+    """Descarga y verifica todo lo elegido. Devuelve lo que hay que instalar al reiniciar: (carpeta_archivos, carpeta_trabajo) o None.
+    `progress(fracción, texto)` avisa cómo va (para la barra)."""
+    app = bool(u["app"] and can_self_install())
+    prog = Progress(progress, (len(u["libs"]) + 1 if u["libs"] else 0) + (6.0 if app else 0))
     if u["libs"]:
-        stage_libs(u["libs"], log)
+        stage_libs(u["libs"], log, prog)
     stage = None
-    if u["app"] and can_self_install():
+    if app:
         log("Descargando Mezclón %s..." % u["app"][0])
-        stage = stage_app_update(u["app"][0], u["app"][1])
+        stage = stage_app_update(u["app"][0], u["app"][1], prog)
+    if progress:
+        progress(1.0, "Listo")
     return stage
 
 
@@ -389,8 +479,11 @@ def write_update_script(src_files, dst_dir, work_dir, relaunch=None):
 
 
 def restart_program(stage=None):
-    """Lanza el reinicio (instalando antes la versión nueva si hay `stage`). Después hay que cerrar la ventana."""
-    cmd = [sys.executable] if is_frozen() else [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
+    """Lanza el reinicio (instalando antes la versión nueva si hay `stage`). Después hay que cerrar la ventana.
+    Si se instaló una versión nueva, el programa se abre con --updated para mostrar las novedades."""
+    extra = [a for a in sys.argv[1:] if a != "--updated"]
+    cmd = [sys.executable] if is_frozen() else [sys.executable, os.path.abspath(sys.argv[0])]
+    cmd += extra + (["--updated"] if stage else [])
     if os.name == "nt":
         bat = write_update_script(stage[0] if stage else None, install_dir(), stage[1] if stage else None, cmd)
         subprocess.Popen(["cmd", "/c", bat], creationflags=0x00000008 | 0x08000000, close_fds=True,
@@ -2426,7 +2519,7 @@ CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
             "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False,
             "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0],
-            "guest_boost": 25, "notify_host": True, "ntfy_on": False, "ntfy_topic": "", "recent_starts": []}
+            "guest_boost": 25, "notify_host": True, "ntfy_on": False, "ntfy_topic": "", "recent_starts": [], "seen_version": ""}
 
 
 def load_config():
@@ -2557,6 +2650,8 @@ def run_gui():
     st.configure("Horizontal.TScale", background=ACC, troughcolor="#252a38", bordercolor="#2f3548", lightcolor=ACC, darkcolor=ACC)
     st.configure("Vertical.TScrollbar", background="#2a3447", troughcolor=BG, bordercolor=BG, arrowcolor=ACC, lightcolor="#2a3447", darkcolor="#2a3447")
     st.map("Vertical.TScrollbar", background=[("active", "#35506a")])
+    st.configure("Cyan.Horizontal.TProgressbar", troughcolor="#252a38", background=ACC, bordercolor="#2f3548",
+                 lightcolor=ACC, darkcolor=ACC)
     st.configure("TEntry", bordercolor="#2f3548", lightcolor=PANEL, darkcolor=PANEL, insertcolor=TXT)
     st.map("TEntry", bordercolor=[("focus", ACC)])
     st.configure("TSpinbox", bordercolor="#2f3548", lightcolor=PANEL, darkcolor=PANEL, arrowcolor=ACC, background=PANEL)
@@ -2568,6 +2663,7 @@ def run_gui():
     root.option_add("*TCombobox*Listbox.background", PANEL)
     root.option_add("*TCombobox*Listbox.foreground", TXT)
 
+    first_run = not os.path.exists(CONFIG_PATH)          # primera vez que se abre en esta compu
     cfg = load_config()
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
@@ -2609,6 +2705,7 @@ def run_gui():
     dj.guest_boost, dj.notify_host, dj.ntfy_on, dj.ntfy_topic = cfg["guest_boost"], cfg["notify_host"], cfg["ntfy_on"], cfg["ntfy_topic"]
     guests.lid_mode_off(DATA_DIR)          # si la sesión anterior se cortó sin restaurar la tapa, se restaura ahora
     upd_state = {"last": cfg["last_check"]}
+    seen = {"v": cfg["seen_version"]}
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
     dj.save_quality = cfg["quality"]
@@ -2622,7 +2719,8 @@ def run_gui():
                      "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
-                     "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "eq": list(eq_vals)})
+                     "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
+                     "eq": list(eq_vals)})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -2947,27 +3045,134 @@ def run_gui():
             if not lines:
                 return
         from tkinter import messagebox
+        if notes_win["w"] is not None:                       # primero que lea las novedades; después se pregunta
+            root.after(700, lambda: ask_updates(u, manual))
+            return
         if not messagebox.askyesno("Actualizar Mezclón", "Hay versiones estables nuevas:\n\n  • " + "\n  • ".join(lines) +
                                    "\n\n¿Actualizar ahora? El programa se va a reiniciar y la música se corta.", parent=root):
             dj.log("Actualización pospuesta")
             return
         dj.log("Actualizando...")
+        pw = show_progress("Actualizando programa" if u["app"] else "Actualizando librerías")
 
         def work2():
             try:
-                stage = prepare_updates(u, lambda m: root.after(0, lambda: dj.log(m)))
+                stage = prepare_updates(u, lambda m: root.after(0, lambda: dj.log(m)),
+                                        lambda f, t: root.after(0, lambda: pw["set"](f, t)))
             except Exception as ex:
-                root.after(0, lambda: dj.log("No se pudo actualizar: %s" % str(ex)[:120]))
+                msg = str(ex)[:160]
+                root.after(0, lambda: (dj.log("No se pudo actualizar: " + msg), pw["fail"](msg)))
                 return
-            root.after(0, lambda: finish_update(stage))
+            root.after(0, lambda: (pw["set"](1.0, "Listo, reiniciando..."), root.after(600, lambda: finish_update(stage, pw))))
 
         threading.Thread(target=work2, daemon=True).start()
 
-    def finish_update(stage):
+    def finish_update(stage, pw=None):
         dj.log("Listo, reiniciando...")
         dj.stop()
         restart_program(stage)
         root.destroy()
+
+    def show_progress(title):
+        """Ventana «Actualizando programa» con barra de avance. Devuelve {"set": f(fracción, texto), "fail": f(mensaje)}."""
+        w = tk.Toplevel(root)
+        w.title(title)
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.transient(root)
+        w.protocol("WM_DELETE_WINDOW", lambda: None)          # no se cierra a la mitad
+        tk.Label(w, text=title, fg=TXT, bg=BG, font=("TkDefaultFont", 14, "bold")).pack(padx=30, pady=(20, 4))
+        tk.Label(w, text="No cierres el programa. Se va a reiniciar solo.", fg=DIM, bg=BG).pack()
+        bar = ttk.Progressbar(w, style="Cyan.Horizontal.TProgressbar", length=380, mode="determinate", maximum=100)
+        bar.pack(padx=30, pady=(16, 6))
+        info = tk.Label(w, text="Preparando...", fg=ACC, bg=BG, wraplength=380)
+        info.pack(pady=(0, 16))
+        btn = ttk.Button(w, text="Cerrar", command=w.destroy)
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - w.winfo_width()) // 2,
+                               root.winfo_rooty() + (root.winfo_height() - w.winfo_height()) // 3))
+        try:
+            w.grab_set()
+        except Exception:
+            pass
+
+        def set_(f, t):
+            if w.winfo_exists():
+                bar["value"] = max(0.0, min(1.0, f)) * 100
+                info.config(text="%s  ·  %d %%" % (t, round(f * 100)))
+
+        def fail(msg):
+            if w.winfo_exists():
+                info.config(text="No se pudo actualizar: %s\nSeguís con la versión actual." % msg, fg="#ff7a7a")
+                btn.pack(pady=(10, 0))
+                w.protocol("WM_DELETE_WINDOW", w.destroy)
+        return {"set": set_, "fail": fail}
+
+    notes_win = {"w": None}
+
+    def show_notes(vers):
+        """Ventana con las novedades de las versiones `vers` (la más nueva primero)."""
+        if not vers or notes_win["w"] is not None:
+            return
+        w = tk.Toplevel(root)
+        notes_win["w"] = w
+        w.title("Novedades de %s" % APP_NAME)
+        w.configure(bg=BG)
+        w.geometry("600x520")
+        w.transient(root)
+
+        def close():
+            notes_win["w"] = None
+            w.destroy()
+        w.protocol("WM_DELETE_WINDOW", close)
+        w.bind("<Escape>", lambda e: close())
+        head = tk.Frame(w, bg=BG)
+        head.pack(fill="x", padx=20, pady=(16, 4))
+        tk.Label(head, text="¡Mezclón se actualizó!", fg=TXT, bg=BG, font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
+        tk.Label(head, text="Esto es lo nuevo", fg=ACC, bg=BG).pack(anchor="w")
+        ttk.Button(w, text="Entendido", style="Accent.TButton", command=close).pack(side="bottom", pady=12)
+        box = tk.Frame(w, bg=PANEL)
+        box.pack(fill="both", expand=True, padx=20, pady=(6, 0))
+        sbn = ttk.Scrollbar(box, orient="vertical")
+        txt = tk.Text(box, bg=PANEL, fg=TXT, relief="flat", wrap="word", padx=14, pady=10, highlightthickness=0,
+                      yscrollcommand=sbn.set, cursor="arrow", spacing3=4, font=("TkDefaultFont", 10))
+        sbn.config(command=txt.yview)
+        sbn.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_config("ver", foreground=ACC2, font=("TkDefaultFont", 13, "bold"), spacing1=10, spacing3=6)
+        txt.tag_config("intro", foreground=DESC)
+        txt.tag_config("li", lmargin1=10, lmargin2=26)
+        for v in vers:
+            nombre, texto = novedades.NOTES[v]
+            txt.insert("end", "Versión %s%s\n" % (v, " · " + nombre if nombre else ""), "ver")
+            for line in texto.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.startswith("- "):
+                    txt.insert("end", "•  " + line[2:] + "\n", "li")
+                else:
+                    txt.insert("end", line + "\n", "intro")
+        txt.config(state="disabled")
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - 600) // 2, root.winfo_rooty() + 40))
+
+    def maybe_show_notes():
+        """Tras actualizar (o al abrir una versión nueva): novedades de esta versión y de las que se saltó."""
+        cur = __version__
+        if seen["v"] == cur or cur not in novedades.NOTES:
+            seen["v"], _ = cur, persist()
+            return
+        updated = "--updated" in sys.argv
+        prev = seen["v"]
+        if first_run and not prev and not updated:
+            seen["v"], _ = cur, persist()                     # instalación nueva: nada que contar
+            return
+        vers = sorted([v for v in novedades.NOTES if v == cur or (prev and ver_tuple(prev) < ver_tuple(v) < ver_tuple(cur))],
+                      key=ver_tuple, reverse=True)
+        seen["v"] = cur
+        persist()
+        show_notes(vers)
 
     ttk.Button(sf, text="Buscar ahora", command=lambda: start_updates(True)).pack(anchor="w", pady=(4, 8))
     show_versions()
@@ -3661,8 +3866,9 @@ def run_gui():
     refresh_table()
     refresh_list()
     refresh_guests()
-    if updv.get() and time.time() - upd_state["last"] > 12 * 3600:      # como mucho dos veces por día
-        root.after(5000, lambda: start_updates(False))
+    root.after(300, maybe_show_notes)
+    if updv.get():                                                     # al abrir: librerías y programa, todo junto
+        root.after(800, lambda: start_updates(False))
     root.mainloop()
 
 
@@ -3674,6 +3880,7 @@ def selftest(out=None):
     from scipy.io import wavfile
     lines, ok = ["Mezclon %s" % __version__], True
     try:
+        assert __version__ in novedades.NOTES, "falta la entrada de %s en novedades.py" % __version__
         import scipy
         lines.append("numpy %s, scipy %s" % (np.__version__, scipy.__version__))
         try:

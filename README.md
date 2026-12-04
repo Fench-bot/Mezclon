@@ -47,7 +47,7 @@ python dj.py
 
 Funciona mejor con música de ritmo marcado. En temas sin batería o en grabaciones en vivo no hay un beat estable al que agarrarse, y en esos casos hace una mezcla libre más larga.
 
-Se actualiza solo, pero siempre te pregunta. Al abrirlo (como mucho dos veces por día) mira dos cosas: si alguna de sus librerías (yt-dlp, NumPy, SciPy, sounddevice, imageio-ffmpeg) tiene una versión estable nueva, y si en Releases hay un Mezclón más nuevo. Si encuentra algo, aparece un cartel con "¿Actualizar ahora?"; al aceptar se baja lo nuevo, se verifica y el programa se reinicia. Las librerías se prueban antes de usarlas: si no pasan la prueba, se queda con las que ya andaban. Nunca mira betas ni pre-lanzamientos. Se apaga en Configuración, en Actualizaciones, y desde ahí también se busca a mano.
+Se actualiza solo, pero siempre te pregunta. Cada vez que lo abrís, en unos 5 segundos mira dos cosas a la vez: si alguna de sus librerías (yt-dlp, NumPy, SciPy, sounddevice, imageio-ffmpeg) tiene una versión estable nueva, y si en Releases hay un Mezclón más nuevo. Si encuentra algo, aparece un cartel con "¿Actualizar ahora?"; al aceptar se abre una ventana «Actualizando programa» con una barra de avance, se baja lo nuevo, se verifica y el programa se reinicia. Al volver a abrir, una ventana te cuenta las novedades de la versión. Las librerías se prueban antes de usarlas: si no pasan la prueba, se queda con las que ya andaban. Nunca mira betas ni pre-lanzamientos. Se apaga en Configuración, en Actualizaciones, y desde ahí también se busca a mano.
 
 En GitHub solo se publica lo que se le agrega al programa; las versiones de las librerías las baja cada compu por su cuenta.
 

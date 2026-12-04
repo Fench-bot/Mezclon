@@ -29,4 +29,4 @@ Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), cons
 Nunca se instala nada sin que lo aceptes. Se pueden desactivar en Configuración > Actualizaciones.
 
 - Librerías (yt-dlp, NumPy, SciPy, sounddevice, imageio-ffmpeg): se consulta PyPI y solo cuentan versiones estables. Se descarga el paquete oficial, se comprueba su SHA-256 contra el que publica PyPI y se prueba en un proceso aparte antes de usarlo. Si falla, se descarta. Quedan en `~/.mezclon/libs`.
-- Mezclón: se consulta la última release estable de este repositorio (borradores y pre-lanzamientos se ignoran). Se descarga `Mezclon-win64.zip`, se compara con `SHA256SUMS.txt` y, si no coincide o el zip trae rutas raras, se descarta. La instalación solo copia archivos encima de la carpeta, sin borrar nada.
+- Mezclón: se lee el feed público de Releases de este repositorio (no la API de GitHub) y solo cuentan las versiones estables; los pre-lanzamientos se ignoran. Se descarga `Mezclon-win64.zip`, se compara con `SHA256SUMS.txt` y, si no coincide o el zip trae rutas raras, se descarta. La instalación solo copia archivos encima de la carpeta, sin borrar nada.
