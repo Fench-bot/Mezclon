@@ -279,6 +279,13 @@ def info_text(info):
     return " ".join(p for p in parts if p)
 
 
+def clean_name(name):
+    """Nombre de quien pide: sin caracteres raros, 2 a 24 letras."""
+    n = re.sub(r"[^\w .'\-]", "", str(name or ""), flags=re.U)
+    n = re.sub(r"\s+", " ", n).strip()[:24]
+    return n if len(re.findall(r"\w", n, flags=re.U)) >= 2 else ""
+
+
 def fmt_dur(s):
     if s is None:
         return "?"
@@ -289,7 +296,8 @@ def fmt_dur(s):
 class GuestSession:
     def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
-                 genre_name=lambda k: k or "", on_new=lambda req: None):
+                 genre_name=lambda k: k or "", on_new=lambda req: None, remote=None,
+                 track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: ""):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
@@ -300,6 +308,10 @@ class GuestSession:
         self.classify = classify                # (texto) -> clave de género o None
         self.genre_name = genre_name
         self.on_new = on_new                    # (pedido) -> aviso al anfitrión cuando llega un pedido
+        self.remote = remote                    # control remoto del DJ (solo para el link de administrador)
+        self.track_state = track_state          # (entrada) -> (estado, minutos aprox.) para decirle al invitado
+        self.is_open = is_open                  # ¿se aceptan pedidos?
+        self.get_message = get_message          # mensaje del anfitrión para los invitados
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
         self.lock = threading.RLock()
@@ -357,6 +369,8 @@ class GuestSession:
     # -- búsqueda
     def search(self, ip, q):
         q = (q or "").strip()[:150]
+        if not self.is_open():
+            return dict(ok=False, msg="Los pedidos están cerrados por ahora")
         if len(q) < 2:
             return dict(ok=False, msg="Escribí el nombre del tema o pegá un link")
         now = time.time()
@@ -434,7 +448,12 @@ class GuestSession:
         return bool(g and sk and g != sk)
 
     # -- pedidos
-    def request(self, ip, vid):
+    def request(self, ip, vid, name=""):
+        if not self.is_open():
+            return dict(ok=False, msg="Los pedidos están cerrados por ahora")
+        name = clean_name(name)
+        if not name:
+            return dict(ok=False, msg="Poné tu nombre para que el DJ sepa quién pidió")
         with self.lock:
             r = self.results.get(vid)
             if r is None:
@@ -451,7 +470,7 @@ class GuestSession:
             rid = str(self.seq)
             g = self._genre_of(r)
             self.reqs[rid] = dict(rid=rid, id=vid, title=r["title"], channel=r["channel"], duration=r["duration"],
-                                  ip=ip, status="pendiente", t=time.time(), genre=g, notified=False)
+                                  ip=ip, status="pendiente", t=time.time(), genre=g, notified=False, name=name)
             snap = dict(self.reqs[rid])
         threading.Thread(target=self._classify_and_notify, args=(rid, r), daemon=True).start()
         msg = "¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista."
@@ -497,17 +516,48 @@ class GuestSession:
                 added = self.on_approve(dict(q))
             except Exception:
                 added = False
-            if added is False:
-                with self.lock:
+            with self.lock:
+                if added is False:
                     q["status"] = "aceptado (ya estaba)"
+                elif added is not True and added is not None:
+                    q["entry"] = added
         return True
 
     # -- estado
+    def _label(self, q):
+        """Texto en vivo para el invitado: dónde está su pedido."""
+        st = q["status"]
+        if st == "pendiente":
+            return "esperando al DJ", ""
+        if st == "rechazado":
+            return "el DJ lo rechazó", "no"
+        if st.startswith("aceptado (ya"):
+            return "ya estaba en la lista", "ok"
+        e = q.get("entry")
+        try:
+            s, mins = self.track_state(e) if e is not None else ("en lista", 0)
+        except Exception:
+            s, mins = "en lista", 0
+        if s == "sonando":
+            return "¡suena ahora!", "ok"
+        if s == "siguiente":
+            return "es el próximo" + (" (en unos %d min)" % mins if mins >= 2 else ""), "ok"
+        if s == "tocada":
+            return "ya sonó", "ok"
+        if s == "quitado":
+            return "el DJ lo sacó de la lista", "no"
+        return ("aprobado · suena en unos %d min (aprox.)" % mins) if mins >= 2 else "aprobado · va a sonar pronto", "ok"
+
     def state_guest(self, ip):
         with self.lock:
-            mine = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["ip"] == ip][-8:]
+            qs = [q for q in self.reqs.values() if q["ip"] == ip][-8:]
+            mine = []
+            for q in qs:
+                label, kind = self._label(q)
+                mine.append(dict(title=q["title"], status=q["status"], label=label, kind=kind))
         sk, sname = self.get_genre()
-        return dict(now=self.now_playing() or "", mine=mine, genre=sname if sk else "")
+        return dict(now=self.now_playing() or "", mine=mine, genre=sname if sk else "",
+                    open=bool(self.is_open()), message=self.get_message() or "")
 
     def pending_list(self):
         with self.lock:
@@ -519,13 +569,21 @@ class GuestSession:
 
     def state_admin(self):
         with self.lock:
-            pend = [dict(rid=q["rid"], title=q["title"], channel=q["channel"], dur=fmt_dur(q["duration"]),
+            pend = [dict(rid=q["rid"], title=q["title"], channel=q["channel"], dur=fmt_dur(q["duration"]), name=q.get("name", ""),
                          genre=self.genre_name(q.get("genre")) if q.get("genre") else "", other=self._other(q.get("genre")),
                          ready=q.get("notified", False))
                     for q in self.reqs.values() if q["status"] == "pendiente"]
-            done = [dict(title=q["title"], status=q["status"]) for q in self.reqs.values() if q["status"] != "pendiente"][-10:]
+            done = [dict(title=q["title"], status=q["status"], name=q.get("name", "")) for q in self.reqs.values()
+                    if q["status"] != "pendiente"][-10:]
         sk, sname = self.get_genre()
-        return dict(now=self.now_playing() or "", pending=pend, done=done, genre=sname if sk else "")
+        out = dict(now=self.now_playing() or "", pending=pend, done=done, genre=sname if sk else "")
+        if self.remote is not None:
+            try:
+                out["ctl"] = self.remote.status()
+                out["queue"] = self.remote.queue()
+            except Exception:
+                pass
+        return out
 
     def counts(self):
         with self.lock:
@@ -600,7 +658,7 @@ class _Handler(BaseHTTPRequestHandler):
             if rest == "api/search" and method == "POST":
                 return self._json(s.search(ip, str(body.get("q", ""))))
             if rest == "api/request" and method == "POST":
-                return self._json(s.request(ip, str(body.get("id", ""))))
+                return self._json(s.request(ip, str(body.get("id", "")), str(body.get("name", ""))))
             if rest == "api/state":
                 return self._json(s.state_guest(ip))
         else:
@@ -614,6 +672,11 @@ class _Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
                 return self._json(dict(ok=True))
+            if rest == "api/ctl" and method == "POST" and s.remote is not None:
+                v = body.get("v")
+                if not isinstance(v, (str, int, float, bool, type(None))):
+                    v = None
+                return self._json(s.remote.act(str(body.get("a", ""))[:20], v))
         return self._send(404, "No encontrado")
 
     def do_GET(self):
@@ -646,6 +709,20 @@ li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tip{background:#1d2230;border-left:3px solid var(--c2);border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:14px}.tip b{color:var(--c2)}
 .chip{display:inline-block;font-size:12px;border-radius:99px;padding:1px 9px;background:#26304a;color:#9fe9ff;margin-left:6px;white-space:nowrap}
 .chip.warn{background:#4a3320;color:#ffc98a}.bell{float:right;padding:4px 10px;font-size:13px}
+.tabs{display:flex;gap:6px;margin:8px 0 14px}.tabs button{flex:1;background:#232838;color:var(--dim);position:relative}
+.tabs button.on{background:var(--c1);color:#06222a}.badge{background:var(--c2);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;margin-left:6px}
+.pg{display:none}.pg.on{display:block}.bar{height:8px;background:#232838;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.grid button{padding:14px 8px}
+button.red{background:#c0392b;color:#fff}.ctl{background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.ctl label{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}input[type=range]{width:100%;padding:0}
+select{width:100%;background:#232838;color:var(--txt);border:1px solid #2c3142;border-radius:10px;padding:10px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips span{background:#232838;border-radius:99px;padding:3px 10px;font-size:13px}
+.sw{display:flex;justify-content:space-between;align-items:center}.sw input{flex:none;width:22px;height:22px}
+li.q{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:12px;padding:6px 8px;margin-bottom:6px}
+li.q .t{flex:1;min-width:0}li.q .t .b{font-size:12px}li.q button{padding:6px 9px;font-size:14px;background:#2a3042;color:var(--txt)}
+li.q.now2{border:1px solid var(--c1)}li.q.nx{border:1px solid var(--c2)}li.q.mu .a{text-decoration:line-through;opacity:.55}
+button.on{outline:2px solid var(--c2)}.err{color:var(--bad);font-size:13px}
 """
 
 GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -653,7 +730,9 @@ GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <title>Pedí tu tema</title><style>%s</style></head><body><main>
 <h1><b>Mezclón</b> · Pedí tu tema</h1><p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
 <div class="now">Ahora suena: <span id="now">...</span></div>
+<div class="tip" id="closed" hidden></div><div class="tip" id="note" hidden></div>
 <div class="tip" id="tip" hidden></div>
+<input id="name" maxlength="24" placeholder="Tu nombre (obligatorio)" autocomplete="nickname" style="margin-bottom:8px">
 <form id="f"><input id="q" placeholder="Artista - tema, o link de YouTube" autocomplete="off" enterkeyhint="search"><button id="go">Buscar</button></form>
 <div class="msg" id="msg"></div><ul id="res"></ul>
 <h2>Tus pedidos</h2><ul id="mine"></ul></main><script src="app.js"></script></body></html>""" % _CSS
@@ -686,7 +765,10 @@ $('f').addEventListener('submit', async ev => {
       const b = document.createElement('button'); b.textContent = 'Pedir';
       b.onclick = async () => {
         b.disabled = true;
-        try { const k = await api('api/request', {id: r.id}); say(k.msg); if (k.ok) b.textContent = '✓'; else b.disabled = false; }
+        const nm = $('name').value.trim();
+        if (nm.length < 2) { say('Poné tu nombre para que el DJ sepa quién pidió'); $('name').focus(); b.disabled = false; return; }
+        try { localStorage.setItem('mz_name', nm); } catch (e) {}
+        try { const k = await api('api/request', {id: r.id, name: nm}); say(k.msg); if (k.ok) b.textContent = '✓'; else b.disabled = false; }
         catch (e) { say('No se pudo enviar, probá de nuevo'); b.disabled = false; }
         poll();
       };
@@ -695,10 +777,13 @@ $('f').addEventListener('submit', async ev => {
   } catch (e) { say('No se pudo conectar con el DJ'); }
   finally { $('go').disabled = false; }
 });
+try { $('name').value = localStorage.getItem('mz_name') || ''; } catch (e) {}
 async function poll() {
   try {
     const j = await api('api/state');
     $('now').textContent = j.now || '—';
+    const cl = $('closed'); cl.hidden = j.open; cl.textContent = j.open ? '' : 'Los pedidos están cerrados por ahora.';
+    const nt = $('note'); nt.hidden = !j.message; nt.textContent = j.message || '';
     const tip = $('tip');
     if (j.genre) { tip.hidden = false; tip.textContent = ''; const b = document.createElement('b'); b.textContent = j.genre;
       tip.append('Hoy va con ', b, ': pedí temas de ese estilo y es más fácil que entren. Si es de otro género, el DJ decide.'); $('q').placeholder = 'Un tema de ' + j.genre + ', o link de YouTube'; }
@@ -708,8 +793,8 @@ async function poll() {
     j.mine.slice().reverse().forEach(m => {
       const li = document.createElement('li'); li.className = 'm';
       const a = document.createElement('span'); a.textContent = m.title;
-      const s = document.createElement('span'); s.className = 'st ' + (m.status.startsWith('aceptado') ? 'ok' : m.status === 'rechazado' ? 'no' : '');
-      s.textContent = m.status === 'pendiente' ? 'esperando al DJ' : m.status.startsWith('aceptado') ? 'en la lista' : 'rechazado';
+      const s = document.createElement('span'); s.className = 'st ' + (m.kind || '');
+      s.textContent = m.label;
       li.append(a, s); ul.appendChild(li);
     });
   } catch (e) {}
@@ -721,9 +806,27 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Panel del DJ</title><style>%s</style></head><body><main>
 <h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
-<div class="now">Ahora suena: <span id="now">...</span> <button class="sec" id="skip" style="float:right;padding:4px 10px">Mezclar ya</button></div>
+<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button></div>
+
+<section class="pg on" id="p_ped">
 <div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
-<h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul></main><script src="app.js"></script></body></html>""" % _CSS
+<h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul>
+</section>
+
+<section class="pg" id="p_ctl">
+<div class="ctl"><div id="now" style="font-weight:600">—</div><div class="bar"><i id="prog"></i></div>
+<div class="st" id="left"></div><div class="st" id="nxt"></div></div>
+<div class="grid"><button id="b_pause" class="sec">⏯ Pausar</button><button id="b_mix" class="sec">⏭ Mezclar ya</button>
+<button id="b_skip" class="sec">⤼ Saltar el próximo</button><button id="b_panic" class="red">🛑 Pausa de emergencia</button></div>
+<div class="ctl"><label>Volumen <b id="volv"></b></label><input type="range" id="vol" min="0" max="100" step="1"></div>
+<div class="ctl"><label>Género de la fiesta</label><select id="genre"></select></div>
+<div class="ctl"><div class="sw"><span>Pedidos de invitados abiertos</span><input type="checkbox" id="open"></div></div>
+<div class="ctl"><label>Mensaje para los invitados</label><div class="row"><input id="msg" maxlength="120" placeholder="Ej: Barra abierta hasta las 3"><button id="msgb">Enviar</button></div></div>
+<div class="chips" id="chips"></div><div class="err" id="errs"></div>
+</section>
+
+<section class="pg" id="p_lis"><p class="sub">▲ ▼ ordenan la fila · ⏭ lo pone como siguiente · ★ favorito · 🔇 silenciar · ✕ sacar. Los que no están en la fila los elige el DJ.</p><ul id="q"></ul></section>
+</main><script src="app.js"></script></body></html>""" % _CSS
 
 ADMIN_JS = r"""
 const base = location.pathname.replace(/\/$/, '') + '/';
@@ -733,9 +836,14 @@ async function api(path, body) {
   const r = await fetch(base + path, o); return r.json();
 }
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
+function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 async function decide(rid, ok) { await api('api/decide', {rid, ok}); poll(); }
-$('skip').onclick = async () => { await api('api/skip', {}); poll(); };
-let actx = null, alertsOn = false, seen = null, flashT = null;
+async function ctl(a, v) { try { await api('api/ctl', {a, v}); } catch (e) {} poll(); }
+for (const [t, p] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) {
+  $(t).onclick = () => { for (const [t2, p2] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } };
+}
+let actx = null, alertsOn = false, seen = null, flashT = null, dragVol = false, editing = false;
 const baseTitle = document.title;
 function beep() {
   try { const o = actx.createOscillator(), g = actx.createGain(); o.connect(g); g.connect(actx.destination);
@@ -753,20 +861,69 @@ function newRequest(q) {
   clearInterval(flashT); let k = 0;
   flashT = setInterval(() => { document.title = (k++ % 2 ? baseTitle : '🎵 Nuevo pedido'); if (k > 12) { clearInterval(flashT); document.title = baseTitle; } }, 800);
 }
+$('b_pause').onclick = () => ctl('pause');
+$('b_mix').onclick = () => ctl('mix_now');
+$('b_skip').onclick = () => ctl('skip_next');
+$('b_panic').onclick = () => ctl('panic');
+$('open').onchange = () => ctl('open', $('open').checked);
+$('genre').onchange = () => ctl('genre', $('genre').value);
+$('msgb').onclick = () => { ctl('message', $('msg').value); editing = false; };
+$('msg').oninput = () => { editing = true; };
+$('vol').oninput = () => { dragVol = true; $('volv').textContent = $('vol').value + ' %'; };
+$('vol').onchange = async () => { await api('api/ctl', {a: 'volume', v: $('vol').value / 100}); dragVol = false; };
+
+function renderCtl(c) {
+  $('now').textContent = c.now || '—';
+  $('prog').style.width = (c.dur ? Math.min(100, 100 * c.pos / c.dur) : 0) + '%';
+  $('left').textContent = c.dur ? 'Faltan ' + fmt(c.left) + (c.mixing ? ' · mezclando' : '') : '';
+  $('nxt').textContent = c.next ? 'Sigue: ' + c.next : '';
+  $('b_pause').textContent = c.paused ? '▶ Reanudar' : '⏯ Pausar';
+  $('b_panic').textContent = c.panic ? '▶ Volver de la pausa' : '🛑 Pausa de emergencia';
+  if (!dragVol) { $('vol').value = Math.round(c.volume * 100); $('volv').textContent = Math.round(c.volume * 100) + ' %'; }
+  const g = $('genre');
+  if (!g.options.length) c.genres.forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; g.appendChild(o); });
+  if (document.activeElement !== g) g.value = c.genre;
+  $('open').checked = c.open;
+  if (!editing && document.activeElement !== $('msg')) $('msg').value = c.message || '';
+  const ch = $('chips'); ch.textContent = '';
+  ch.appendChild(mk('span', c.battery ? '🔋 ' + c.battery[0] + ' %' + (c.battery[1] ? ' · enchufada' : ' · con batería') : '🔌 sin batería'));
+  ch.appendChild(mk('span', c.online === null ? '🌐 ...' : c.online ? '🌐 con internet' : '🌐 sin internet'));
+  ch.appendChild(mk('span', '⏱ ' + Math.floor(c.minutes / 60) + ' h ' + (c.minutes % 60) + ' min en total'));
+  $('errs').textContent = c.errors && c.errors.length ? 'No se pudo abrir: ' + c.errors.join(', ') : '';
+}
+function renderQueue(items) {
+  const ul = $('q'); ul.textContent = '';
+  let qi = 0;
+  items.forEach(it => {
+    const li = mk('li', '', 'q' + (it.st === 'sonando' ? ' now2' : '') + (it.st === 'siguiente' ? ' nx' : '') + (it.muted ? ' mu' : ''));
+    const t = mk('div', '', 't');
+    const tag = {sonando: '▶ suena · ', siguiente: '⏭ sigue · ', cola: '#' + (++qi) + ' en fila · ', tocada: 'ya sonó · ', error: 'error · '}[it.st] || '';
+    t.appendChild(div('a', (it.fav ? '★ ' : '') + (it.guest ? '👥 ' : '') + it.title));
+    t.appendChild(div('b', tag + (it.genre || '') + (it.bpm ? ' · ' + it.bpm + ' BPM' : '') + (it.who ? ' · pidió ' + it.who : '')));
+    li.appendChild(t);
+    if (it.st !== 'sonando' && it.st !== 'error') {
+      const btn = (txt, a, extra) => { const b = mk('button', txt); if (extra) b.className = extra; b.onclick = () => ctl(a, it.id); li.appendChild(b); };
+      if (it.st !== 'siguiente') { btn('▲', 'up'); if (it.st === 'cola') btn('▼', 'down'); btn('⏭', 'next'); }
+      btn('★', 'fav', it.fav ? 'on' : ''); btn('🔇', 'mute', it.muted ? 'on' : '');
+      const x = mk('button', '✕'); x.onclick = () => { if (confirm('¿Sacar «' + it.title + '» de la lista?')) ctl('remove', it.id); }; li.appendChild(x);
+    }
+    ul.appendChild(li);
+  });
+}
 async function poll() {
   try {
     const j = await api('api/state');
-    $('now').textContent = j.now || '—';
     const gen = $('gen');
     if (j.genre) { gen.hidden = false; gen.textContent = 'Género de la fiesta: ' + j.genre; } else gen.hidden = true;
     const ids = new Set(j.pending.map(q => q.rid));
     if (seen !== null) j.pending.forEach(q => { if (!seen.has(q.rid)) newRequest(q); });
     seen = ids;
+    const bd = $('badge'); bd.hidden = !j.pending.length; bd.textContent = j.pending.length;
     const p = $('pend'); p.textContent = '';
     if (!j.pending.length) p.appendChild(div('sub', 'No hay pedidos esperando.'));
     j.pending.forEach(q => {
       const c = document.createElement('div'); c.className = 'card';
-      c.appendChild(div('t', q.title)); const st = div('st', q.channel + ' · ' + q.dur);
+      c.appendChild(div('t', q.title)); const st = div('st', q.channel + ' · ' + q.dur + (q.name ? ' · pidió ' + q.name : ''));
       const ch = document.createElement('span'); ch.className = 'chip' + (q.other ? ' warn' : '');
       ch.textContent = q.genre ? (q.other ? 'Género: ' + q.genre + ' (distinto)' : 'Género: ' + q.genre) : (q.ready ? 'Género sin identificar' : 'mirando el género...');
       st.appendChild(ch); c.appendChild(st);
@@ -778,10 +935,12 @@ async function poll() {
     const d = $('done'); d.textContent = '';
     j.done.slice().reverse().forEach(m => {
       const li = document.createElement('li'); li.className = 'm';
-      const a = document.createElement('span'); a.textContent = m.title;
+      const a = document.createElement('span'); a.textContent = m.title + (m.name ? ' · ' + m.name : '');
       const s = document.createElement('span'); s.className = 'st ' + (m.status.startsWith('aceptado') ? 'ok' : 'no'); s.textContent = m.status;
       li.append(a, s); d.appendChild(li);
     });
+    if (j.ctl) renderCtl(j.ctl);
+    if (j.queue) renderQueue(j.queue);
   } catch (e) {}
 }
 poll(); setInterval(poll, 2500);

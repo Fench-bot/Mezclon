@@ -3,5 +3,6 @@ scipy
 sounddevice
 imageio-ffmpeg
 segno
+tkinterdnd2
 yt-dlp
 pyinstaller

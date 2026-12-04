@@ -28,7 +28,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "VPY=.venv\Scripts\python.exe"
 
-REM --- 3. Dependencias (numpy, scipy, sounddevice, ffmpeg, yt-dlp, pyinstaller)
+REM --- 3. Dependencias (numpy, scipy, sounddevice, ffmpeg, yt-dlp, tkinterdnd2, pyinstaller)
 echo Instalando / actualizando dependencias...
 %VPY% -m pip install --upgrade pip || goto :error
 %VPY% -m pip install --upgrade -r requirements.txt || goto :error
@@ -36,7 +36,7 @@ echo Instalando / actualizando dependencias...
 REM --- 4. Compilar
 echo Compilando...
 %VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
-  --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice ^
+  --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice --collect-all tkinterdnd2 ^
   --hidden-import scipy.signal --hidden-import segno ^
   --copy-metadata numpy --copy-metadata scipy --copy-metadata sounddevice ^
   --copy-metadata imageio-ffmpeg --copy-metadata yt-dlp dj.py || goto :error

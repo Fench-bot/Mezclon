@@ -2,6 +2,23 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.15.0 · Mezclón en tu bolsillo · 4 de diciembre de 2026
+
+Mezclón en tu bolsillo: casi todo se maneja ahora desde el celular, y la lista de la notebook se volvió mucho más cómoda.
+
+- el panel de administrador del celular tiene tres pestañas (Pedidos, Control y Lista): pausa, volumen, «Mezclar ya», «Saltar el próximo», pausa de emergencia (baja a cero y pausa), género de la fiesta, abrir o cerrar los pedidos, un mensaje para los invitados, y ver y reordenar lo que viene (subir, bajar, poner como siguiente, favorito, silenciar, sacar)
+- también muestra qué suena, cuánto falta, la batería de la notebook (solo para mirar) y si hay internet; si un tema falla, te avisa
+- los controles del celular siguen funcionando con el Modo fiesta puesto
+- los invitados tienen que poner su nombre para pedir, ven en vivo en qué anda su pedido («es el próximo», «suena en unos 6 min», «ya sonó») y leen tu mensaje; en la notebook los pedidos se marcan con 👥 y «pidió Mica»
+- favoritos ★: tienen la misma ventaja que los pedidos para sonar antes (solo si mezclan bien) y se recuerdan entre sesiones
+- clic derecho en un tema: tocar a continuación, arrancar desde acá, favorito, silenciar en esta sesión; doble clic para arrancar desde ese tema
+- lista: buscador, orden por columna, y se pueden arrastrar archivos y carpetas desde el Explorador
+- atajos de teclado (F1 los muestra): Espacio pausa, N mezcla ya, S salta el próximo, F favorito, M silenciar, Ctrl+↑/↓ volumen, Ctrl+P pausa de emergencia
+- tema claro (Configuración > General; se aplica al reabrir)
+- botón «Probar sonido» para chequear los parlantes antes de empezar
+- «Mis números» (abajo a la derecha): minutos de música sonando, sesiones, temas mezclados, pedidos y géneros más pasados; se suma solo y se guarda entre sesiones y actualizaciones
+- arreglo: con «Repetir lista» activado, cuando ya habían sonado todos los temas la música podía cortarse; ahora vuelve a empezar
+
 ## 0.14.1 · 3 de diciembre de 2026
 
 Arreglo de las actualizaciones automáticas y novedades al actualizar.
