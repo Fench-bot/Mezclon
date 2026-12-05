@@ -37,7 +37,7 @@ REM --- 4. Compilar
 echo Compilando...
 %VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
   --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice --collect-all tkinterdnd2 ^
-  --hidden-import scipy.signal --hidden-import segno ^
+  --hidden-import scipy.signal --hidden-import segno --paths . ^
   --copy-metadata numpy --copy-metadata scipy --copy-metadata sounddevice ^
   --copy-metadata imageio-ffmpeg --copy-metadata yt-dlp dj.py || goto :error
 
@@ -46,6 +46,7 @@ copy /y LICENSE "dist\Mezclon\LICENSE" >nul
 copy /y README.md "dist\Mezclon\README.md" >nul
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\Mezclon\*' -DestinationPath 'dist\Mezclon-win64.zip' -Force" || goto :error
 powershell -NoProfile -Command "(Get-FileHash 'dist\Mezclon-win64.zip' -Algorithm SHA256).Hash.ToLower() + '  Mezclon-win64.zip' | Out-File -Encoding ascii 'dist\SHA256SUMS.txt'" || goto :error
+powershell -NoProfile -Command "(Get-FileHash 'dist\Mezclon\Mezclon.exe' -Algorithm SHA256).Hash.ToLower() + '  Mezclon.exe' | Out-File -Encoding ascii -Append 'dist\SHA256SUMS.txt'" || goto :error
 
 echo.
 echo ============================================

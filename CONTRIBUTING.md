@@ -8,3 +8,19 @@ fines no comerciales, pero no venderlo ni redistribuirlo comercialmente.
 - **Cambios en el código**: abrí primero un issue para conversarlo. Los *pull requests* se aceptan a criterio del autor.
 - Al enviar un pull request aceptás que tu aporte se publique bajo la misma licencia y que el autor pueda usarlo en versiones comerciales del proyecto.
 - Si agregás algo visible, sumá una línea al `CHANGELOG.md`.
+
+## Cómo está armado el código
+
+`dj.py` solo arranca el programa; todo lo demás está en la carpeta `mezclon/`:
+
+| Módulo | Qué tiene |
+| --- | --- |
+| `libs`, `updater` | actualización de librerías y del programa (`libs` corre antes de importar numpy) |
+| `analysis`, `mixing`, `engine` | análisis de cada tema, elección de la mezcla y motor de audio |
+| `core`, `entry`, `remote` | el DJ (cola, elección del próximo, invitados), los temas y el control remoto |
+| `guests` | servidor y páginas del celular |
+| `gui`, `theme` | interfaz y colores |
+| `legal` | autoría, chequeo de LICENSE y verificación de la copia oficial |
+
+Antes de enviar un cambio: `python tests/run_all.py` (autoprueba y pruebas; no necesitan placa de sonido ni internet).
+

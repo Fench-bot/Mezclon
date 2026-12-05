@@ -142,7 +142,7 @@ def video_id_from_link(text):
 
 
 def is_playlist_link(text):
-    from urllib.parse import urlparse, parse_qs
+    from urllib.parse import urlparse
     try:
         u = urlparse(text.strip())
         return "youtu" in (u.netloc or "").lower() and u.path.rstrip("/").endswith("/playlist")
@@ -293,6 +293,14 @@ def fmt_dur(s):
     return "%d:%02d" % (s // 60, s % 60)
 
 
+class _QuietServer(ThreadingHTTPServer):
+    """Un celular que corta la conexión es normal: no se imprime como error. Los hilos no frenan el cierre."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass
+
+
 class GuestSession:
     def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
@@ -318,6 +326,7 @@ class GuestSession:
         self.reqs = {}                          # rid -> pedido
         self.results = {}                       # id de YouTube -> resultado que se le mostró a alguien
         self.last_search = {}
+        self.misses = {}
         self.seq = 0
         self.srv = None
         self.port = None
@@ -333,7 +342,7 @@ class GuestSession:
 
         for port in range(8765, 8800):
             try:
-                self.srv = ThreadingHTTPServer(("0.0.0.0", port), H)
+                self.srv = _QuietServer(("0.0.0.0", port), H)
                 self.port = port
                 break
             except OSError:
@@ -367,6 +376,26 @@ class GuestSession:
         return "%s/a/%s/" % (self._base(), self.admin_tok)
 
     # -- búsqueda
+    # -- freno a quien prueba links al azar (adivinar el secreto del administrador)
+    MISS_MAX, MISS_WINDOW, MISS_BLOCK = 20, 60.0, 120.0
+
+    def miss(self, ip):
+        now = time.time()
+        with self.lock:
+            n, t0, until = self.misses.get(ip, (0, now, 0.0))
+            if now - t0 > self.MISS_WINDOW:
+                n, t0 = 0, now
+            n += 1
+            if n >= self.MISS_MAX:
+                until, n = now + self.MISS_BLOCK, 0
+            self.misses[ip] = (n, t0, until)
+            if len(self.misses) > 500:                       # no crece sin límite
+                self.misses = {k: v for k, v in self.misses.items() if v[2] > now}
+
+    def blocked(self, ip):
+        with self.lock:
+            return self.misses.get(ip, (0, 0.0, 0.0))[2] > time.time()
+
     def search(self, ip, q):
         q = (q or "").strip()[:150]
         if not self.is_open():
@@ -471,7 +500,6 @@ class GuestSession:
             g = self._genre_of(r)
             self.reqs[rid] = dict(rid=rid, id=vid, title=r["title"], channel=r["channel"], duration=r["duration"],
                                   ip=ip, status="pendiente", t=time.time(), genre=g, notified=False, name=name)
-            snap = dict(self.reqs[rid])
         threading.Thread(target=self._classify_and_notify, args=(rid, r), daemon=True).start()
         msg = "¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista."
         if self._other(g):
@@ -629,19 +657,28 @@ class _Handler(BaseHTTPRequestHandler):
         ip = self.client_address[0]
         if not s.active or not is_private_ip(ip):          # solo la red local
             return self._send(403, "No")
+        if s.blocked(ip):                                    # demasiados links equivocados seguidos: se frena un rato
+            return self._send(429, "Esperá un momento")
         m = re.match(r"^/([ga])/([A-Za-z0-9_-]+)(/.*)?$", self.path.split("?")[0])
         if not m:
+            s.miss(ip)
             return self._send(404, "No encontrado")
         role, tok, rest = m.group(1), m.group(2), m.group(3)
         good = s.guest_tok if role == "g" else s.admin_tok
         if not secrets.compare_digest(tok, good):
+            s.miss(ip)
             return self._send(404, "No encontrado")
         if rest is None:                                     # sin barra final: se agrega para que app.js cargue bien
             return self._send(302, "", extra={"Location": "/%s/%s/" % (role, tok)})
         rest = rest[1:]
         body = {}
         if method == "POST":
-            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                return self._send(400, "Pedido inválido")
             if n > 4096:
                 return self._send(413, "Demasiado grande")
             try:
@@ -723,11 +760,13 @@ li.q{display:flex;align-items:center;gap:6px;background:var(--panel);border-radi
 li.q .t{flex:1;min-width:0}li.q .t .b{font-size:12px}li.q button{padding:6px 9px;font-size:14px;background:#2a3042;color:var(--txt)}
 li.q.now2{border:1px solid var(--c1)}li.q.nx{border:1px solid var(--c2)}li.q.mu .a{text-decoration:line-through;opacity:.55}
 button.on{outline:2px solid var(--c2)}.err{color:var(--bad);font-size:13px}
+.offb{position:sticky;top:0;z-index:9;background:#c0392b;color:#fff;padding:9px 14px;text-align:center;font-weight:600;font-size:.9rem}
+body.off main{opacity:.4;pointer-events:none}
 """
 
 GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Pedí tu tema</title><style>%s</style></head><body><main>
+<title>Pedí tu tema</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
 <h1><b>Mezclón</b> · Pedí tu tema</h1><p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
 <div class="now">Ahora suena: <span id="now">...</span></div>
 <div class="tip" id="closed" hidden></div><div class="tip" id="note" hidden></div>
@@ -740,9 +779,21 @@ GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 GUEST_JS = r"""
 const base = location.pathname.replace(/\/$/, '') + '/';
 const $ = id => document.getElementById(id);
+let fails = 0;
+function link(ok) {
+  fails = ok ? 0 : fails + 1;
+  const down = fails >= 2, off = $('off');
+  off.hidden = !down; document.body.classList.toggle('off', down);
+  if (down) off.textContent = 'Sin conexión con la notebook, reintentando… Si la fiesta terminó, ya no hace falta esta página.';
+}
+async function fetchT(url, o) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+  try { return await fetch(url, Object.assign({signal: c.signal}, o)); } finally { clearTimeout(t); }
+}
 async function api(path, body) {
   const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
-  const r = await fetch(base + path, o);
+  const r = await fetchT(base + path, o);
+  if (!r.ok) throw new Error(r.status);
   return r.json();
 }
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
@@ -797,14 +848,15 @@ async function poll() {
       s.textContent = m.label;
       li.append(a, s); ul.appendChild(li);
     });
-  } catch (e) {}
+    link(true);
+  } catch (e) { link(false); }
 }
 poll(); setInterval(poll, 4000);
 """
 
 ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Panel del DJ</title><style>%s</style></head><body><main>
+<title>Panel del DJ</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
 <h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
 <div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button></div>
 
@@ -831,14 +883,27 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 ADMIN_JS = r"""
 const base = location.pathname.replace(/\/$/, '') + '/';
 const $ = id => document.getElementById(id);
+let fails = 0;
+function link(ok) {
+  fails = ok ? 0 : fails + 1;
+  const down = fails >= 2, off = $('off');
+  off.hidden = !down; document.body.classList.toggle('off', down);
+  if (down) off.textContent = 'Sin conexión con la notebook, reintentando… Si la fiesta terminó, ya no hace falta esta página.';
+}
+async function fetchT(url, o) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+  try { return await fetch(url, Object.assign({signal: c.signal}, o)); } finally { clearTimeout(t); }
+}
 async function api(path, body) {
   const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
-  const r = await fetch(base + path, o); return r.json();
+  const r = await fetchT(base + path, o);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
 }
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-async function decide(rid, ok) { await api('api/decide', {rid, ok}); poll(); }
+async function decide(rid, ok) { try { await api('api/decide', {rid, ok}); } catch (e) {} poll(); }
 async function ctl(a, v) { try { await api('api/ctl', {a, v}); } catch (e) {} poll(); }
 for (const [t, p] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) {
   $(t).onclick = () => { for (const [t2, p2] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } };
@@ -941,7 +1006,8 @@ async function poll() {
     });
     if (j.ctl) renderCtl(j.ctl);
     if (j.queue) renderQueue(j.queue);
-  } catch (e) {}
+    link(true);
+  } catch (e) { link(false); }
 }
 poll(); setInterval(poll, 2500);
 """

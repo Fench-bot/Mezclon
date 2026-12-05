@@ -2,6 +2,19 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.15.1 · 5 de diciembre de 2026
+
+Limpieza, más seguridad y el programa partido en módulos. No cambia cómo se usa, salvo lo que sigue.
+
+- el programa ya no es un solo archivo gigante: el código está en la carpeta mezclon/ (motor, DJ, interfaz, invitados, actualizador…). Si un módulo falla, es mucho más fácil encontrarlo y arreglarlo sin tocar el resto
+- tema claro: ahora la mesa (los decks, el mezclador y los vúmetros) también se ve clara, con fondo blanco y el degradé cian y magenta de siempre
+- panel del celular: si se corta la conexión con la notebook avisa «sin conexión», reintenta solo y se recupera cuando vuelve
+- «Acerca de» muestra si el archivo LICENSE está completo y tiene el botón «Verificar esta copia», que compara el programa con la huella oficial publicada en GitHub para esa versión
+- el servidor de invitados frena a quien prueba links al azar y rechaza pedidos mal formados; un celular que se desconecta ya no llena la consola de errores
+- si la grabación del set se corta (disco lleno, por ejemplo) ahora te avisa y guarda lo que alcanzó a grabar; si el disco se atrasó y se perdió audio, también lo avisa
+- se sacó código que no se usaba
+- carpeta tests/ con pruebas automáticas (python tests/run_all.py)
+
 ## 0.15.0 · Mezclón en tu bolsillo · 4 de diciembre de 2026
 
 Mezclón en tu bolsillo: casi todo se maneja ahora desde el celular, y la lista de la notebook se volvió mucho más cómoda.

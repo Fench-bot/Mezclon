@@ -22,6 +22,10 @@ Lee los archivos y carpetas que le des y guarda su configuración en `~/.mezclon
 
 Si activás los pedidos de invitados, abre un servidor en tu red local (puertos 8765 en adelante) mientras dura la sesión. Solo acepta conexiones de redes privadas, cada sesión tiene links secretos nuevos y todo se cierra al apretar Detener. Si activás los avisos al celular con ntfy (apagado por defecto), el título de cada pedido nuevo se envía a ntfy.sh con un nombre de tema aleatorio; el link de administrador nunca se envía. Los controles del celular (pausa, volumen, lista, etc.) solo responden con el link de administrador, que es secreto y cambia en cada sesión; el link de los invitados no puede controlar nada. Windows va a preguntarte la primera vez si lo dejás usar la red privada.
 
+Verificar tu copia: en «Acerca de» el botón «Verificar esta copia» compara la huella SHA-256 de `Mezclon.exe` con la que el autor publicó en el Release de esa versión (`SHA256SUMS.txt`). Si no coincide, el programa fue modificado o se dañó: volvé a bajarlo desde Releases. El mismo cuadro avisa si el archivo `LICENSE` falta o fue cambiado.
+
+El servidor de invitados rechaza pedidos de tamaño absurdo o mal formados, y frena un rato a la dirección que prueba muchos links equivocados seguidos (para que nadie adivine el link de administrador).
+
 Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
 
 ## Actualizaciones
