@@ -30,6 +30,8 @@ Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), cons
 
 ## Actualizaciones
 
+Al actualizar el programa no se abre ninguna ventana negra: el instalador es un script de unas pocas líneas que corre oculto, solo copia los archivos descargados sobre la carpeta del programa y lo vuelve a abrir. Es código abierto y se puede leer en `mezclon/updater.py` (`write_update_script`); el script lleva comentarios que dicen lo mismo. No toca nada fuera de la carpeta del programa.
+
 Nunca se instala nada sin que lo aceptes. Se pueden desactivar en Configuración > Actualizaciones.
 
 - Librerías (yt-dlp, NumPy, SciPy, sounddevice, imageio-ffmpeg): se consulta PyPI y solo cuentan versiones estables. Se descarga el paquete oficial, se comprueba su SHA-256 contra el que publica PyPI y se prueba en un proceso aparte antes de usarlo. Si falla, se descarta. Quedan en `~/.mezclon/libs`.

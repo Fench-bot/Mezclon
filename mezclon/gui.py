@@ -9,6 +9,7 @@ import re
 import numpy as np
 from scipy import signal
 
+from .i18n import tr
 from . import guests
 from . import novedades
 from .analysis import NORM
@@ -28,6 +29,9 @@ from .legal import license_line, license_status
 from .theme import MESA as M, T, _G, blend
 from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program, verify_copy, ytdlp_version
 from .util import fmt
+from . import wrapped
+from . import i18n
+from .i18n import LANGS
 from .version import __version__
 
 
@@ -35,7 +39,9 @@ def run_gui():
     import tkinter as tk
     from tkinter import ttk, filedialog, simpledialog, messagebox
 
-    theme.set_theme(load_config()["theme"])            # los colores se leen acá, no al importar: no dependen del orden de los imports
+    _c0 = load_config()
+    i18n.set_lang(_c0["lang"] or i18n.system_lang())
+    theme.set_theme(_c0["theme"])            # los colores se leen acá, no al importar: no dependen del orden de los imports
     BG, PANEL, TXT, DIM, ACC, ACC2 = theme.BG, theme.PANEL, theme.TXT, theme.DIM, theme.ACC, theme.ACC2
     dj = DJ()
     try:
@@ -94,18 +100,18 @@ def run_gui():
     cfg = load_config()
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
-    ttk.Button(top, text="Agregar archivos", command=lambda: add_files()).pack(side="left", padx=2)
-    ttk.Button(top, text="Agregar carpeta", command=lambda: add_folder()).pack(side="left", padx=2)
-    ttk.Button(top, text="Link YouTube / Playlist", command=lambda: add_url()).pack(side="left", padx=2)
+    ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()).pack(side="left", padx=2)
+    ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()).pack(side="left", padx=2)
+    ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()).pack(side="left", padx=2)
 
-    cfgbtn = ttk.Button(top, text="⚙ Configuración", width=14, command=lambda: show_settings(not view["settings"]))
+    cfgbtn = ttk.Button(top, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
     cfgbtn.pack(side="right", padx=(10, 2))
-    names = ["Automático (por carpeta)"] + [PROFILES[k]["nombre"] for k in PROFILES]
+    names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
     genre = ttk.Combobox(top, values=names, state="readonly", width=22)
     genre.current(0)
     genre.pack(side="right")
-    ttk.Label(top, text="Género:").pack(side="right", padx=4)
+    ttk.Label(top, text=tr("Género:")).pack(side="right", padx=4)
     genre.bind("<<ComboboxSelected>>", lambda ev: dj.set_genre(keys[genre.current()]))
 
     smart = tk.BooleanVar(value=cfg["smart"])
@@ -135,16 +141,11 @@ def run_gui():
     favset = set(cfg["favs"])
     msgv = tk.StringVar(value=cfg["guest_msg"])
     openv = tk.BooleanVar(value=True)
-    themev = tk.StringVar(value="Claro" if cfg["theme"] == "light" else "Oscuro")
-    filterv = tk.StringVar()
-    sortst = {"col": None, "rev": False}
-    saved = {"stats": 0.0, "msg": cfg["guest_msg"]}
-    dj.stats = load_stats()
-    dj.guest_msg = cfg["guest_msg"]
-    favset = set(cfg["favs"])
-    msgv = tk.StringVar(value=cfg["guest_msg"])
-    openv = tk.BooleanVar(value=True)
-    themev = tk.StringVar(value="Claro" if cfg["theme"] == "light" else "Oscuro")
+    dj.name_required = cfg["name_required"]
+    namev = tk.BooleanVar(value=cfg["name_required"])
+    wrapv = tk.BooleanVar(value=cfg["wrapped_on"])
+    langv = tk.StringVar(value=LANGS[i18n.get_lang()])
+    themev = tk.StringVar(value=tr("Claro") if cfg["theme"] == "light" else tr("Oscuro"))
     filterv = tk.StringVar()
     sortst = {"col": None, "rev": False}
     saved = {"stats": 0.0, "msg": cfg["guest_msg"]}
@@ -165,8 +166,8 @@ def run_gui():
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
-                     "eq": list(eq_vals), "theme": "light" if themev.get() == "Claro" else "dark",
-                     "guest_msg": dj.guest_msg, "favs": sorted(favset)[:400]})
+                     "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
+                     "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -183,24 +184,24 @@ def run_gui():
     sbar.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
     status = ttk.Label(sbar, text="", foreground=T("#9aa3b5"))
     status.pack(side="left", fill="x", expand=True)
-    aboutl = tk.Label(sbar, text="ⓘ Acerca de", fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    aboutl = tk.Label(sbar, text=tr("ⓘ Acerca de"), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     aboutl.pack(side="right")
     aboutl.bind("<Button-1>", lambda e: show_about())
-    numl = tk.Label(sbar, text="📊 Mis números  ", fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    numl = tk.Label(sbar, text=tr("📊 Mis números  "), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     numl.pack(side="right")
     numl.bind("<Button-1>", lambda e: show_numbers())
     ctl = ttk.Frame(root, padding=8)
     ctl.pack(fill="x", side="bottom")
-    ttk.Button(ctl, text="▶ Iniciar", style="Accent.TButton", command=dj.play).pack(side="left", padx=2)
-    pbtn = ttk.Button(ctl, text="⏸ Pausar", command=lambda: dj.pause())
+    ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play).pack(side="left", padx=2)
+    pbtn = ttk.Button(ctl, text=tr("⏸ Pausar"), command=lambda: dj.pause())
     pbtn.pack(side="left", padx=2)
-    ttk.Button(ctl, text="■ Detener", command=dj.stop).pack(side="left", padx=2)
-    ttk.Button(ctl, text="⏭ Mezclar ya", command=dj.engine.skip).pack(side="left", padx=2)
-    recbtn = ttk.Button(ctl, text="● Grabar", width=11, command=lambda: toggle_rec())
+    ttk.Button(ctl, text=tr("■ Detener"), command=lambda: on_stop()).pack(side="left", padx=2)
+    ttk.Button(ctl, text=tr("⏭ Mezclar ya"), command=dj.engine.skip).pack(side="left", padx=2)
+    recbtn = ttk.Button(ctl, text=tr("● Grabar"), width=11, command=lambda: toggle_rec())
     recbtn.pack(side="left", padx=(14, 2))
-    partybtn = ttk.Button(ctl, text="🔒 Modo fiesta", width=14, command=lambda: party_click())
+    partybtn = ttk.Button(ctl, text=tr("🔒 Modo fiesta"), width=14, command=lambda: party_click())
     partybtn.pack(side="left", padx=2)
-    ttk.Label(ctl, text="Volumen").pack(side="right")
+    ttk.Label(ctl, text=tr("Volumen")).pack(side="right")
     vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=100,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
     vol.pack(side="right", padx=6)
@@ -216,7 +217,7 @@ def run_gui():
     tf = ttk.Frame(mid)
     tf.grid(row=1, column=0, sticky="nsew")
     tree = ttk.Treeview(tf, columns=("t", "g", "b", "s"), show="headings", height=6, selectmode="extended")
-    HEADS = (("t", "Título", 500), ("g", "Género", 110), ("b", "BPM", 70), ("s", "Estado", 130))
+    HEADS = (("t", tr("Título"), 500), ("g", tr("Género"), 110), ("b", "BPM", 70), ("s", tr("Estado"), 130))
 
     def sort_by(c):
         if sortst["col"] == c:
@@ -235,46 +236,46 @@ def run_gui():
         tree.column(c, width=w, anchor="w", stretch=(c == "t"))
     tbar = ttk.Frame(tf)
     tbar.pack(side="top", fill="x", pady=(0, 4))
-    ttk.Label(tbar, text="Lista de canciones", foreground=DIM).pack(side="left", padx=2)
-    guestbtn = ttk.Button(tbar, text="👥 Invitados", command=lambda: show_guests(not view["guests"]))
+    ttk.Label(tbar, text=tr("Lista de canciones"), foreground=DIM).pack(side="left", padx=2)
+    guestbtn = ttk.Button(tbar, text=tr("👥 Invitados"), command=lambda: show_guests(not view["guests"]))
     guestbtn.pack(side="left", padx=(10, 2))
-    ttk.Button(tbar, text="Limpiar lista", command=lambda: dj.clear()).pack(side="right", padx=2)
+    ttk.Button(tbar, text=tr("Limpiar lista"), command=lambda: dj.clear()).pack(side="right", padx=2)
     ttk.Label(tbar, text="🔎").pack(side="left", padx=(10, 0))
     fentry = ttk.Entry(tbar, textvariable=filterv, width=9)
     fentry.pack(side="left", padx=2)
     fentry.bind("<Escape>", lambda ev: (filterv.set(""), tree.focus_set(), "break")[-1])
     filterv.trace_add("write", lambda *a: refresh_now())
-    ttk.Button(tbar, text="Guardar todo", command=lambda: save_all()).pack(side="right", padx=2)
-    ttk.Button(tbar, text="Guardar selección", command=lambda: save_sel()).pack(side="right", padx=2)
-    ttk.Button(tbar, text="Eliminar selección", command=lambda: delete_sel()).pack(side="right", padx=2)
+    ttk.Button(tbar, text=tr("Guardar todo"), command=lambda: save_all()).pack(side="right", padx=2)
+    ttk.Button(tbar, text=tr("Guardar selección"), command=lambda: save_sel()).pack(side="right", padx=2)
+    ttk.Button(tbar, text=tr("Eliminar selección"), command=lambda: delete_sel()).pack(side="right", padx=2)
     sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
     tree.pack(side="left", fill="both", expand=True)
 
     def add_files():
-        ps = filedialog.askopenfilenames(title="Elegí canciones",
+        ps = filedialog.askopenfilenames(title=tr("Elegí canciones"),
                                          filetypes=[("Audio/Video", " ".join("*" + e for e in AUDIO_EXT))])
         if ps:
             n, sk = dj.add_files(ps)
             dj.log(dj._summary(n, sk))
 
     def add_folder():
-        d = filedialog.askdirectory(title="Elegí una carpeta de música")
+        d = filedialog.askdirectory(title=tr("Elegí una carpeta de música"))
         if d:
             n, sk = dj.add_folder(d)
             g = guess_genre(os.path.basename(os.path.normpath(d)))
-            dj.log(dj._summary(n, sk) + (" · género: %s" % PROFILES[g]["nombre"] if g else ""))
+            dj.log(dj._summary(n, sk) + (tr(" · género: %s") % genre_label(g) if g else ""))
 
     def add_url():
-        u = simpledialog.askstring("YouTube", "Pegá el link de un video o de una playlist:")
+        u = simpledialog.askstring("YouTube", tr("Pegá el link de un video o de una playlist:"))
         if not u or not u.strip():
             return
         u = u.strip()
         whole = None
         if playlist_kind(u) == "video_in_list":
-            whole = messagebox.askyesno("Playlist", "Ese video está dentro de una playlist.\n\n"
-                                        "¿Querés agregar TODA la playlist?\n(No = solo ese video)")
+            whole = messagebox.askyesno(tr("Playlist"), tr("Ese video está dentro de una playlist.\n\n"
+                                        "¿Querés agregar TODA la playlist?\n(No = solo ese video)"))
         dj.add_url(u, whole)
 
     last_dir = {"v": cfg["save_dir"]}
@@ -282,10 +283,10 @@ def run_gui():
     def do_save(entries):
         web = [e for e in entries if e.is_url]
         if not web:
-            messagebox.showinfo("Guardar música", "Esas canciones ya son archivos de tu computadora: no hace falta guardarlas.")
+            messagebox.showinfo(tr("Guardar música"), tr("Esas canciones ya son archivos de tu computadora: no hace falta guardarlas."))
             return
         if askv.get() or not os.path.isdir(last_dir["v"]):
-            d = filedialog.askdirectory(title="Elegí la carpeta donde guardar la música", initialdir=last_dir["v"])
+            d = filedialog.askdirectory(title=tr("Elegí la carpeta donde guardar la música"), initialdir=last_dir["v"])
         else:
             d = last_dir["v"]
         if d:
@@ -299,7 +300,7 @@ def run_gui():
         ids = set(tree.selection())
         sel = [e for e in dj.entries if e.id in ids]
         if not sel:
-            messagebox.showinfo("Guardar música", "Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón.")
+            messagebox.showinfo(tr("Guardar música"), tr("Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón."))
             return
         do_save(sel)
 
@@ -310,7 +311,7 @@ def run_gui():
         ids = set(tree.selection())
         sel = [e for e in dj.entries if e.id in ids]
         if not sel:
-            messagebox.showinfo("Eliminar", "Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón, o apretá Supr.")
+            messagebox.showinfo(tr("Eliminar"), tr("Elegí una o más canciones de la lista (clic, Ctrl+clic o Shift+clic) y volvé a tocar el botón, o apretá Supr."))
             return
         dj.remove_entries(sel)
 
@@ -327,9 +328,9 @@ def run_gui():
         if e is None:
             return
         if not dj.queue_front(e):
-            dj.log("«%s» todavía no está lista para sonar (se está analizando) o ya está sonando" % e.title[:40])
+            dj.log(tr("«%s» todavía no está lista para sonar (se está analizando) o ya está sonando") % e.title[:40])
         else:
-            dj.log("«%s» va a sonar a continuación" % e.title[:40])
+            dj.log(tr("«%s» va a sonar a continuación") % e.title[:40])
 
     def act_fav():
         for e in sel_entries():
@@ -344,16 +345,16 @@ def run_gui():
     def act_start():
         e = sel_one()
         if e is not None and not dj.start_from(e):
-            dj.log("«%s» todavía no está lista para sonar" % e.title[:40])
+            dj.log(tr("«%s» todavía no está lista para sonar") % e.title[:40])
 
     menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TXT)
-    menu.add_command(label="⏭ Tocar este a continuación", command=act_next)
-    menu.add_command(label="▶ Arrancar desde acá", command=act_start)
-    menu.add_command(label="★ Favorito", command=act_fav)
-    menu.add_command(label="🔇 Silenciar en esta sesión", command=act_mute)
+    menu.add_command(label=tr("⏭ Tocar este a continuación"), command=act_next)
+    menu.add_command(label=tr("▶ Arrancar desde acá"), command=act_start)
+    menu.add_command(label=tr("★ Favorito"), command=act_fav)
+    menu.add_command(label=tr("🔇 Silenciar en esta sesión"), command=act_mute)
     menu.add_separator()
-    menu.add_command(label="Eliminar de la lista", command=delete_sel)
-    menu.add_command(label="Guardar esta canción…", command=lambda: save_sel())
+    menu.add_command(label=tr("Eliminar de la lista"), command=delete_sel)
+    menu.add_command(label=tr("Guardar esta canción…"), command=lambda: save_sel())
 
     def popup(ev):
         if party["on"]:
@@ -364,8 +365,8 @@ def run_gui():
                 tree.selection_set(row)
             e = sel_one()
             if e is not None:
-                menu.entryconfigure(2, label="★ Sacar de favoritos" if e.fav else "★ Favorito")
-                menu.entryconfigure(3, label="🔇 Volver a sonar" if e.muted else "🔇 Silenciar en esta sesión")
+                menu.entryconfigure(2, label=tr("★ Sacar de favoritos") if e.fav else tr("★ Favorito"))
+                menu.entryconfigure(3, label=tr("🔇 Volver a sonar") if e.muted else tr("🔇 Silenciar en esta sesión"))
             menu.tk_popup(ev.x_root, ev.y_root)
 
     tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() and not party["on"] else None)
@@ -375,7 +376,7 @@ def run_gui():
         row = tree.identify_row(ev.y)
         e = next((x for x in dj.entries if x.id == row), None)
         if e is not None and not dj.start_from(e):
-            dj.log("«%s» todavía no está lista para sonar" % e.title[:40])
+            dj.log(tr("«%s» todavía no está lista para sonar") % e.title[:40])
 
     tree.bind("<Double-1>", dbl)
     tree.bind("<Button-3>", popup)
@@ -401,7 +402,7 @@ def run_gui():
         ttk.Checkbutton(parent, text=text, variable=var, command=cmd).pack(anchor="w")
         ttk.Label(parent, text=desc, foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
 
-    ttk.Label(setf, text="Configuración", font=fh1).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+    ttk.Label(setf, text=tr("Configuración"), font=fh1).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
     setf.rowconfigure(2, weight=1)
     tabs = ttk.Frame(setf)
     tabs.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 4))
@@ -437,33 +438,33 @@ def run_gui():
     def on_arec():
         dj.auto_rec = arecv.get(); persist()
 
-    mixf = section(cols, 0, "Mezcla")
-    option(mixf, "Orden inteligente (BPM y energía)", smart,
-           "El DJ elige la siguiente canción según tempo y energía. Si lo apagás, suenan en el orden de la lista.", on_smart)
-    option(mixf, "Repetir lista", rep, "Cuando terminan todas las canciones, vuelve a empezar (sin repetir la que acaba de sonar).", on_rep)
-    option(mixf, "Efectos de DJ (riser e impacto)", fxv, "Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias.", on_fx)
-    option(mixf, "Limpiar videoclips", cleanv, "Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones.", on_clean)
+    mixf = section(cols, 0, tr("Mezcla"))
+    option(mixf, tr("Orden inteligente (BPM y energía)"), smart,
+           tr("El DJ elige la siguiente canción según tempo y energía. Si lo apagás, suenan en el orden de la lista."), on_smart)
+    option(mixf, tr("Repetir lista"), rep, tr("Cuando terminan todas las canciones, vuelve a empezar (sin repetir la que acaba de sonar)."), on_rep)
+    option(mixf, tr("Efectos de DJ (riser e impacto)"), fxv, tr("Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias."), on_fx)
+    option(mixf, tr("Limpiar videoclips"), cleanv, tr("Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones."), on_clean)
 
-    sf = section(cols, 1, "Pantalla y valores")
+    sf = section(cols, 1, tr("Pantalla y valores"))
     savepg = ttk.Frame(setf)
     savepg.columnconfigure(0, weight=1)
-    sg = section(savepg, 0, "Guardado de música")
-    ttk.Label(sg, text="Carpeta para guardar la música descargada:").pack(anchor="w")
+    sg = section(savepg, 0, tr("Guardado de música"))
+    ttk.Label(sg, text=tr("Carpeta para guardar la música descargada:")).pack(anchor="w")
     dirlbl = ttk.Label(sg, text=last_dir["v"], foreground=DESC, wraplength=380, justify="left")
     dirlbl.pack(anchor="w", pady=(2, 4))
 
     def pick_dir():
-        d = filedialog.askdirectory(title="Carpeta para guardar la música", initialdir=last_dir["v"])
+        d = filedialog.askdirectory(title=tr("Carpeta para guardar la música"), initialdir=last_dir["v"])
         if d:
             last_dir["v"] = d
             dj.rec_dir = os.path.join(d, "Sets")
             dirlbl.config(text=d)
             persist()
 
-    ttk.Button(sg, text="Cambiar carpeta…", command=pick_dir).pack(anchor="w", pady=(0, 8))
-    ttk.Label(sg, text="Calidad de las canciones guardadas:").pack(anchor="w", pady=(4, 0))
+    ttk.Button(sg, text=tr("Cambiar carpeta…"), command=pick_dir).pack(anchor="w", pady=(0, 8))
+    ttk.Label(sg, text=tr("Calidad de las canciones guardadas:")).pack(anchor="w", pady=(4, 0))
     qkeys = list(QUALITIES)
-    qbox = ttk.Combobox(sg, values=[QUALITIES[k][0] for k in qkeys], state="readonly", width=44)
+    qbox = ttk.Combobox(sg, values=[tr(QUALITIES[k][0]) for k in qkeys], state="readonly", width=44)
     qbox.current(qkeys.index(dj.save_quality))
     qbox.pack(anchor="w", pady=(2, 0))
 
@@ -472,20 +473,20 @@ def run_gui():
         persist()
 
     qbox.bind("<<ComboboxSelected>>", on_quality)
-    ttk.Label(sg, text="Se guarda solo el audio (sin video). Si el original ya pesa menos, se copia tal cual.",
+    ttk.Label(sg, text=tr("Se guarda solo el audio (sin video). Si el original ya pesa menos, se copia tal cual."),
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(2, 10))
-    option(sg, "Grabar cada set automáticamente", arecv,
-           "Al apretar Iniciar empieza a grabar la mezcla en un mp3 (más una lista de temas), dentro de la carpeta «Sets» de arriba. "
-           "También se puede grabar a mano con el botón «Grabar».", on_arec)
-    option(sg, "Preguntar la carpeta cada vez que guardo", askv,
-           "Apagado = «Guardar selección» y «Guardar todo» usan siempre la carpeta de arriba, sin preguntar.", persist)
-    ttk.Button(sf, text="Pantalla completa (F11)",
+    option(sg, tr("Grabar cada set automáticamente"), arecv,
+           tr("Al apretar Iniciar empieza a grabar la mezcla en un mp3 (más una lista de temas), dentro de la carpeta «Sets» de arriba. "
+           "También se puede grabar a mano con el botón «Grabar»."), on_arec)
+    option(sg, tr("Preguntar la carpeta cada vez que guardo"), askv,
+           tr("Apagado = «Guardar selección» y «Guardar todo» usan siempre la carpeta de arriba, sin preguntar."), persist)
+    ttk.Button(sf, text=tr("Pantalla completa (F11)"),
                command=lambda: set_fullscreen(not bool(root.attributes("-fullscreen")))).pack(anchor="w", pady=(0, 10))
-    ttk.Label(sf, text="Sonido", font=fh2, foreground=ACC).pack(anchor="w", pady=(4, 6))
-    option(sf, "Normalizar el volumen", normv,
-           "Iguala lo fuerte que suena cada canción para que no haya saltos de volumen entre una y otra.", on_norm)
-    option(sf, "Combinar tonalidades (géneros tranquilos)", harmv,
-           "En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa.", on_harm)
+    ttk.Label(sf, text=tr("Sonido"), font=fh2, foreground=ACC).pack(anchor="w", pady=(4, 6))
+    option(sf, tr("Normalizar el volumen"), normv,
+           tr("Iguala lo fuerte que suena cada canción para que no haya saltos de volumen entre una y otra."), on_norm)
+    option(sf, tr("Combinar tonalidades (géneros tranquilos)"), harmv,
+           tr("En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa."), on_harm)
 
 
     cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
@@ -495,15 +496,15 @@ def run_gui():
 
     def refresh_cache():
         tot, n = cache_size(keep_paths())
-        cachelbl.config(text="Descargas temporales de YouTube: %s (%d archivos que no están en la lista)" % (human(tot), n))
+        cachelbl.config(text=tr("Descargas temporales de YouTube: %s (%d archivos que no están en la lista)") % (human(tot), n))
 
     def wipe_cache():
         freed = clear_cache(keep_paths())
         refresh_cache()
-        dj.log("Descargas temporales vaciadas: %s liberados" % human(freed))
+        dj.log(tr("Descargas temporales vaciadas: %s liberados") % human(freed))
 
     cachelbl.pack(anchor="w", pady=(6, 2))
-    ttk.Button(sg, text="Vaciar descargas temporales", command=wipe_cache).pack(anchor="w", pady=(0, 8))
+    ttk.Button(sg, text=tr("Vaciar descargas temporales"), command=wipe_cache).pack(anchor="w", pady=(0, 8))
 
     def reset_defaults():
         for v, k in ((smart, "smart"), (rep, "repeat"), (fxv, "fx"), (cleanv, "clean"), (askv, "ask_dir")):
@@ -518,6 +519,7 @@ def run_gui():
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
         updv.set(DEFAULTS["auto_update"])
+        wrapv.set(DEFAULTS["wrapped_on"])
         for g, v in maxv.items():
             v.set(str(guests.DEFAULT_MAX_MIN[g]))
         lidv.set(DEFAULTS["lid_mode"])
@@ -528,43 +530,58 @@ def run_gui():
         persist()
 
     # ----- apariencia y prueba de sonido
-    ttk.Label(mixf, text="Apariencia", font=fh2, foreground=ACC).pack(anchor="w", pady=(12, 4))
+    ttk.Label(mixf, text=tr("Apariencia"), font=fh2, foreground=ACC).pack(anchor="w", pady=(12, 4))
     arow = ttk.Frame(mixf)
     arow.pack(anchor="w")
-    ttk.Label(arow, text="Tema:").pack(side="left")
-    tbox = ttk.Combobox(arow, values=["Oscuro", "Claro"], textvariable=themev, state="readonly", width=9)
+    ttk.Label(arow, text=tr("Tema:")).pack(side="left")
+    tbox = ttk.Combobox(arow, values=[tr("Oscuro"), tr("Claro")], textvariable=themev, state="readonly", width=9)
     tbox.pack(side="left", padx=6)
 
     def on_theme(ev=None):
         persist()
-        messagebox.showinfo("Tema", "El tema nuevo se ve la próxima vez que abras Mezclón.")
+        messagebox.showinfo(tr("Apariencia"), tr("El tema nuevo se ve la próxima vez que abras Mezclón."))
     tbox.bind("<<ComboboxSelected>>", on_theme)
+    lrow = ttk.Frame(mixf)
+    lrow.pack(anchor="w", pady=(6, 0))
+    ttk.Label(lrow, text="Idioma / Language:").pack(side="left")
+    lbox = ttk.Combobox(lrow, values=list(LANGS.values()), textvariable=langv, state="readonly", width=10)
+    lbox.pack(side="left", padx=6)
+
+    def on_lang(ev=None):
+        persist()
+        messagebox.showinfo("Idioma / Language", "Reiniciá Mezclón para ver el programa en el idioma elegido.\n\n"
+                            "Restart Mezclón to see the program in the language you chose.")
+    lbox.bind("<<ComboboxSelected>>", on_lang)
 
     def test_sound():
         if dj.playing and dj.engine.cur is not None:
-            dj.log("Ya está sonando música: la prueba de sonido es para antes de empezar")
+            dj.log(tr("Ya está sonando música: la prueba de sonido es para antes de empezar"))
             return
         err = play_test_tone(dj.engine.volume)
-        dj.log("Probé el sonido: tendrías que haber escuchado tres notas" if err is None
-               else "No pude reproducir la prueba: %s" % err)
-    ttk.Button(mixf, text="🔊 Probar sonido", command=test_sound).pack(anchor="w", pady=(6, 0))
+        dj.log(tr("Probé el sonido: tendrías que haber escuchado tres notas") if err is None
+               else tr("No pude reproducir la prueba: %s") % err)
+    ttk.Button(mixf, text=tr("🔊 Probar sonido"), command=test_sound).pack(anchor="w", pady=(6, 0))
+
+    option(sf, tr("Mostrar el resumen de la sesión al detener"), wrapv,
+           tr("Al apretar Detener, muestra tarjetas con lo que pasó en la fiesta (música, pedidos, mezclas) "
+           "y te deja guardarlas como imagen para compartir."), persist)
 
     # ----- actualizaciones
-    ttk.Label(sf, text="Actualizaciones", font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 4))
-    option(sf, "Buscar actualizaciones automáticamente", updv,
-           "Al abrir, busca versiones estables nuevas (nunca betas) de las librerías y de Mezclón. "
-           "Si hay, te pregunta y se reinicia.", persist)
+    ttk.Label(sf, text=tr("Actualizaciones"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 4))
+    option(sf, tr("Buscar actualizaciones automáticamente"), updv,
+           tr("Al abrir, busca versiones estables nuevas (nunca betas) de las librerías y de Mezclón. "
+           "Si hay, te pregunta y se reinicia."), persist)
     verlbl = ttk.Label(sf, text="", foreground=DESC, wraplength=380, justify="left")
     verlbl.pack(anchor="w")
 
     def show_versions():
-        verlbl.config(text="Mezclón %s · yt-dlp %s" % (__version__, ytdlp_version()))
+        verlbl.config(text=tr("Mezclón %s · yt-dlp %s") % (__version__, ytdlp_version()))
 
     def start_updates(manual):
         upd_state["last"] = time.time()
         persist()
         if manual:
-            dj.log("Buscando actualizaciones...")
+            dj.log(tr("Buscando actualizaciones..."))
 
         def work():
             u = find_updates()
@@ -576,10 +593,10 @@ def run_gui():
         lines = describe_updates(u)
         if not lines:
             if manual:
-                dj.log("Todo al día" + (" (no pude revisar: %s)" % "; ".join(u["errors"]) if u["errors"] else ""))
+                dj.log(tr("Todo al día") + (tr(" (no pude revisar: %s)") % "; ".join(u["errors"]) if u["errors"] else ""))
             return
         if u["app"] and not can_self_install():
-            dj.log("Hay una versión nueva de Mezclón (%s): %s" % (u["app"][0], u["app"][2] or "GitHub"))
+            dj.log(tr("Hay una versión nueva de Mezclón (%s): %s") % (u["app"][0], u["app"][2] or "GitHub"))
             u = dict(u, app=None)
             lines = describe_updates(u)
             if not lines:
@@ -588,12 +605,12 @@ def run_gui():
         if notes_win["w"] is not None:                       # primero que lea las novedades; después se pregunta
             root.after(700, lambda: ask_updates(u, manual))
             return
-        if not messagebox.askyesno("Actualizar Mezclón", "Hay versiones estables nuevas:\n\n  • " + "\n  • ".join(lines) +
-                                   "\n\n¿Actualizar ahora? El programa se va a reiniciar y la música se corta.", parent=root):
-            dj.log("Actualización pospuesta")
+        if not messagebox.askyesno(tr("Actualizar Mezclón"), tr("Hay versiones estables nuevas:\n\n  • ") + "\n  • ".join(lines) +
+                                   tr("\n\n¿Actualizar ahora? El programa se va a reiniciar y la música se corta."), parent=root):
+            dj.log(tr("Actualización pospuesta"))
             return
-        dj.log("Actualizando...")
-        pw = show_progress("Actualizando programa" if u["app"] else "Actualizando librerías")
+        dj.log(tr("Actualizando..."))
+        pw = show_progress(tr("Actualizando programa") if u["app"] else tr("Actualizando librerías"))
 
         def work2():
             try:
@@ -601,14 +618,14 @@ def run_gui():
                                         lambda f, t: root.after(0, lambda: pw["set"](f, t)))
             except Exception as ex:
                 msg = str(ex)[:160]
-                root.after(0, lambda: (dj.log("No se pudo actualizar: " + msg), pw["fail"](msg)))
+                root.after(0, lambda: (dj.log(tr("No se pudo actualizar: ") + msg), pw["fail"](msg)))
                 return
-            root.after(0, lambda: (pw["set"](1.0, "Listo, reiniciando..."), root.after(600, lambda: finish_update(stage, pw))))
+            root.after(0, lambda: (pw["set"](1.0, tr("Listo, reiniciando...")), root.after(600, lambda: finish_update(stage, pw))))
 
         threading.Thread(target=work2, daemon=True).start()
 
     def finish_update(stage, pw=None):
-        dj.log("Listo, reiniciando...")
+        dj.log(tr("Listo, reiniciando..."))
         dj.stop()
         restart_program(stage)
         root.destroy()
@@ -622,12 +639,12 @@ def run_gui():
         w.transient(root)
         w.protocol("WM_DELETE_WINDOW", lambda: None)          # no se cierra a la mitad
         tk.Label(w, text=title, fg=TXT, bg=BG, font=("TkDefaultFont", 14, "bold")).pack(padx=30, pady=(20, 4))
-        tk.Label(w, text="No cierres el programa. Se va a reiniciar solo.", fg=DIM, bg=BG).pack()
+        tk.Label(w, text=tr("Mezclón solo copia los archivos nuevos del programa y se vuelve a abrir solo. No instala nada más ni toca tus archivos. No cierres esta ventana."), fg=DIM, bg=BG).pack()
         bar = ttk.Progressbar(w, style="Cyan.Horizontal.TProgressbar", length=380, mode="determinate", maximum=100)
         bar.pack(padx=30, pady=(16, 6))
-        info = tk.Label(w, text="Preparando...", fg=ACC, bg=BG, wraplength=380)
+        info = tk.Label(w, text=tr("Preparando..."), fg=ACC, bg=BG, wraplength=380)
         info.pack(pady=(0, 16))
-        btn = ttk.Button(w, text="Cerrar", command=w.destroy)
+        btn = ttk.Button(w, text=tr("Cerrar"), command=w.destroy)
         w.update_idletasks()
         w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - w.winfo_width()) // 2,
                                root.winfo_rooty() + (root.winfo_height() - w.winfo_height()) // 3))
@@ -639,11 +656,11 @@ def run_gui():
         def set_(f, t):
             if w.winfo_exists():
                 bar["value"] = max(0.0, min(1.0, f)) * 100
-                info.config(text="%s  ·  %d %%" % (t, round(f * 100)))
+                info.config(text=tr("%s  ·  %d %%") % (t, round(f * 100)))
 
         def fail(msg):
             if w.winfo_exists():
-                info.config(text="No se pudo actualizar: %s\nSeguís con la versión actual." % msg, fg=T("#ff7a7a"))
+                info.config(text=tr("No se pudo actualizar: %s\nSeguís con la versión actual.") % msg, fg=T("#ff7a7a"))
                 btn.pack(pady=(10, 0))
                 w.protocol("WM_DELETE_WINDOW", w.destroy)
         return {"set": set_, "fail": fail}
@@ -656,7 +673,7 @@ def run_gui():
             return
         w = tk.Toplevel(root)
         notes_win["w"] = w
-        w.title("Novedades de %s" % APP_NAME)
+        w.title(tr("Novedades de %s") % APP_NAME)
         w.configure(bg=BG)
         w.geometry("600x520")
         w.transient(root)
@@ -668,9 +685,9 @@ def run_gui():
         w.bind("<Escape>", lambda e: close())
         head = tk.Frame(w, bg=BG)
         head.pack(fill="x", padx=20, pady=(16, 4))
-        tk.Label(head, text="¡Mezclón se actualizó!", fg=TXT, bg=BG, font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
-        tk.Label(head, text="Esto es lo nuevo", fg=ACC, bg=BG).pack(anchor="w")
-        ttk.Button(w, text="Entendido", style="Accent.TButton", command=close).pack(side="bottom", pady=12)
+        tk.Label(head, text=tr("¡Mezclón se actualizó!"), fg=TXT, bg=BG, font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
+        tk.Label(head, text=tr("Esto es lo nuevo"), fg=ACC, bg=BG).pack(anchor="w")
+        ttk.Button(w, text=tr("Entendido"), style="Accent.TButton", command=close).pack(side="bottom", pady=12)
         box = tk.Frame(w, bg=PANEL)
         box.pack(fill="both", expand=True, padx=20, pady=(6, 0))
         sbn = ttk.Scrollbar(box, orient="vertical")
@@ -684,7 +701,7 @@ def run_gui():
         txt.tag_config("li", lmargin1=10, lmargin2=26)
         for v in vers:
             nombre, texto = novedades.NOTES[v]
-            txt.insert("end", "Versión %s%s\n" % (v, " · " + nombre if nombre else ""), "ver")
+            txt.insert("end", tr("Versión %s%s\n") % (v, tr(" · ") + nombre if nombre else ""), "ver")
             for line in texto.splitlines():
                 line = line.strip()
                 if not line:
@@ -714,20 +731,20 @@ def run_gui():
         persist()
         show_notes(vers)
 
-    ttk.Button(sf, text="Buscar ahora", command=lambda: start_updates(True)).pack(anchor="w", pady=(4, 8))
+    ttk.Button(sf, text=tr("Buscar ahora"), command=lambda: start_updates(True)).pack(anchor="w", pady=(4, 8))
     show_versions()
-    ttk.Button(sf, text="Restaurar valores originales", command=reset_defaults).pack(anchor="w", pady=(6, 0))
-    ttk.Label(cols, text="Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
-                         "La música sigue sonando mientras estás acá.  ·  Versión %s" % __version__, foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+    ttk.Button(sf, text=tr("Restaurar valores originales"), command=reset_defaults).pack(anchor="w", pady=(6, 0))
+    ttk.Label(cols, text=tr("Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
+                         "La música sigue sonando mientras estás acá.  ·  Versión %s") % __version__, foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
 
     # ----- pestaña: ecualizador general (actúa sobre todo el sonido; el EQ del DJ trabaja por debajo)
-    PRESETS = {"Plano": [0, 0, 0, 0, 0], "Más graves": [6, 3, 0, 0, 0], "Fiesta": [5, 1, -2, 2, 4],
-               "Voces claras": [-2, -1, 3, 3, 1], "Suave (menos agudos)": [1, 0, 0, -3, -5]}
+    PRESETS = {tr("Plano"): [0, 0, 0, 0, 0], tr("Más graves"): [6, 3, 0, 0, 0], tr("Fiesta"): [5, 1, -2, 2, 4],
+               tr("Voces claras"): [-2, -1, 3, 3, 1], tr("Suave (menos agudos)"): [1, 0, 0, -3, -5]}
     eqpage.columnconfigure(0, weight=1)
     eqpage.rowconfigure(2, weight=1)
-    ttk.Label(eqpage, text="Ecualizador general", font=fh2, foreground=ACC).grid(row=0, column=0, sticky="w", padx=14)
-    ttk.Label(eqpage, text="Afecta a todo lo que suena y se aplica encima de la ecualización automática del DJ y de sus mezclas. "
-                           "No cambia las canciones que guardás.", foreground=DESC, wraplength=800, justify="left").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 6))
+    ttk.Label(eqpage, text=tr("Ecualizador general"), font=fh2, foreground=ACC).grid(row=0, column=0, sticky="w", padx=14)
+    ttk.Label(eqpage, text=tr("Afecta a todo lo que suena y se aplica encima de la ecualización automática del DJ y de sus mezclas. "
+                           "No cambia las canciones que guardás."), foreground=DESC, wraplength=800, justify="left").grid(row=1, column=0, sticky="w", padx=14, pady=(0, 6))
     body = ttk.Frame(eqpage)
     body.grid(row=2, column=0, sticky="nsew", padx=14)
     body.columnconfigure(0, weight=1)
@@ -767,7 +784,7 @@ def run_gui():
         if save:
             persist()
             cur = [round(v) for v in eq_vals]
-            presetv.set(next((n for n, v in PRESETS.items() if v == cur), "Personalizado"))
+            presetv.set(next((n for n, v in PRESETS.items() if v == cur), tr("Personalizado")))
 
     def eq_set(vals):
         for k, v in enumerate(vals):
@@ -794,14 +811,14 @@ def run_gui():
         make_slider(k, lab)
     bar = ttk.Frame(eqpage)
     bar.grid(row=3, column=0, sticky="w", padx=14, pady=(8, 0))
-    ttk.Label(bar, text="Preajuste:").pack(side="left")
-    presetv = tk.StringVar(value="Plano")
-    pc = ttk.Combobox(bar, values=list(PRESETS) + ["Personalizado"], textvariable=presetv, state="readonly", width=22)
+    ttk.Label(bar, text=tr("Preajuste:")).pack(side="left")
+    presetv = tk.StringVar(value=tr("Plano"))
+    pc = ttk.Combobox(bar, values=list(PRESETS) + [tr("Personalizado")], textvariable=presetv, state="readonly", width=22)
     pc.pack(side="left", padx=6)
     pc.bind("<<ComboboxSelected>>", lambda ev: eq_set(PRESETS[presetv.get()]) if presetv.get() in PRESETS else None)
-    ttk.Button(bar, text="Restablecer", command=lambda: eq_set([0] * 5)).pack(side="left", padx=6)
-    ttk.Label(bar, text="(doble clic en un deslizador lo vuelve a 0)", foreground=DESC).pack(side="left", padx=6)
-    presetv.set(next((n for n, v in PRESETS.items() if v == [round(x) for x in eq_vals]), "Personalizado"))
+    ttk.Button(bar, text=tr("Restablecer"), command=lambda: eq_set([0] * 5)).pack(side="left", padx=6)
+    ttk.Label(bar, text=tr("(doble clic en un deslizador lo vuelve a 0)"), foreground=DESC).pack(side="left", padx=6)
+    presetv.set(next((n for n, v in PRESETS.items() if v == [round(x) for x in eq_vals]), tr("Personalizado")))
 
     def on_lid():
         dj.lid_mode = lidv.get(); persist()
@@ -814,18 +831,18 @@ def run_gui():
                 pass
         persist()
 
-    lc = section(guestcfg, 0, "Notebook cerrada")
-    option(lc, "Seguir sonando con la tapa cerrada", lidv,
-           "Mientras hay una sesión con pedidos de invitados, cerrar la tapa no suspende la notebook y la pantalla se apaga sola. "
-           "Al terminar, Windows vuelve a como lo tenías. " + guests.HEAT_WARNING, on_lid)
-    mc = section(guestcfg, 1, "Duración máxima de un pedido (minutos)")
-    ttk.Label(mc, text="Según el género de la sesión. Sirve para que no entren mixes ni videos con varias canciones.",
+    lc = section(guestcfg, 0, tr("Notebook cerrada"))
+    option(lc, tr("Seguir sonando con la tapa cerrada"), lidv,
+           tr("Mientras hay una sesión con pedidos de invitados, cerrar la tapa no suspende la notebook y la pantalla se apaga sola. "
+           "Al terminar, Windows vuelve a como lo tenías. ") + tr(guests.HEAT_WARNING), on_lid)
+    mc = section(guestcfg, 1, tr("Duración máxima de un pedido (minutos)"))
+    ttk.Label(mc, text=tr("Según el género de la sesión. Sirve para que no entren mixes ni videos con varias canciones."),
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
     mgrid = ttk.Frame(mc)
     mgrid.pack(anchor="w")
     for i, g in enumerate(guests.DEFAULT_MAX_MIN):
         r, c = i % 6, (i // 6) * 2
-        ttk.Label(mgrid, text=PROFILES[g]["nombre"]).grid(row=r, column=c, sticky="w", padx=(0, 8), pady=2)
+        ttk.Label(mgrid, text=genre_label(g)).grid(row=r, column=c, sticky="w", padx=(0, 8), pady=2)
         sp = ttk.Spinbox(mgrid, from_=1, to=30, width=4, textvariable=maxv[g], command=on_max)
         sp.grid(row=r, column=c + 1, sticky="w", padx=(0, 22), pady=2)
         sp.bind("<FocusOut>", on_max)
@@ -847,9 +864,9 @@ def run_gui():
         dj.ntfy_on, dj.ntfy_topic = ntfyv.get(), topicv.get()
         persist()
 
-    pc_ = section(reqcfg, 0, "Prioridad a los invitados")
-    ttk.Label(pc_, text="Los temas pedidos por invitados y tus favoritos (★) tienen este % de ventaja para ser el próximo, "
-              "pero solo si se mezclan bien con el que suena (tempo y tono parecidos). Los pedidos, además, tienen que ser del género de la fiesta. 0 = sin ventaja.",
+    pc_ = section(reqcfg, 0, tr("Prioridad a los invitados"))
+    ttk.Label(pc_, text=tr("Los temas pedidos por invitados y tus favoritos (★) tienen este % de ventaja para ser el próximo, "
+              "pero solo si se mezclan bien con el que suena (tempo y tono parecidos). Los pedidos, además, tienen que ser del género de la fiesta. 0 = sin ventaja."),
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 6))
     br = ttk.Frame(pc_)
     br.pack(anchor="w")
@@ -858,13 +875,13 @@ def run_gui():
     bsp.bind("<FocusOut>", on_boost)
     bsp.bind("<Return>", on_boost)
     ttk.Label(br, text="%").pack(side="left", padx=4)
-    nc_ = section(reqcfg, 1, "Avisos de pedidos nuevos")
-    option(nc_, "Aviso en esta compu (sin sonido)", hostv,
-           "Parpadea la barra de tareas y se muestra en el botón Invitados cuando llega un pedido. Nunca suena ni corta la música. "
-           "El celular de administrador puede sonar o vibrar si tocás «Activar avisos» en su panel.", on_host)
-    option(nc_, "Avisar también al celular con la app ntfy", ntfyv,
-           "Llega aunque el celular esté bloqueado. Instalá la app ntfy, suscribite al tema de abajo y listo. "
-           "Necesita internet y el título del pedido pasa por ntfy.sh.", on_ntfy)
+    nc_ = section(reqcfg, 1, tr("Avisos de pedidos nuevos"))
+    option(nc_, tr("Aviso en esta compu (sin sonido)"), hostv,
+           tr("Parpadea la barra de tareas y se muestra en el botón Invitados cuando llega un pedido. Nunca suena ni corta la música. "
+           "El celular de administrador puede sonar o vibrar si tocás «Activar avisos» en su panel."), on_host)
+    option(nc_, tr("Avisar también al celular con la app ntfy"), ntfyv,
+           tr("Llega aunque el celular esté bloqueado. Instalá la app ntfy, suscribite al tema de abajo y listo. "
+           "Necesita internet y el título del pedido pasa por ntfy.sh."), on_ntfy)
     ttk.Entry(nc_, textvariable=topicv, state="readonly", width=34).pack(anchor="w", padx=(24, 0))
 
     tab = {"v": "gen"}
@@ -883,7 +900,7 @@ def run_gui():
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("save", "Guardado"), ("eq", "Ecualizador general"), ("guest", "Invitados"), ("req", "Pedidos")):
+    for n, t in (("gen", "General"), ("save", tr("Guardado")), ("eq", tr("Ecualizador general")), ("guest", tr("Invitados")), ("req", tr("Pedidos"))):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
@@ -893,13 +910,13 @@ def run_gui():
     guestf = ttk.Frame(root)
     gtop = ttk.Frame(guestf)
     gtop.pack(fill="x", pady=(2, 4))
-    ttk.Label(gtop, text="Invitados (beta)", font=fh1).pack(side="left", padx=4)
-    ttk.Button(gtop, text="← Volver", command=lambda: show_guests(False)).pack(side="right", padx=4)
+    ttk.Label(gtop, text=tr("Invitados (beta)"), font=fh1).pack(side="left", padx=4)
+    ttk.Button(gtop, text=tr("← Volver"), command=lambda: show_guests(False)).pack(side="right", padx=4)
 
     def on_guests():
         dj.set_guests(guestv.get()); persist()
 
-    ttk.Checkbutton(guestf, text="Dejar que los invitados pidan temas con un QR (se activa al apretar Iniciar)",
+    ttk.Checkbutton(guestf, text=tr("Dejar que los invitados pidan temas con un QR (se activa al apretar Iniciar)"),
                     variable=guestv, command=on_guests).pack(anchor="w", padx=6)
     gbody = ttk.Frame(guestf)
     gbody.pack(fill="both", expand=True, pady=(6, 0))
@@ -907,7 +924,7 @@ def run_gui():
     gbody.rowconfigure(0, weight=1)
     gl = ttk.Frame(gbody)
     gl.grid(row=0, column=0, sticky="n", padx=(6, 16))
-    qrcap = ttk.Label(gl, text="QR para invitados", foreground=DIM, justify="center", wraplength=QRS)
+    qrcap = ttk.Label(gl, text=tr("QR para invitados"), foreground=DIM, justify="center", wraplength=QRS)
     qrcap.pack(pady=(0, 4))
     qrc = tk.Canvas(gl, width=QRS, height=QRS, bg=T("#ffffff"), highlightthickness=0)
     qrc.pack()
@@ -918,16 +935,16 @@ def run_gui():
         if t:
             root.clipboard_clear()
             root.clipboard_append(t)
-            dj.log("Link copiado")
+            dj.log(tr("Link copiado"))
 
-    ttk.Button(gl, text="Copiar link para invitados", command=lambda: copy_text(urlv.get())).pack()
+    ttk.Button(gl, text=tr("Copiar link para invitados"), command=lambda: copy_text(urlv.get())).pack()
     gr = ttk.Frame(gbody)
     gr.grid(row=0, column=1, sticky="nsew")
     gr.rowconfigure(1, weight=1)
     gr.columnconfigure(0, weight=1)
-    ttk.Label(gr, text="Pedidos esperando tu aprobación", font=fh2, foreground=ACC).grid(row=0, column=0, sticky="w")
+    ttk.Label(gr, text=tr("Pedidos esperando tu aprobación"), font=fh2, foreground=ACC).grid(row=0, column=0, sticky="w")
     gtree = ttk.Treeview(gr, columns=("t", "c", "g", "d"), show="headings", height=5, selectmode="extended")
-    for c, t, w in (("t", "Tema", 230), ("c", "Canal", 110), ("g", "Género", 90), ("d", "Dur.", 45)):
+    for c, t, w in (("t", tr("Tema"), 230), ("c", tr("Canal"), 110), ("g", tr("Género"), 90), ("d", tr("Dur."), 45)):
         gtree.heading(c, text=t)
         gtree.column(c, width=w, anchor="w" if c != "d" else "center")
     gtree.grid(row=1, column=0, sticky="nsew", pady=(4, 4))
@@ -940,9 +957,9 @@ def run_gui():
             for rid in gtree.selection():
                 gs.decide(rid, ok)
 
-    ttk.Button(gbt, text="✓ Aceptar", command=lambda: decide_sel(True)).pack(side="left", padx=(0, 6))
-    ttk.Button(gbt, text="✗ Rechazar", command=lambda: decide_sel(False)).pack(side="left")
-    ttk.Label(gr, text="Link de administrador (para aprobar desde el celular)", foreground=DIM).grid(row=3, column=0, sticky="w", pady=(10, 2))
+    ttk.Button(gbt, text=tr("✓ Aceptar"), command=lambda: decide_sel(True)).pack(side="left", padx=(0, 6))
+    ttk.Button(gbt, text=tr("✗ Rechazar"), command=lambda: decide_sel(False)).pack(side="left")
+    ttk.Label(gr, text=tr("Link de administrador (para aprobar desde el celular)"), foreground=DIM).grid(row=3, column=0, sticky="w", pady=(10, 2))
     gar = ttk.Frame(gr)
     gar.grid(row=4, column=0, sticky="we")
     gar.columnconfigure(0, weight=1)
@@ -952,11 +969,11 @@ def run_gui():
     admin_vis = {"v": False}
     eye = ttk.Button(gar, text="👁", width=3, command=lambda: toggle_eye())
     eye.grid(row=0, column=1, padx=(6, 0))
-    ttk.Button(gar, text="Copiar", command=lambda: copy_text(adminv.get())).grid(row=0, column=2, padx=(6, 0))
+    ttk.Button(gar, text=tr("Copiar"), command=lambda: copy_text(adminv.get())).grid(row=0, column=2, padx=(6, 0))
     mrow = ttk.Frame(gr)
     mrow.grid(row=5, column=0, sticky="we", pady=(8, 0))
     mrow.columnconfigure(1, weight=1)
-    ttk.Label(mrow, text="Mensaje para los invitados:").grid(row=0, column=0, sticky="w")
+    ttk.Label(mrow, text=tr("Mensaje para los invitados:")).grid(row=0, column=0, sticky="w")
     mentry = ttk.Entry(mrow, textvariable=msgv)
     mentry.grid(row=0, column=1, sticky="we", padx=6)
 
@@ -967,15 +984,21 @@ def run_gui():
         persist()
     mentry.bind("<Return>", set_msg)
     mentry.bind("<FocusOut>", set_msg)
-    ttk.Button(mrow, text="Poner", command=set_msg).grid(row=0, column=2)
+    ttk.Button(mrow, text=tr("Poner"), command=set_msg).grid(row=0, column=2)
 
     def on_open():
         dj.guests_open = openv.get()
-        dj.log("Pedidos de invitados " + ("abiertos" if dj.guests_open else "cerrados"))
-    ttk.Checkbutton(gr, text="Pedidos abiertos (destildá para pausarlos sin cerrar la sesión)", variable=openv,
+        dj.log(tr("Pedidos de invitados ") + ("abiertos" if dj.guests_open else "cerrados"))
+    ttk.Checkbutton(gr, text=tr("Pedidos abiertos (destildá para pausarlos sin cerrar la sesión)"), variable=openv,
                     command=on_open).grid(row=6, column=0, sticky="w", pady=(4, 0))
+
+    def on_name():
+        dj.name_required = namev.get()
+        persist()
+    ttk.Checkbutton(gr, text=tr("Pedir el nombre a quien pide un tema (destildá para que sea opcional)"), variable=namev,
+                    command=on_name).grid(row=7, column=0, sticky="w", pady=(2, 0))
     gstat = ttk.Label(gr, text="", foreground=DIM, wraplength=470, justify="left")
-    gstat.grid(row=7, column=0, sticky="w", pady=(8, 0))
+    gstat.grid(row=8, column=0, sticky="w", pady=(8, 0))
     gshown = {"key": None, "rows": None}
 
     def toggle_eye():
@@ -1017,29 +1040,29 @@ def run_gui():
             host_alert(n)
         gs = dj.guest
         pend, tot = gs.counts() if gs is not None else (0, 0)
-        guestbtn.config(text="👥 Invitados" + (" (%d)" % pend if pend else ""))
+        guestbtn.config(text=tr("👥 Invitados") + (" (%d)" % pend if pend else ""))
         if view["guests"]:
             key = (gs.guest_tok if gs is not None else None, admin_vis["v"], guestv.get())
             if key != gshown["key"]:
                 gshown["key"] = key
                 try:
                     if gs is None:
-                        draw_text("Apretá Iniciar y acá aparece el QR" if guestv.get() else "Activá la casilla de arriba")
-                        qrcap.config(text="QR para invitados", foreground=DIM)
+                        draw_text(tr("Apretá Iniciar y acá aparece el QR") if guestv.get() else tr("Activá la casilla de arriba"))
+                        qrcap.config(text=tr("QR para invitados"), foreground=DIM)
                         urlv.set("")
                         adminv.set("")
                     elif admin_vis["v"]:
                         draw_qr(guests.qr_matrix(gs.admin_url))
-                        qrcap.config(text="QR de ADMINISTRADOR\nno se lo muestres a los invitados", foreground=T("#ff8a8a"))
+                        qrcap.config(text=tr("QR de ADMINISTRADOR\nno se lo muestres a los invitados"), foreground=T("#ff8a8a"))
                         urlv.set(gs.guest_url)
                         adminv.set(gs.admin_url)
                     else:
                         draw_qr(guests.qr_matrix(gs.guest_url))
-                        qrcap.config(text="QR para invitados", foreground=DIM)
+                        qrcap.config(text=tr("QR para invitados"), foreground=DIM)
                         urlv.set(gs.guest_url)
                         adminv.set(gs.admin_url)
                 except Exception as ex:
-                    draw_text("No pude dibujar el QR: %s" % ex)
+                    draw_text(tr("No pude dibujar el QR: %s") % ex)
             rows = gs.pending_list() if gs is not None else []
             sig = tuple((r["rid"], r.get("genre")) for r in rows)
             if sig != gshown["rows"]:
@@ -1052,14 +1075,14 @@ def run_gui():
                     if r["rid"] in sel:
                         gtree.selection_add(r["rid"])
             if gs is None:
-                msg = ("Los pedidos se abren al apretar Iniciar y se cierran al Detener." if guestv.get()
-                       else "Están apagados. Activá la casilla de arriba.")
+                msg = (tr("Los pedidos se abren al apretar Iniciar y se cierran al Detener.") if guestv.get()
+                       else tr("Están apagados. Activá la casilla de arriba."))
             else:
-                msg = "Sesión activa · %d pedidos, %d esperando. Los invitados tienen que estar en la misma red Wi-Fi." % (tot, pend)
+                msg = tr("Sesión activa · %d pedidos, %d esperando. Los invitados tienen que estar en la misma red Wi-Fi.") % (tot, pend)
                 if gs.ip is None:
-                    msg += "\nNo encontré una red local: conectá la compu al Wi-Fi o usá el hotspot del celular."
+                    msg += tr("\nNo encontré una red local: conectá la compu al Wi-Fi o usá el hotspot del celular.")
                 if dj.guest_lid:
-                    msg += "\n" + guests.HEAT_WARNING
+                    msg += "\n" + tr(guests.HEAT_WARNING)
             gstat.config(text=msg)
         root.after(700, refresh_guests)
 
@@ -1077,36 +1100,112 @@ def run_gui():
             mid.pack(fill="both", expand=True, padx=10, pady=4)
         view["guests"] = v
 
+    def on_stop():
+        summary = dj.stop()
+        if summary is not None and wrapv.get():
+            root.after(300, lambda: show_wrapped(summary))
+
+    def show_wrapped(summ):
+        """Resumen de la sesión: tarjetas para mirar de a una y guardar como imagen."""
+        w = tk.Toplevel(root)
+        w.title(tr("Resumen de la sesión"))
+        w.configure(bg=BG)
+        w.transient(root)
+        f = ttk.Frame(w, padding=14)
+        f.pack()
+        try:
+            from PIL import ImageTk
+            cards = wrapped.render_cards(summ)
+        except Exception as ex:
+            dj.log(tr("No pude dibujar las tarjetas (%s); muestro el resumen en texto") % ex)
+            cards = None
+        if not cards:
+            lines = [tr(summ["title"]), "", tr("Música: %s") % wrapped.fmt_hm(summ["music"]), tr("Temas: %d") % summ["tracks"],
+                     tr("Mezclas: %d") % summ["mixes"]]
+            if summ.get("asked"):
+                lines.append(tr("Pedidos: %d") % summ["asked"]["total"])
+            ttk.Label(f, text="\n".join(lines), justify="left").pack(anchor="w")
+            ttk.Button(f, text=tr("Cerrar"), command=w.destroy).pack(anchor="e", pady=(10, 0))
+            return
+        sh = max(420, min(680, root.winfo_screenheight() - 260))
+        sw = int(sh * wrapped.W / wrapped.H)
+        from PIL import Image
+        thumbs = [ImageTk.PhotoImage(c.resize((sw, sh), Image.LANCZOS)) for c in cards]
+        w._thumbs = thumbs
+        pos = {"i": 0}
+        lab = tk.Label(f, image=thumbs[0], bg=BG, bd=0)
+        lab.pack()
+        nav = ttk.Frame(f)
+        nav.pack(fill="x", pady=(8, 0))
+        dots = ttk.Label(nav, text="", foreground=DIM)
+
+        def show(i):
+            pos["i"] = i % len(cards)
+            lab.config(image=thumbs[pos["i"]])
+            dots.config(text="  ".join("●" if k == pos["i"] else "○" for k in range(len(cards))))
+        ttk.Button(nav, text="◀", width=3, command=lambda: show(pos["i"] - 1)).pack(side="left")
+        dots.pack(side="left", expand=True)
+        ttk.Button(nav, text="▶", width=3, command=lambda: show(pos["i"] + 1)).pack(side="right")
+        show(0)
+        base = "Mezclon-resumen-%s" % summ["date"]
+
+        def save(which):
+            img = cards[pos["i"]] if which == "one" else wrapped.join_cards(cards)
+            name = base + ("-%d" % (pos["i"] + 1) if which == "one" else "")
+            path = filedialog.asksaveasfilename(parent=w, defaultextension=".png", initialfile=name + ".png",
+                                                initialdir=last_dir["v"] if os.path.isdir(last_dir["v"]) else None,
+                                                filetypes=[(tr("Imagen PNG"), "*.png")])
+            if not path:
+                return
+            try:
+                img.save(path, "PNG")
+                dj.log(tr("Guardé el resumen en %s") % path)
+            except Exception as ex:
+                messagebox.showerror(tr("Resumen"), tr("No pude guardar la imagen: %s") % ex, parent=w)
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text=tr("Guardar esta tarjeta"), command=lambda: save("one")).pack(side="left")
+        ttk.Button(row, text=tr("Guardar todas"), command=lambda: save("all")).pack(side="left", padx=6)
+        ttk.Button(row, text=tr("Cerrar"), command=w.destroy).pack(side="right")
+        w.bind("<Left>", lambda e: show(pos["i"] - 1))
+        w.bind("<Right>", lambda e: show(pos["i"] + 1))
+        w.focus_set()
+
     def show_numbers():
         s_ = dj.stats
         w = tk.Toplevel(root)
-        w.title("Mis números")
+        w.title(tr("Mis números"))
         w.configure(bg=BG)
         w.resizable(False, False)
         f = ttk.Frame(w, padding=20)
         f.pack()
-        ttk.Label(f, text="Tus números con Mezclón", font=fh1, foreground=ACC).pack(anchor="w")
-        ttk.Label(f, text="desde el %s" % s_.get("since", ""), foreground=DIM).pack(anchor="w", pady=(0, 10))
+        ttk.Label(f, text=tr("Tus números con Mezclón"), font=fh1, foreground=ACC).pack(anchor="w")
+        ttk.Label(f, text=tr("desde el %s") % s_.get("since", ""), foreground=DIM).pack(anchor="w", pady=(0, 10))
         ttk.Label(f, text=fmt_minutes(s_["seconds"]), font=fh1).pack(anchor="w")
-        ttk.Label(f, text="de música sonando en total", foreground=DIM).pack(anchor="w", pady=(0, 8))
-        for txt in ("%d sesiones" % s_["sessions"], "%d temas mezclados" % s_["tracks"],
-                    "%d pedidos de invitados que sonaron" % s_["requests"],
-                    "Sesión más larga: %s" % fmt_minutes(s_["longest"])):
+        ttk.Label(f, text=tr("de música sonando en total"), foreground=DIM).pack(anchor="w", pady=(0, 8))
+        for txt in (tr("%d sesiones") % s_["sessions"], tr("%d temas mezclados") % s_["tracks"],
+                    tr("%d pedidos de invitados que sonaron") % s_["requests"],
+                    tr("Sesión más larga: %s") % fmt_minutes(s_["longest"])):
             ttk.Label(f, text=txt).pack(anchor="w")
         gs_ = sorted(s_["genres"].items(), key=lambda kv: -kv[1])[:3]
         if gs_:
-            ttk.Label(f, text="Lo que más pasaste", font=fh2, foreground=ACC2).pack(anchor="w", pady=(10, 2))
+            ttk.Label(f, text=tr("Lo que más pasaste"), font=fh2, foreground=ACC2).pack(anchor="w", pady=(10, 2))
             for k, v in gs_:
-                ttk.Label(f, text="%s · %s" % (genre_label(k), fmt_minutes(v))).pack(anchor="w")
-        ttk.Label(f, text="Se suma solo y se guarda entre sesiones y actualizaciones.", foreground=DIM).pack(anchor="w", pady=(10, 8))
-        ttk.Button(f, text="Cerrar", command=w.destroy).pack(anchor="e")
+                ttk.Label(f, text=tr("%s · %s") % (genre_label(k), fmt_minutes(v))).pack(anchor="w")
+        ttk.Label(f, text=tr("Se suma solo y se guarda entre sesiones y actualizaciones."), foreground=DIM).pack(anchor="w", pady=(10, 8))
+        brow = ttk.Frame(f)
+        brow.pack(fill="x")
+        last = wrapped.load_last()
+        if wrapped.has_summary(last):
+            ttk.Button(brow, text=tr("Ver la última sesión"), command=lambda: (w.destroy(), show_wrapped(last))).pack(side="left")
+        ttk.Button(brow, text=tr("Cerrar"), command=w.destroy).pack(side="right")
 
     def show_about():
         """Pantalla «Acerca de»: quién lo hizo, versión y licencia."""
         if party["on"]:
             return
         w = tk.Toplevel(root)
-        w.title("Acerca de " + APP_NAME)
+        w.title(tr("Acerca de ") + APP_NAME)
         w.configure(bg=BG)
         w.resizable(False, False)
         w.transient(root)
@@ -1118,12 +1217,12 @@ def run_gui():
             pass
         name = tk.Frame(w, bg=BG)
         name.pack()
-        for t, c in (("Mezcl", TXT), ("ó", ACC), ("n", ACC2)):
+        for t, c in (("Mezcl", TXT), (tr("ó"), ACC), ("n", ACC2)):
             tk.Label(name, text=t, fg=c, bg=BG, font=("TkDefaultFont", 22, "bold"), padx=0).pack(side="left")
-        tk.Label(w, text="El DJ que mezcla solo", fg=DIM, bg=BG).pack()
-        tk.Label(w, text="Versión %s" % __version__, fg=TXT, bg=BG).pack(pady=(10, 0))
-        tk.Label(w, text="Creado por Nzzo", fg=ACC, bg=BG, font=("TkDefaultFont", 12, "bold")).pack(pady=(8, 0))
-        tk.Label(w, text="© 2026 Nzzo · Licencia PolyForm Noncommercial 1.0.0\nUso no comercial.", fg=DIM, bg=BG,
+        tk.Label(w, text=tr("El DJ que mezcla solo"), fg=DIM, bg=BG).pack()
+        tk.Label(w, text=tr("Versión %s") % __version__, fg=TXT, bg=BG).pack(pady=(10, 0))
+        tk.Label(w, text=tr("Creado por Nzzo"), fg=ACC, bg=BG, font=("TkDefaultFont", 12, "bold")).pack(pady=(8, 0))
+        tk.Label(w, text=tr("© 2026 Nzzo · Licencia PolyForm Noncommercial 1.0.0\nUso no comercial."), fg=DIM, bg=BG,
                  justify="center").pack(pady=(6, 2))
         lic_ok = license_status()[0] == "ok"
         tk.Label(w, text=license_line(), fg=DIM if lic_ok else T("#ff8a8a"), bg=BG, wraplength=330,
@@ -1134,7 +1233,7 @@ def run_gui():
         bt.pack(pady=(0, 16))
 
         def verify():
-            verl.config(text="Verificando…", fg=DIM)
+            verl.config(text=tr("Verificando…"), fg=DIM)
 
             def work():
                 st, txt = verify_copy()
@@ -1144,13 +1243,13 @@ def run_gui():
                 except Exception:
                     pass
             threading.Thread(target=work, daemon=True).start()
-        ttk.Button(bt, text="Verificar esta copia", command=verify).pack(side="left", padx=4)
+        ttk.Button(bt, text=tr("Verificar esta copia"), command=verify).pack(side="left", padx=4)
 
         def open_site():
             import webbrowser
             webbrowser.open("https://github.com/" + GITHUB_REPO)
-        ttk.Button(bt, text="Página del proyecto", command=open_site).pack(side="left", padx=4)
-        ttk.Button(bt, text="Cerrar", style="Accent.TButton", command=w.destroy).pack(side="left", padx=4)
+        ttk.Button(bt, text=tr("Página del proyecto"), command=open_site).pack(side="left", padx=4)
+        ttk.Button(bt, text=tr("Cerrar"), style="Accent.TButton", command=w.destroy).pack(side="left", padx=4)
         w.update_idletasks()
         w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - w.winfo_width()) // 2,
                                root.winfo_rooty() + (root.winfo_height() - w.winfo_height()) // 3))
@@ -1168,11 +1267,11 @@ def run_gui():
             refresh_cache()
             mid.pack_forget()
             setf.pack(fill="both", expand=True, padx=10, pady=4)
-            cfgbtn.config(text="← Volver")
+            cfgbtn.config(text=tr("← Volver"))
         else:
             setf.pack_forget()
             mid.pack(fill="both", expand=True, padx=10, pady=4)
-            cfgbtn.config(text="⚙ Configuración")
+            cfgbtn.config(text=tr("⚙ Configuración"))
 
     # ---------- dibujo de la mesa
     vu = [[0.0, 0.0], [0.0, 0.0]]     # nivel suavizado [izquierda, derecha] de cada deck
@@ -1196,7 +1295,7 @@ def run_gui():
         for k in range(10):                # degradé sutil del color del deck en la parte de arriba
             gx.create_rectangle(x0 + 1, 10 + k * 6, x0 + 349, 16 + k * 6, fill=blend(col, M["panel"], 0.86 + 0.14 * k / 10), outline="")
         gx.create_rectangle(x0, 8, x0 + 350, 10, fill=col, outline="")
-        gx.create_text(X(12), 22, text="DECK %d" % (side + 1), fill=col, anchor=an,
+        gx.create_text(X(12), 22, text=tr("DECK %d") % (side + 1), fill=col, anchor=an,
                        font=("TkDefaultFont", 9, "bold"))
         cx, cy, R = X(120), 156, 92
         gx.create_oval(cx - R, cy - R, cx + R, cy + R, fill="#0a0b0f", outline="#2a2f3d", width=2)
@@ -1204,7 +1303,7 @@ def run_gui():
             gx.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline="#171a22")
         if deck is None:
             gx.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill=M["off"], outline="")
-            gx.create_text(cx, cy, text="vacío", fill=M["dim"])
+            gx.create_text(cx, cy, text=tr("vacío"), fill=M["dim"])
             vu[side] = [v * 0.8 for v in vu[side]]
             return
         playing = not (role == "nxt" and (eng.trans is None or eng.trans.tf < 0))
@@ -1218,12 +1317,12 @@ def run_gui():
         gx.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill="#101218", outline="")
         i = deck.t.info
         title = deck.t.entry.title
-        gx.create_text(X(12), 40, text=(title[:44] + "…") if len(title) > 45 else title, fill=M["txt"],
+        gx.create_text(X(12), 40, text=(title[:44] + tr("…")) if len(title) > 45 else title, fill=M["txt"],
                        anchor=an, font=("TkDefaultFont", 10, "bold"))
         bpm = i.bpm * max(deck.rate, 0.0)
         tx = X(250)
         gx.create_text(tx, 86, text="%.1f" % bpm, fill=col, font=("TkDefaultFont", 26, "bold"))
-        gx.create_text(tx, 112, text="BPM", fill=M["dim"], font=("TkDefaultFont", 8))
+        gx.create_text(tx, 112, text=tr("BPM"), fill=M["dim"], font=("TkDefaultFont", 8))
         pitch = (deck.rate - 1) * 100
         gx.create_text(tx, 132, text="%+.1f %%" % pitch, fill=M["txt"], font=("TkDefaultFont", 10))
         gx.create_text(tx, 154, text="%s / %s" % (fmt(deck.pos / SR), fmt(i.dur)), fill=M["dim"])
@@ -1263,9 +1362,9 @@ def run_gui():
         # mixer
         mx = 450
         gx.create_rectangle(374, 8, 526, 292, fill=M["mixer"], outline=M["edge"])
-        name = tele.get("move", "")
+        name = tr(tele.get("move", ""))
         recent = time.time() - tele.get("move_t", 0) < 10 or eng.trans is not None
-        label, lcol = (name, M["warn"]) if (name and recent) else ("MESA LISTA", M["dim"])
+        label, lcol = (name, M["warn"]) if (name and recent) else (tr("MESA LISTA"), M["dim"])
         if dj.paused:
             label, lcol = "PAUSA", M["hot"]
         gx.create_text(mx, 26, text=label, fill=lcol,
@@ -1286,7 +1385,7 @@ def run_gui():
         hx = 396 + 108 * pos
         gx.create_rectangle(hx - 8, 244, hx + 8, 272, fill=M["fader"], outline=M["fader_edge"])
         gx.create_line(hx, 246, hx, 270, fill="#10121a", width=2)
-        gx.create_text(mx, 282, text="CROSSFADER", fill=M["dim"], font=("TkDefaultFont", 7))
+        gx.create_text(mx, 282, text=tr("CROSSFADER"), fill=M["dim"], font=("TkDefaultFont", 7))
 
     def refresh_table():
         try:
@@ -1296,7 +1395,7 @@ def run_gui():
         root.after(40, refresh_table)
 
     def refresh_list():
-        pbtn.config(text="▶ Reanudar" if dj.paused else "⏸ Pausar")
+        pbtn.config(text=tr("▶ Reanudar") if dj.paused else tr("⏸ Pausar"))
         sync_list()
         eng = dj.engine
         try:
@@ -1321,38 +1420,38 @@ def run_gui():
         msg = dj.message if time.time() - dj.message_t < 8 else ""
         if cur and not msg:
             if eng.trans is not None:
-                msg = "Mezclando con: " + eng.nxt.t.entry.title
+                msg = tr("Mezclando con: ") + eng.nxt.t.entry.title
             elif eng.nxt is not None and eng.plan is not None:
-                msg = "Siguiente: %s  ·  %s en %s" % (eng.nxt.t.entry.title, MOVES[eng.plan.move]["nombre"].title(),
+                msg = tr("Siguiente: %s  ·  %s en %s") % (eng.nxt.t.entry.title, tr(MOVES[eng.plan.move]["nombre"]).title(),
                                                      fmt((eng.plan.mix_src - cur.pos) / SR / max(cur.rate, 0.1)))
         if dj.rec.active:
             recbtn.config(text="■ %s" % fmt(dj.rec.seconds))
-            msg = ("● REC  " + msg) if msg else "● Grabando el set..."
+            msg = (tr("● REC  ") + msg) if msg else tr("● Grabando el set...")
         else:
-            recbtn.config(text="● Grabar")
+            recbtn.config(text=tr("● Grabar"))
         if party["on"]:
-            msg = "🔒 MODO FIESTA  " + msg
+            msg = tr("🔒 MODO FIESTA  ") + msg
         if dj.panic_on:
-            msg = "⏸ PAUSA DE EMERGENCIA  (Ctrl+P o desde el celular para volver)"
+            msg = tr("⏸ PAUSA DE EMERGENCIA  (Ctrl+P o desde el celular para volver)")
         status.config(text=msg)
         root.after(300, refresh_list)
 
     def row_vals(e):
         mark = ("★ " if e.fav else "") + ("👥 " if e.guest else "") + ("🔇 " if e.muted else "")
-        title = mark + e.title + (" · pidió %s" % e.who if e.guest and e.who else "")
-        st_ = e.status
+        title = mark + e.title + (tr(" · pidió %s") % e.who if e.guest and e.who else "")
+        st_ = tr(e.status)
         if e in dj.queue and st_ in ("listo", "tocada"):
-            st_ = "en fila #%d" % (dj.queue.index(e) + 1)
+            st_ = tr("en fila #%d") % (dj.queue.index(e) + 1)
         elif e.muted:
-            st_ = "silenciada"
-        return (title, PROFILES[e.genre]["nombre"] if e.info else "", "%.1f" % e.info.bpm if e.info else "", st_)
+            st_ = tr("silenciada")
+        return (title, genre_label(e.genre) if e.info else "", "%.1f" % e.info.bpm if e.info else "", st_)
 
     def sort_key(e):
         c = sortst["col"]
         if c == "t":
             return e.title.lower()
         if c == "g":
-            return (PROFILES[e.genre]["nombre"] if e.info else "~").lower()
+            return (genre_label(e.genre) if e.info else "~").lower()
         if c == "b":
             return e.info.bpm if e.info else 9999.0
         order = ["sonando", "siguiente", "listo", "en cola", "tocada", "error"]
@@ -1431,9 +1530,9 @@ def run_gui():
                         party["saved"].append(w)
                 except Exception:
                     pass
-            partybtn.config(text="🔓 Mantené 3 s")
+            partybtn.config(text=tr("🔓 Mantené 3 s"))
             ok = keep_awake(True)
-            dj.log("Modo fiesta activo: controles bloqueados" + (" y equipo sin suspender" if ok else ""))
+            dj.log(tr("Modo fiesta activo: controles bloqueados") + (tr(" y equipo sin suspender") if ok else ""))
         else:
             for w in party["saved"]:
                 try:
@@ -1441,9 +1540,9 @@ def run_gui():
                 except Exception:
                     pass
             party["saved"] = []
-            partybtn.config(text="🔒 Modo fiesta")
+            partybtn.config(text=tr("🔒 Modo fiesta"))
             keep_awake(False)
-            dj.log("Modo fiesta terminado")
+            dj.log(tr("Modo fiesta terminado"))
 
     def party_click():
         if party["swallow"]:                 # al soltar el botón después de desbloquear, no se vuelve a bloquear
@@ -1466,7 +1565,7 @@ def run_gui():
             party["swallow"] = True
             set_party(False)
             return
-        partybtn.config(text="🔓 Seguí… %d" % math.ceil(left))
+        partybtn.config(text=tr("🔓 Seguí… %d") % math.ceil(left))
         party["after"] = root.after(150, party_tick)
 
     def party_release(ev):
@@ -1477,17 +1576,17 @@ def run_gui():
             root.after_cancel(party["after"])
             party["after"] = None
         if party["on"]:
-            partybtn.config(text="🔓 Mantené 3 s")
+            partybtn.config(text=tr("🔓 Mantené 3 s"))
 
     partybtn.bind("<ButtonPress-1>", party_press, add="+")
     partybtn.bind("<ButtonRelease-1>", party_release, add="+")
 
     # ---- atajos de teclado (no funcionan en modo fiesta ni mientras escribís en una casilla)
-    SHORTCUTS = [("Espacio", "Pausar / reanudar"), ("N", "Mezclar ya"), ("S", "Saltar el próximo (el DJ elige otro)"),
-                 ("F", "Favorito (★) en la selección"), ("M", "Silenciar / volver a sonar la selección"),
-                 ("Intro", "Tocar a continuación el tema elegido"), ("Ctrl + F", "Buscar en la lista"),
-                 ("Ctrl + ↑ / ↓", "Subir / bajar el volumen"), ("Ctrl + P", "Pausa de emergencia (baja a cero y pausa)"),
-                 ("Supr", "Quitar de la lista"), ("F11", "Pantalla completa"), ("F1", "Esta ayuda")]
+    SHORTCUTS = [("Espacio", tr("Pausar / reanudar")), ("N", tr("Mezclar ya")), ("S", tr("Saltar el próximo (el DJ elige otro)")),
+                 ("F", tr("Favorito (★) en la selección")), ("M", tr("Silenciar / volver a sonar la selección")),
+                 ("Intro", tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar en la lista")),
+                 (tr("Ctrl + ↑ / ↓"), tr("Subir / bajar el volumen")), (tr("Ctrl + P"), tr("Pausa de emergencia (baja a cero y pausa)")),
+                 ("Supr", tr("Quitar de la lista")), ("F11", tr("Pantalla completa")), ("F1", tr("Esta ayuda"))]
 
     def typing():
         w = root.focus_get()
@@ -1505,7 +1604,7 @@ def run_gui():
         dj.set_volume(dj.engine.volume + d)
 
     def show_keys():
-        messagebox.showinfo("Atajos de teclado", "\n".join("%-14s %s" % kv for kv in SHORTCUTS))
+        messagebox.showinfo(tr("Atajos de teclado"), "\n".join("%-14s %s" % kv for kv in SHORTCUTS))
 
     root.bind("<space>", key(lambda: dj.pause()))
     root.bind("<n>", key(lambda: dj.mix_now()))
@@ -1537,7 +1636,7 @@ def run_gui():
         if folders or files:
             dj.log(dj._summary(n, sk))
         else:
-            dj.log("Eso no parece música: arrastrá archivos de audio o carpetas")
+            dj.log(tr("Eso no parece música: arrastrá archivos de audio o carpetas"))
 
     if DND_FILES is not None:
         try:
@@ -1549,7 +1648,7 @@ def run_gui():
 
     def on_close():
         if party["on"]:
-            dj.log("Modo fiesta activo: mantené apretado el botón 3 segundos para salir")
+            dj.log(tr("Modo fiesta activo: mantené apretado el botón 3 segundos para salir"))
             return
         dj.stop()
         save_stats(dj.stats)

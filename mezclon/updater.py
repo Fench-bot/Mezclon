@@ -8,6 +8,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 
+from .i18n import tr
 from .constants import DATA_DIR
 from .libs import ACTIVE_LIBS, LIBS, LIBS_DIR, _bundled_version, _lib_entries, is_stable, ver_tuple
 from .util import read_json, write_json
@@ -65,7 +66,7 @@ def _download(url, dest, sha256=None, timeout=60, progress=None):
                 progress(min(1.0, last))
     if sha256 and h.hexdigest().lower() != sha256.lower():
         os.remove(part)
-        raise RuntimeError("La descarga no coincide con su huella SHA-256")
+        raise RuntimeError(tr("La descarga no coincide con su huella SHA-256"))
     os.replace(part, dest)
     return h.hexdigest()
 
@@ -75,7 +76,7 @@ def _safe_extract(zf, dest):
     for m in zf.namelist():
         target = os.path.realpath(os.path.join(dest, m))
         if target != root and not target.startswith(root + os.sep):
-            raise RuntimeError("Archivo con ruta sospechosa en el zip: " + m)
+            raise RuntimeError(tr("Archivo con ruta sospechosa en el zip: ") + m)
     zf.extractall(dest)
 
 
@@ -214,7 +215,7 @@ def find_updates():
         try:
             app = fa.result()
         except Exception as ex_:
-            errs.append("Mezclón: %s" % str(ex_)[:50])
+            errs.append(tr("Mezclón: %s") % str(ex_)[:50])
     return {"app": app, "libs": libs, "errors": errs}
 
 
@@ -225,7 +226,7 @@ def can_self_install():
 def describe_updates(u):
     lines = []
     if u["app"]:
-        lines.append("Mezclón %s (ahora tenés la %s)" % (u["app"][0], __version__))
+        lines.append(tr("Mezclón %s (ahora tenés la %s)") % (u["app"][0], __version__))
     for l in u["libs"]:
         lines.append("%s %s (ahora %s)" % (l["name"], l["new"], l["cur"]))
     return lines
@@ -256,8 +257,8 @@ def stage_libs(libs, log=lambda m: None, prog=None):
     os.makedirs(trial)
     try:
         for l in libs:
-            log("Descargando %s %s..." % (l["name"], l["new"]))
-            pf = prog.step(1, "Descargando %s %s" % (l["name"], l["new"]))
+            log(tr("Descargando %s %s...") % (l["name"], l["new"]))
+            pf = prog.step(1, tr("Descargando %s %s") % (l["name"], l["new"]))
             whl = os.path.join(UPDATE_DIR, l["filename"])
             _download(l["url"], whl, l["sha256"], timeout=180, progress=pf)
             dest = os.path.join(trial, "%s-%s" % (l["mod"], l["new"]))
@@ -267,9 +268,9 @@ def stage_libs(libs, log=lambda m: None, prog=None):
             finally:
                 os.remove(whl)
             if not (os.path.isdir(os.path.join(dest, l["mod"])) or os.path.isfile(os.path.join(dest, l["mod"] + ".py"))):
-                raise RuntimeError("El paquete de %s descargado está incompleto" % l["name"])
-        log("Probando las librerías nuevas...")
-        prog.step(1, "Probando las librerías nuevas")
+                raise RuntimeError(tr("El paquete de %s descargado está incompleto") % l["name"])
+        log(tr("Probando las librerías nuevas..."))
+        prog.step(1, tr("Probando las librerías nuevas"))
         out = os.path.join(UPDATE_DIR, "prueba.txt")
         cmd = [sys.executable, "--selftest", out] if is_frozen() else [sys.executable, LAUNCHER, "--selftest", out]
         env = dict(os.environ, MEZCLON_LIBS_TRY=trial)
@@ -282,7 +283,7 @@ def stage_libs(libs, log=lambda m: None, prog=None):
         if rc != 0:
             bad = _rejected() | {"%s-%s" % (l["name"], l["new"]) for l in libs}
             write_json(os.path.join(UPDATE_DIR, "rechazadas.json"), sorted(bad))
-            raise RuntimeError("Las librerías nuevas no pasaron la prueba; sigo con las actuales")
+            raise RuntimeError(tr("Las librerías nuevas no pasaron la prueba; sigo con las actuales"))
         os.makedirs(LIBS_DIR, exist_ok=True)
         write_json(os.path.join(LIBS_DIR, "meta.json"), {"app": __version__})
         for l in libs:
@@ -300,12 +301,12 @@ def stage_app_update(ver, assets, prog=None):
     """Descarga el zip del Release, verifica su SHA-256 contra SHA256SUMS.txt y lo extrae. Devuelve (carpeta_archivos, carpeta_trabajo)."""
     import zipfile
     if ZIP_NAME not in assets or "SHA256SUMS.txt" not in assets:
-        raise RuntimeError("El Release %s no trae el zip y su SHA256SUMS.txt" % ver)
+        raise RuntimeError(tr("El Release %s no trae el zip y su SHA256SUMS.txt") % ver)
     prog = prog or Progress(None, 1.0)
     d = os.path.join(UPDATE_DIR, ver)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
-    prog.step(0.3, "Verificando la versión %s" % ver)
+    prog.step(0.3, tr("Verificando la versión %s") % ver)
     sums = os.path.join(d, "SHA256SUMS.txt")
     _download(assets["SHA256SUMS.txt"], sums)
     want = None
@@ -316,15 +317,15 @@ def stage_app_update(ver, assets, prog=None):
         if len(parts) >= 2 and parts[-1].lstrip("*") == ZIP_NAME:
             want = parts[0]
     if not want:
-        raise RuntimeError("SHA256SUMS.txt no incluye " + ZIP_NAME)
+        raise RuntimeError(tr("SHA256SUMS.txt no incluye ") + ZIP_NAME)
     zp = os.path.join(d, ZIP_NAME)
-    _download(assets[ZIP_NAME], zp, want, timeout=300, progress=prog.step(4.7, "Descargando Mezclón %s" % ver))
-    prog.step(1.0, "Instalando los archivos nuevos")
+    _download(assets[ZIP_NAME], zp, want, timeout=300, progress=prog.step(4.7, tr("Descargando Mezclón %s") % ver))
+    prog.step(1.0, tr("Instalando los archivos nuevos"))
     files = os.path.join(d, "files")
     with zipfile.ZipFile(zp) as z:
         _safe_extract(z, files)
     if not os.path.isfile(os.path.join(files, "Mezclon.exe")):
-        raise RuntimeError("El zip descargado no trae Mezclon.exe")
+        raise RuntimeError(tr("El zip descargado no trae Mezclon.exe"))
     os.remove(zp)
     return files, d
 
@@ -338,19 +339,27 @@ def prepare_updates(u, log=lambda m: None, progress=None):
         stage_libs(u["libs"], log, prog)
     stage = None
     if app:
-        log("Descargando Mezclón %s..." % u["app"][0])
+        log(tr("Descargando Mezclón %s...") % u["app"][0])
         stage = stage_app_update(u["app"][0], u["app"][1], prog)
     if progress:
         progress(1.0, "Listo")
     return stage
 
 
+# Windows: CREATE_NO_WINDOW (sin ventana) + CREATE_NEW_PROCESS_GROUP (sigue vivo cuando Mezclón se cierra).
+# OJO: NO usar DETACHED_PROCESS junto con cmd.exe: cmd se abre en una consola nueva y visible (la ventana negra).
+WIN_HIDDEN = 0x08000000 | 0x00000200
+
+
 def write_update_script(src_files, dst_dir, work_dir, relaunch=None):
     """Script de Windows que espera a que Mezclón se cierre, copia los archivos nuevos encima (sin borrar nada),
-    limpia y vuelve a abrir el programa."""
+    limpia y vuelve a abrir el programa. Corre oculto: no muestra ninguna ventana."""
     bat = os.path.join(UPDATE_DIR, "instalar_actualizacion.bat")
     log = os.path.join(UPDATE_DIR, "actualizacion.log")
-    txt = "@echo off\r\ntimeout /t 2 /nobreak >nul\r\n"
+    txt = ("@echo off\r\n"
+           "REM Mezclon %s - instalador de actualizaciones (codigo abierto: mezclon/updater.py, write_update_script).\r\n"
+           "REM Solo copia los archivos descargados sobre el programa y lo vuelve a abrir. No toca nada mas.\r\n"
+           "ping -n 3 127.0.0.1 >nul\r\n") % __version__       # espera ~2 s a que se cierre (timeout falla sin teclado)
     if src_files:
         txt += ("robocopy \"%s\" \"%s\" /E /R:30 /W:2 /NFL /NDL /NJH /NJS /NP >nul\r\n"
                 "if errorlevel 8 (\r\n  echo %%date%% %%time%% error al copiar la actualizacion >> \"%s\"\r\n  goto :abrir\r\n)\r\n"
@@ -371,7 +380,7 @@ def restart_program(stage=None):
     cmd += extra + (["--updated"] if stage else [])
     if os.name == "nt":
         bat = write_update_script(stage[0] if stage else None, install_dir(), stage[1] if stage else None, cmd)
-        subprocess.Popen(["cmd", "/c", bat], creationflags=0x00000008 | 0x08000000, close_fds=True,
+        subprocess.Popen(["cmd", "/c", bat], creationflags=WIN_HIDDEN, close_fds=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         subprocess.Popen(["sh", "-c", 'sleep 2; exec "$@"', "sh"] + cmd, start_new_session=True,
@@ -384,23 +393,23 @@ def verify_copy():
     from urllib.parse import quote
     from .legal import EXE_NAME, sha256_file
     if not is_frozen():
-        return "na", "Estás usando el código fuente, no el .exe oficial: no hay huella para comparar."
+        return "na", tr("Estás usando el código fuente, no el .exe oficial: no hay huella para comparar.")
     try:
         mine = sha256_file(sys.executable)
     except OSError as ex:
-        return "na", "No pude leer el programa: %s" % str(ex)[:60]
+        return "na", tr("No pude leer el programa: %s") % str(ex)[:60]
     url = "%s/%s/releases/download/v%s/SHA256SUMS.txt" % (WEB_BASE, GITHUB_REPO, quote(__version__))
     try:
         txt = _get_text(url, timeout=10)
     except Exception as ex:
-        return "na", "No pude consultar la huella oficial (¿hay internet?): %s" % str(ex)[:60]
+        return "na", tr("No pude consultar la huella oficial (¿hay internet?): %s") % str(ex)[:60]
     want = None
     for line in txt.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[-1].lstrip("*") == EXE_NAME:
             want = parts[0].lower()
     if not want:
-        return "na", "Esa versión no publicó la huella del programa."
+        return "na", tr("Esa versión no publicó la huella del programa.")
     if want == mine.lower():
-        return "ok", "Es la copia oficial de la versión %s (huella %s…)." % (__version__, mine[:12])
-    return "mal", "Esta copia NO coincide con la oficial de la versión %s: fue modificada o está dañada. Bajala de la página del proyecto." % __version__
+        return "ok", tr("Es la copia oficial de la versión %s (huella %s…).") % (__version__, mine[:12])
+    return "mal", tr("Esta copia NO coincide con la oficial de la versión %s: fue modificada o está dañada. Bajala de la página del proyecto.") % __version__

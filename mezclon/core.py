@@ -6,6 +6,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 
+from .i18n import tr
 from . import guests
 from .analysis import analyze, key_cost
 from .constants import DATA_DIR, SR
@@ -17,6 +18,7 @@ from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_gen
 from .recorder import Recorder
 from .remote import Remote
 from .stats import new_stats
+from .wrapped import SessionLog, has_summary, save_last
 from .util import fmt
 
 PICK_POOL = 4               # el próximo tema se sortea entre los 4 que mejor mezclan...
@@ -67,6 +69,10 @@ class DJ:
         self.queue = []               # temas que el anfitrión puso en fila: suenan primero y en este orden
         self.guests_open = True       # los invitados pueden pedir (el anfitrión lo cierra desde el celular)
         self.guest_msg = ""           # mensaje que ven los invitados
+        self.name_required = True     # ¿los invitados tienen que poner su nombre?
+        self.sess = None              # registro de la sesión en curso (para el resumen al detener)
+        self.last_summary = None      # resumen de la última sesión que terminó
+        self._move_t = 0.0
         self.panic_on = False         # pausa de emergencia puesta
         self._panic_vol = None
         self.stats = new_stats()      # contador de reproducción (la ventana lo carga y lo guarda)
@@ -84,11 +90,11 @@ class DJ:
 
     # -- agregar material
     def _summary(self, added, skipped):
-        msg = "Ninguna canción nueva" if added == 0 else ("1 canción agregada" if added == 1 else "%d canciones agregadas" % added)
+        msg = tr("Ninguna canción nueva") if added == 0 else (tr("1 canción agregada") if added == 1 else "%d canciones agregadas" % added)
         if skipped:
-            names = ", ".join("«%s»" % t[:28] for t in skipped[:3])
-            more = " y %d más" % (len(skipped) - 3) if len(skipped) > 3 else ""
-            msg += " · %d %s (%s%s)" % (len(skipped), "repetida omitida" if len(skipped) == 1 else "repetidas omitidas",
+            names = ", ".join(tr("«%s»") % t[:28] for t in skipped[:3])
+            more = tr(" y %d más") % (len(skipped) - 3) if len(skipped) > 3 else ""
+            msg += tr(" · %d %s (%s%s)") % (len(skipped), tr("repetida omitida") if len(skipped) == 1 else tr("repetidas omitidas"),
                                       names, more)
         return msg
 
@@ -129,14 +135,14 @@ class DJ:
         if kind and whole:
             threading.Thread(target=self._add_playlist, args=(url,), daemon=True).start()
         elif not self._add(Entry(url, url, guess_genre(url), is_url=True)):
-            self.log("Ese video ya está en la lista, lo omito")
+            self.log(tr("Ese video ya está en la lista, lo omito"))
 
     def _add_playlist(self, url):
         try:
-            self.log("Leyendo la playlist de YouTube...")
+            self.log(tr("Leyendo la playlist de YouTube..."))
             title, items = expand_playlist(url)
             if not items:
-                self.log("La playlist está vacía o es privada.")
+                self.log(tr("La playlist está vacía o es privada."))
                 return
             g = guess_genre(title)
             added, skipped = 0, []
@@ -145,9 +151,9 @@ class DJ:
                     added += 1
                 else:
                     skipped.append(t)
-            self.log("Playlist «%s»: %s" % (title[:40], self._summary(added, skipped)))
+            self.log(tr("Playlist «%s»: %s") % (title[:40], self._summary(added, skipped)))
         except Exception as ex:
-            self.log("No pude leer la playlist: %s" % ex)
+            self.log(tr("No pude leer la playlist: %s") % ex)
 
     def clear(self):
         self.stop()
@@ -201,7 +207,7 @@ class DJ:
             if self._in_use(victim):
                 return
         self._drop(victim)
-        self.log("«%s» suena igual que «%s»: la omito" % (victim.title[:32], keep.title[:32]))
+        self.log(tr("«%s» suena igual que «%s»: la omito") % (victim.title[:32], keep.title[:32]))
 
     def remove_entries(self, entries):
         """Saca canciones de la lista. Si está sonando, el DJ pasa a la siguiente; si ya se está mezclando, se quita cuando termine."""
@@ -214,7 +220,7 @@ class DJ:
                 cur = eng.cur.t.entry if eng.cur is not None else None
                 nxt = eng.nxt.t.entry if eng.nxt is not None else None
                 if e is nxt and eng.trans is not None:
-                    self.log("«%s» ya se está mezclando: eliminala cuando suene" % e.title[:40])
+                    self.log(tr("«%s» ya se está mezclando: eliminala cuando suene") % e.title[:40])
                     continue
                 if e is nxt:
                     eng.nxt, eng.plan = None, None          # el DJ elige otra
@@ -226,7 +232,7 @@ class DJ:
             self._drop(e)
             removed, last = removed + 1, e.title
         if removed:
-            self.log("«%s» eliminada de la lista" % last[:40] if removed == 1 else "%d canciones eliminadas de la lista" % removed)
+            self.log(tr("«%s» eliminada de la lista") % last[:40] if removed == 1 else "%d canciones eliminadas de la lista" % removed)
         return removed
 
     def session_genre(self):
@@ -267,7 +273,7 @@ class DJ:
                 other = self._dup_of(e)          # ahora que se conoce el título real
                 if other is not None:
                     self._drop(e)
-                    self.log("«%s» ya está en la lista, la omito" % e.title[:40])
+                    self.log(tr("«%s» ya está en la lista, la omito") % e.title[:40])
                     return
             if self.clean and e.vid and e.cuts is None:
                 e.status = "revisando video"
@@ -287,11 +293,11 @@ class DJ:
             e.status = "listo"
             i = e.info
             if self.clean and (i.trim_lead > 3 or i.trim_tail > 3 or e.cuts_used):
-                self.log("«%s»: limpiado (intro %s, final %s%s)" % (
-                    e.title[:40], fmt(i.trim_lead), fmt(i.trim_tail), ", partes no musicales quitadas" if e.cuts_used else ""))
+                self.log(tr("«%s»: limpiado (intro %s, final %s%s)") % (
+                    e.title[:40], fmt(i.trim_lead), fmt(i.trim_tail), tr(", partes no musicales quitadas") if e.cuts_used else ""))
         except Exception as ex:
             e.status = "error"
-            self.log("Error con %s: %s" % (e.title, ex))
+            self.log(tr("Error con %s: %s") % (e.title, ex))
 
     # -- decisiones del DJ
     def pick(self, cur_info):
@@ -373,11 +379,18 @@ class DJ:
                         self.stats["tracks"] += 1
                         self.stats["requests"] += 1 if ce.guest else 0
                         self.stats_dirty = True
+                        if self.sess is not None:
+                            self.sess.track(ce, self.entry_genre(ce), ce.info.bpm if ce.info is not None else 0)
                     self.now = ce
                     self.skip_pending = False
                 self._count_time(ce)
+                mt = eng.tele.get("move_t", 0.0)
+                if mt != self._move_t:                    # empezó una mezcla nueva
+                    self._move_t = mt
+                    if self.sess is not None and self.playing:
+                        self.sess.move(eng.last_move)
                 if self.rec.active and self.rec.failed:
-                    self.log("La grabación se cortó (¿disco lleno?). Guardé lo que se alcanzó a grabar.")
+                    self.log(tr("La grabación se cortó (¿disco lleno?). Guardé lo que se alcanzó a grabar."))
                     self.stop_recording()
                 if self.rec.active:                    # lista de temas del set: se anota cuando empieza a oírse cada uno
                     for en in (ce, eng.nxt.t.entry if (eng.trans is not None and eng.nxt is not None) else None):
@@ -399,7 +412,7 @@ class DJ:
                         self.skip_pending = False
                         eng.skip()
             except Exception as ex:
-                self.log("Error: %s" % ex)
+                self.log(tr("Error: %s") % ex)
 
     def _count_time(self, ce):
         """Contador de minutos: suma el tiempo que de verdad suena música (no pausa, no silencio)."""
@@ -411,6 +424,8 @@ class DJ:
             g = self.entry_genre(ce)
             s["genres"][g] = s["genres"].get(g, 0.0) + dt
             self._sess_secs += dt
+            if self.sess is not None:
+                self.sess.tick(ce, dt)
             s["longest"] = max(s["longest"], self._sess_secs)
             self.stats_dirty = True
 
@@ -420,7 +435,7 @@ class DJ:
             return self._load(e)
         except Exception as ex:
             e.status, e.played = "error", True
-            self.log("No pude abrir %s: %s" % (e.title, ex))
+            self.log(tr("No pude abrir %s: %s") % (e.title, ex))
             return None
 
     def pause(self, v=None):
@@ -437,6 +452,7 @@ class DJ:
             self.stats["sessions"] += 1
             self._sess_secs = 0.0
             self.stats_dirty = True
+            self.sess = SessionLog()
         self.playing = True
         if self.paused:
             self.pause(False)
@@ -457,29 +473,29 @@ class DJ:
                                      skip=self.mix_now, get_genre=self._guest_genre,
                                      remote=Remote(self), track_state=self.track_state,
                                      is_open=lambda: self.guests_open,
-                                     get_message=lambda: self.guest_msg,
+                                     get_message=lambda: self.guest_msg, name_required=lambda: self.name_required,
                                      classify=classify_text, genre_name=genre_label, on_new=self._guest_new)
             gs.start()
         except Exception as ex:
-            self.log("No pude abrir los pedidos de invitados: %s" % ex)
+            self.log(tr("No pude abrir los pedidos de invitados: %s") % ex)
             return
         self.guests_open = True
         self.guest = gs
         keep_awake(True, "invitados")
-        msg = "Pedidos de invitados activos"
+        msg = tr("Pedidos de invitados activos")
         if self.lid_mode:
             ok, m = guests.lid_mode_on(DATA_DIR)
             self.guest_lid = ok
-            msg += " · " + m
+            msg += tr(" · ") + m
         if gs.ip is None:
-            msg += " · no encontré una red local: los celulares no van a poder entrar"
+            msg += tr(" · no encontré una red local: los celulares no van a poder entrar")
         self.log(msg)
 
     def stop_guests(self):
         gs, self.guest = self.guest, None
         if gs is not None:
             gs.stop()
-            self.log("Pedidos de invitados cerrados")
+            self.log(tr("Pedidos de invitados cerrados"))
         keep_awake(False, "invitados")
         if self.guest_lid:
             guests.lid_mode_off(DATA_DIR)
@@ -494,25 +510,25 @@ class DJ:
 
     def _guest_genre(self):
         k = self.session_genre()
-        return (None, "") if k == "general" else (k, PROFILES[k]["nombre"])
+        return (None, "") if k == "general" else (k, genre_label(k))
 
     def _guest_new(self, req):
         """Llegó un pedido: aviso en esta compu (la ventana lo recoge) y, si está activado, en el celular."""
         g = req.get("genre_label") or ""
-        self.log("Pedido nuevo: «%s»%s" % (req["title"][:50], " (%s)" % g if g else ""))
+        self.log(tr("Pedido nuevo: «%s»%s") % (req["title"][:50], " (%s)" % g if g else ""))
         if self.notify_host:
             self.guest_alerts.append(req)
         if self.ntfy_on and self.ntfy_topic:
-            txt = "Nuevo pedido: %s%s" % (req["title"][:80], " (%s)" % g if g else "")
+            txt = tr("Nuevo pedido: %s%s") % (req["title"][:80], " (%s)" % g if g else "")
             threading.Thread(target=guests.ntfy_push, args=(self.ntfy_topic, txt), daemon=True).start()
 
     def _guest_approved(self, req):
         e = Entry("https://www.youtube.com/watch?v=" + req["id"], req["title"], None, is_url=True)
         e.guest, e.ggenre, e.who = True, req.get("genre"), req.get("name", "")
         if self._add(e):
-            self.log("Invitados: agregué «%s»" % req["title"][:50])
+            self.log(tr("Invitados: agregué «%s»") % req["title"][:50])
             return e
-        self.log("Invitados: «%s» ya estaba en la lista" % req["title"][:50])
+        self.log(tr("Invitados: «%s» ya estaba en la lista") % req["title"][:50])
         return False
 
     # -- control (lo usan la ventana y el celular de administrador)
@@ -594,11 +610,13 @@ class DJ:
                 return False
             eng.nxt, eng.plan = None, None
         n.status = "listo"
-        self.log("Salté «%s»; el DJ elige otro" % n.title[:40])
+        self.log(tr("Salté «%s»; el DJ elige otro") % n.title[:40])
         return True
 
     def mix_now(self):
         eng = self.engine
+        if self.sess is not None:
+            self.sess.skips += 1
         if eng.nxt is not None and eng.trans is None:
             eng.skip()
         elif eng.cur is not None and eng.trans is None:
@@ -670,24 +688,24 @@ class DJ:
         else:
             ahead += len(self.queue) + sum(1 for x in self.entries if x.guest and not x.played and x.order < e.order
                                            and x is not e and x not in self.queue and not x.removed)
-        return ("en lista", int(round((left + ahead * avg) / 60.0)))
+        return (tr("en lista"), int(round((left + ahead * avg) / 60.0)))
 
     def start_recording(self):
         try:
             path = self.rec.start(self.rec_dir)
             self._rec_seen = set()
             self.engine.rec = self.rec
-            self.log("Grabando el set en %s" % path)
+            self.log(tr("Grabando el set en %s") % path)
         except Exception as ex:
-            self.log("No pude empezar a grabar: %s" % ex)
+            self.log(tr("No pude empezar a grabar: %s") % ex)
 
     def stop_recording(self):
         self.engine.rec = None
         path = self.rec.stop()
         if path:
-            self.log("Set guardado: %s" % path)
+            self.log(tr("Set guardado: %s") % path)
             if self.rec.dropped:
-                self.log("Ojo: el disco se atrasó y se perdieron %d fragmentos de audio en la grabación" % self.rec.dropped)
+                self.log(tr("Ojo: el disco se atrasó y se perdieron %d fragmentos de audio en la grabación") % self.rec.dropped)
         return path
 
     def save_entries(self, entries, folder):
@@ -697,7 +715,7 @@ class DJ:
         try:
             os.makedirs(folder, exist_ok=True)
         except Exception as ex:
-            self.log("No pude usar esa carpeta: %s" % ex)
+            self.log(tr("No pude usar esa carpeta: %s") % ex)
             return
         ok = ya = pend = 0
         size = 0
@@ -710,25 +728,43 @@ class DJ:
                 ya += 1
                 continue
             try:
-                self.log("Guardando %d de %d: %s" % (i, len(entries), e.title[:40]))
+                self.log(tr("Guardando %d de %d: %s") % (i, len(entries), e.title[:40]))
                 dst = save_track(e.path, e.title, e.cuts or None, folder, self.save_quality)
                 size += os.path.getsize(dst)
                 ok += 1
             except Exception as ex:
-                self.log("No pude guardar %s: %s" % (e.title[:40], ex))
+                self.log(tr("No pude guardar %s: %s") % (e.title[:40], ex))
         extra = ""
         if ya:
-            extra += " · %d ya estaban" % ya
+            extra += tr(" · %d ya estaban") % ya
         if pend:
-            extra += " · %d todavía no se descargaron (probá de nuevo en un rato)" % pend
-        self.log("Guardadas %d canciones (%s) en %s%s" % (ok, human(size), folder, extra))
+            extra += tr(" · %d todavía no se descargaron (probá de nuevo en un rato)") % pend
+        self.log(tr("Guardadas %d canciones (%s) en %s%s") % (ok, human(size), folder, extra))
 
     def stop(self):
+        """Detiene la fiesta. Devuelve el resumen de la sesión (o None si fue demasiado corta)."""
+        was = self.playing
         self.playing = False
         self.paused = False
         if self.rec.active:
             self.stop_recording()
+        reqs = None
+        if self.guest is not None:
+            with self.guest.lock:
+                reqs = [dict(q) for q in self.guest.reqs.values()]
         self.stop_guests()
+        summary = None
+        if was and self.sess is not None:
+            try:
+                summary = self.sess.summary(reqs)
+            except Exception as ex:
+                self.log(tr("No pude armar el resumen de la sesión: %s") % ex)
+        self.sess = None
+        if has_summary(summary):
+            self.last_summary = summary
+            save_last(summary)
+        else:
+            summary = None
         self.engine.reset()
         self.output.stop()
         self.queue = []
@@ -738,3 +774,4 @@ class DJ:
                 e.status = "listo"
             e.played = False
         self.now = None
+        return summary

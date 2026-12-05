@@ -7,6 +7,7 @@ from urllib.parse import urlparse, parse_qs
 
 import numpy as np
 
+from .i18n import tr
 from .constants import CACHE
 
 
@@ -29,7 +30,7 @@ def decode(path, sr, ch):
         kw["creationflags"] = 0x08000000  # sin ventana de consola
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     if not p.stdout:
-        raise RuntimeError("No pude decodificar el audio: " + p.stderr.decode("utf8", "ignore")[-200:])
+        raise RuntimeError(tr("No pude decodificar el audio: ") + p.stderr.decode("utf8", "ignore")[-200:])
     a = np.frombuffer(p.stdout, dtype=np.float32)
     a = a[: len(a) // ch * ch]
     return a.copy() if ch == 1 else a.reshape(-1, ch).copy()

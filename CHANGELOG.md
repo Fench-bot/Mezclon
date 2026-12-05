@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.16.0 · Resumen de la noche · 5 de diciembre de 2026
+
+Mezclón ahora te cuenta cómo fue la fiesta, habla inglés y las actualizaciones dejaron de abrir ventanas negras.
+
+- resumen de la sesión: al apretar Detener aparece una ventana con tarjetas (cuánto sonó, qué género pasó más, pedidos de invitados y quién pidió más, mezclas, tempo, el tema más largo) y un título según cómo fue la noche; se guarda como imagen PNG para compartir (una tarjeta o todas juntas). «Mis números» tiene el botón «Ver la última sesión». Se puede apagar en Configuración > General
+- inglés: Configuración > General > Idioma / Language (se aplica al reabrir). Traduce el programa y las páginas del celular (invitados y administrador, que eligen idioma según el celular). Si Windows está en inglés, arranca en inglés; la documentación sigue en español
+- el nombre al pedir ahora es opcional si querés: Configuración > Invitados > «Pedir el nombre a quien pide un tema». Sin nombre, el pedido aparece sin nombre
+- actualizaciones sin ventanas negras: el instalador de la actualización corre oculto (antes se abría una consola vacía). La ventana de progreso explica que solo copia los archivos nuevos del programa, que no instala nada más y que el código es abierto (mezclon/updater.py)
+- arreglo: el resumen guardado se muestra en el idioma elegido en ese momento
+- se agregó Pillow (para dibujar las tarjetas); si faltara, el resumen se muestra en texto
+- pruebas nuevas: resumen, nombre opcional, inglés completo (cada frase tiene traducción, los textos con %d/%s coinciden y el JavaScript traducido es válido) y el instalador de actualizaciones
+
 ## 0.15.1 · 5 de diciembre de 2026
 
 Limpieza, más seguridad y el programa partido en módulos. No cambia cómo se usa, salvo lo que sigue.

@@ -8,6 +8,8 @@ conexiones de redes privadas y cada sesión tiene links nuevos que dejan de serv
 
 Copyright (c) 2026 Nzzo (https://github.com/Fench-bot/mezclon). Licencia PolyForm Noncommercial 1.0.0.
 """
+from . import i18n
+from .i18n import tr
 import os
 import re
 import json
@@ -208,23 +210,23 @@ def _powercfg(*args):
 def lid_mode_on(data_dir):
     """Cierra la tapa = no hacer nada (se restaura con lid_mode_off). Devuelve (ok, mensaje)."""
     if os.name != "nt":
-        return False, "El modo tapa cerrada solo existe en Windows"
+        return False, tr("El modo tapa cerrada solo existe en Windows")
     backup = os.path.join(data_dir, "lid_backup.json")
     try:
         if not os.path.exists(backup):                       # si ya hay copia es que quedó de antes: no la pisamos
             r = _powercfg("/query", "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION")
             vals = parse_power_values(r.stdout)
             if r.returncode != 0 or vals is None:
-                return False, "No pude leer la configuración de la tapa; la dejé como estaba"
+                return False, tr("No pude leer la configuración de la tapa; la dejé como estaba")
             os.makedirs(data_dir, exist_ok=True)
             with open(backup, "w", encoding="utf8") as f:
                 json.dump({"ac": vals[0], "dc": vals[1]}, f)
         for cmd in ("/setacvalueindex", "/setdcvalueindex"):
             _powercfg(cmd, "SCHEME_CURRENT", "SUB_BUTTONS", "LIDACTION", "0")
         _powercfg("/setactive", "SCHEME_CURRENT")
-        return True, "Tapa cerrada sin suspender: activado"
+        return True, tr("Tapa cerrada sin suspender: activado")
     except Exception as ex:
-        return False, "No pude activar el modo tapa cerrada: %s" % ex
+        return False, tr("No pude activar el modo tapa cerrada: %s") % ex
 
 
 def lid_mode_off(data_dir):
@@ -305,7 +307,7 @@ class GuestSession:
     def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
                  genre_name=lambda k: k or "", on_new=lambda req: None, remote=None,
-                 track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: ""):
+                 track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: "", name_required=lambda: True):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
@@ -320,6 +322,7 @@ class GuestSession:
         self.track_state = track_state          # (entrada) -> (estado, minutos aprox.) para decirle al invitado
         self.is_open = is_open                  # ¿se aceptan pedidos?
         self.get_message = get_message          # mensaje del anfitrión para los invitados
+        self.name_required = name_required      # ¿hay que poner el nombre para pedir? (Configuración > Invitados)
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
         self.lock = threading.RLock()
@@ -348,7 +351,7 @@ class GuestSession:
             except OSError:
                 continue
         if self.srv is None:
-            raise OSError("No encontré un puerto libre para el servidor de invitados")
+            raise OSError(tr("No encontré un puerto libre para el servidor de invitados"))
         self.srv.daemon_threads = True
         self.ip = local_ip()
         self.active = True
@@ -399,20 +402,20 @@ class GuestSession:
     def search(self, ip, q):
         q = (q or "").strip()[:150]
         if not self.is_open():
-            return dict(ok=False, msg="Los pedidos están cerrados por ahora")
+            return dict(ok=False, msg=tr("Los pedidos están cerrados por ahora"))
         if len(q) < 2:
-            return dict(ok=False, msg="Escribí el nombre del tema o pegá un link")
+            return dict(ok=False, msg=tr("Escribí el nombre del tema o pegá un link"))
         now = time.time()
         with self.lock:
             if now - self.last_search.get(ip, 0) < SEARCH_EVERY:
-                return dict(ok=False, msg="Esperá un segundo y probá de nuevo")
+                return dict(ok=False, msg=tr("Esperá un segundo y probá de nuevo"))
             self.last_search[ip] = now
         mx = self.get_max_min()
         try:
             if re.match(r"https?://", q, re.I) and not video_id_from_link(q) and not is_playlist_link(q):
-                return dict(ok=False, msg="Solo se aceptan links de YouTube (Spotify no). Buscá el tema por nombre")
+                return dict(ok=False, msg=tr("Solo se aceptan links de YouTube (Spotify no). Buscá el tema por nombre"))
             if is_playlist_link(q):
-                return dict(ok=False, msg="Los links de playlists no se pueden pedir: pegá el link de un tema")
+                return dict(ok=False, msg=tr("Los links de playlists no se pueden pedir: pegá el link de un tema"))
             vid = video_id_from_link(q)
             if vid:
                 info = self.info_fn("https://www.youtube.com/watch?v=" + vid) or {}
@@ -446,18 +449,18 @@ class GuestSession:
                 for t in ts:
                     t.join(30)
                 if not results and errs:
-                    return dict(ok=False, msg="No pude buscar ahora (¿el equipo tiene internet?)")
+                    return dict(ok=False, msg=tr("No pude buscar ahora (¿el equipo tiene internet?)"))
                 res, too_long = rank_results(q, list(results.values()), mx)
         except Exception:
-            return dict(ok=False, msg="No pude buscar ahora, probá de nuevo")
+            return dict(ok=False, msg=tr("No pude buscar ahora, probá de nuevo"))
         with self.lock:
             for r in res:
                 self.results[r["id"]] = r
         note = ""
         if too_long:
-            note = "Se descartaron %d resultado(s) por durar más de %d minutos." % (too_long, mx)
+            note = tr("Se descartaron %d resultado(s) por durar más de %d minutos.") % (too_long, mx)
         if not res:
-            return dict(ok=True, results=[], note=note or "No encontré una versión original. Probá agregando el artista.")
+            return dict(ok=True, results=[], note=note or tr("No encontré una versión original. Probá agregando el artista."))
         out = []
         for r in res:
             g = self._genre_of(r)
@@ -479,32 +482,32 @@ class GuestSession:
     # -- pedidos
     def request(self, ip, vid, name=""):
         if not self.is_open():
-            return dict(ok=False, msg="Los pedidos están cerrados por ahora")
+            return dict(ok=False, msg=tr("Los pedidos están cerrados por ahora"))
         name = clean_name(name)
-        if not name:
-            return dict(ok=False, msg="Poné tu nombre para que el DJ sepa quién pidió")
+        if not name and self.name_required():
+            return dict(ok=False, msg=tr("Poné tu nombre para que el DJ sepa quién pidió"))
         with self.lock:
             r = self.results.get(vid)
             if r is None:
-                return dict(ok=False, msg="Buscá el tema de nuevo y elegilo de la lista")
+                return dict(ok=False, msg=tr("Buscá el tema de nuevo y elegilo de la lista"))
             for q in self.reqs.values():
                 if q["id"] == vid and q["status"] in ("pendiente", "aceptado"):
-                    return dict(ok=False, msg="Ese tema ya fue pedido")
+                    return dict(ok=False, msg=tr("Ese tema ya fue pedido"))
             pend = [q for q in self.reqs.values() if q["status"] == "pendiente"]
             if len(pend) >= MAX_PENDING_TOTAL:
-                return dict(ok=False, msg="Hay muchos pedidos esperando. Probá en un rato")
+                return dict(ok=False, msg=tr("Hay muchos pedidos esperando. Probá en un rato"))
             if sum(1 for q in pend if q["ip"] == ip) >= MAX_PENDING_PER_IP:
-                return dict(ok=False, msg="Ya tenés %d pedidos esperando; esperá a que el DJ los revise" % MAX_PENDING_PER_IP)
+                return dict(ok=False, msg=tr("Ya tenés %d pedidos esperando; esperá a que el DJ los revise") % MAX_PENDING_PER_IP)
             self.seq += 1
             rid = str(self.seq)
             g = self._genre_of(r)
             self.reqs[rid] = dict(rid=rid, id=vid, title=r["title"], channel=r["channel"], duration=r["duration"],
                                   ip=ip, status="pendiente", t=time.time(), genre=g, notified=False, name=name)
         threading.Thread(target=self._classify_and_notify, args=(rid, r), daemon=True).start()
-        msg = "¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista."
+        msg = tr("¡Pedido enviado! Cuando el DJ lo apruebe entra a la lista.")
         if self._other(g):
             _, sname = self.get_genre()
-            msg += " Ojo: parece %s y la fiesta va con %s; el DJ decide." % (self.genre_name(g), sname)
+            msg += tr(" Ojo: parece %s y la fiesta va con %s; el DJ decide.") % (self.genre_name(g), sname)
         return dict(ok=True, msg=msg)
 
     def _classify_and_notify(self, rid, r):
@@ -556,25 +559,25 @@ class GuestSession:
         """Texto en vivo para el invitado: dónde está su pedido."""
         st = q["status"]
         if st == "pendiente":
-            return "esperando al DJ", ""
+            return tr("esperando al DJ"), ""
         if st == "rechazado":
-            return "el DJ lo rechazó", "no"
+            return tr("el DJ lo rechazó"), "no"
         if st.startswith("aceptado (ya"):
-            return "ya estaba en la lista", "ok"
+            return tr("ya estaba en la lista"), "ok"
         e = q.get("entry")
         try:
-            s, mins = self.track_state(e) if e is not None else ("en lista", 0)
+            s, mins = self.track_state(e) if e is not None else (tr("en lista"), 0)
         except Exception:
-            s, mins = "en lista", 0
+            s, mins = tr("en lista"), 0
         if s == "sonando":
-            return "¡suena ahora!", "ok"
+            return tr("¡suena ahora!"), "ok"
         if s == "siguiente":
-            return "es el próximo" + (" (en unos %d min)" % mins if mins >= 2 else ""), "ok"
+            return tr("es el próximo") + (tr(" (en unos %d min)") % mins if mins >= 2 else ""), "ok"
         if s == "tocada":
-            return "ya sonó", "ok"
+            return tr("ya sonó"), "ok"
         if s == "quitado":
-            return "el DJ lo sacó de la lista", "no"
-        return ("aprobado · suena en unos %d min (aprox.)" % mins) if mins >= 2 else "aprobado · va a sonar pronto", "ok"
+            return tr("el DJ lo sacó de la lista"), "no"
+        return (tr("aprobado · suena en unos %d min (aprox.)") % mins) if mins >= 2 else tr("aprobado · va a sonar pronto"), "ok"
 
     def state_guest(self, ip):
         with self.lock:
@@ -585,7 +588,8 @@ class GuestSession:
                 mine.append(dict(title=q["title"], status=q["status"], label=label, kind=kind))
         sk, sname = self.get_genre()
         return dict(now=self.now_playing() or "", mine=mine, genre=sname if sk else "",
-                    open=bool(self.is_open()), message=self.get_message() or "")
+                    open=bool(self.is_open()), message=self.get_message() or "",
+                    name_required=bool(self.name_required()))
 
     def pending_list(self):
         with self.lock:
@@ -653,21 +657,28 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
 
     def _route(self, method):
+        i18n.request_lang(i18n.lang_from_header(self.headers.get("Accept-Language"), i18n.get_lang()))
+        try:
+            return self._route2(method)
+        finally:
+            i18n.request_lang(None)
+
+    def _route2(self, method):
         s = self.session
         ip = self.client_address[0]
         if not s.active or not is_private_ip(ip):          # solo la red local
             return self._send(403, "No")
         if s.blocked(ip):                                    # demasiados links equivocados seguidos: se frena un rato
-            return self._send(429, "Esperá un momento")
+            return self._send(429, tr("Esperá un momento"))
         m = re.match(r"^/([ga])/([A-Za-z0-9_-]+)(/.*)?$", self.path.split("?")[0])
         if not m:
             s.miss(ip)
-            return self._send(404, "No encontrado")
+            return self._send(404, tr("No encontrado"))
         role, tok, rest = m.group(1), m.group(2), m.group(3)
         good = s.guest_tok if role == "g" else s.admin_tok
         if not secrets.compare_digest(tok, good):
             s.miss(ip)
-            return self._send(404, "No encontrado")
+            return self._send(404, tr("No encontrado"))
         if rest is None:                                     # sin barra final: se agrega para que app.js cargue bien
             return self._send(302, "", extra={"Location": "/%s/%s/" % (role, tok)})
         rest = rest[1:]
@@ -678,9 +689,9 @@ class _Handler(BaseHTTPRequestHandler):
             except ValueError:
                 n = -1
             if n < 0:
-                return self._send(400, "Pedido inválido")
+                return self._send(400, tr("Pedido inválido"))
             if n > 4096:
-                return self._send(413, "Demasiado grande")
+                return self._send(413, tr("Demasiado grande"))
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):
@@ -688,9 +699,9 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception:
                 body = {}
         if rest == "":
-            return self._send(200, GUEST_HTML if role == "g" else ADMIN_HTML)
+            return self._send(200, i18n.translate_page("h" + role, GUEST_HTML if role == "g" else ADMIN_HTML, i18n.get_lang()))
         if rest == "app.js":
-            return self._send(200, GUEST_JS if role == "g" else ADMIN_JS, "application/javascript; charset=utf-8")
+            return self._send(200, i18n.translate_page("j" + role, GUEST_JS if role == "g" else ADMIN_JS, i18n.get_lang()), "application/javascript; charset=utf-8")
         if role == "g":
             if rest == "api/search" and method == "POST":
                 return self._json(s.search(ip, str(body.get("q", ""))))
@@ -714,7 +725,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if not isinstance(v, (str, int, float, bool, type(None))):
                     v = None
                 return self._json(s.remote.act(str(body.get("a", ""))[:20], v))
-        return self._send(404, "No encontrado")
+        return self._send(404, tr("No encontrado"))
 
     def do_GET(self):
         self._route("GET")
@@ -777,6 +788,7 @@ GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <h2>Tus pedidos</h2><ul id="mine"></ul></main><script src="app.js"></script></body></html>""" % _CSS
 
 GUEST_JS = r"""
+let NAMEREQ = true;
 const base = location.pathname.replace(/\/$/, '') + '/';
 const $ = id => document.getElementById(id);
 let fails = 0;
@@ -817,7 +829,7 @@ $('f').addEventListener('submit', async ev => {
       b.onclick = async () => {
         b.disabled = true;
         const nm = $('name').value.trim();
-        if (nm.length < 2) { say('Poné tu nombre para que el DJ sepa quién pidió'); $('name').focus(); b.disabled = false; return; }
+        if (nm.length < 2 && (nm.length || NAMEREQ)) { say('Poné tu nombre para que el DJ sepa quién pidió'); $('name').focus(); b.disabled = false; return; }
         try { localStorage.setItem('mz_name', nm); } catch (e) {}
         try { const k = await api('api/request', {id: r.id, name: nm}); say(k.msg); if (k.ok) b.textContent = '✓'; else b.disabled = false; }
         catch (e) { say('No se pudo enviar, probá de nuevo'); b.disabled = false; }
@@ -833,6 +845,7 @@ async function poll() {
   try {
     const j = await api('api/state');
     $('now').textContent = j.now || '—';
+    NAMEREQ = j.name_required !== false; $('name').placeholder = NAMEREQ ? 'Tu nombre (obligatorio)' : 'Tu nombre (opcional)';
     const cl = $('closed'); cl.hidden = j.open; cl.textContent = j.open ? '' : 'Los pedidos están cerrados por ahora.';
     const nt = $('note'); nt.hidden = !j.message; nt.textContent = j.message || '';
     const tip = $('tip');

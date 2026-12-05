@@ -19,6 +19,8 @@ fines no comerciales, pero no venderlo ni redistribuirlo comercialmente.
 | `analysis`, `mixing`, `engine` | análisis de cada tema, elección de la mezcla y motor de audio |
 | `core`, `entry`, `remote` | el DJ (cola, elección del próximo, invitados), los temas y el control remoto |
 | `guests` | servidor y páginas del celular |
+| `i18n`, `en` | idiomas: el texto original está en español, `tr("…")` lo traduce con el diccionario de `en.py` (programa y páginas del celular). Al agregar un texto nuevo hay que agregarlo a `en.py`; `tests/test_i18n.py` lo comprueba |
+| `wrapped` | resumen de la sesión (tarjetas con Pillow) |
 | `gui`, `theme` | interfaz y colores |
 | `legal` | autoría, chequeo de LICENSE y verificación de la copia oficial |
 

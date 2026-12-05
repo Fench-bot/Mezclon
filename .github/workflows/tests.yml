@@ -15,6 +15,6 @@ jobs:
       - name: Dependencias del sistema
         run: sudo apt-get update && sudo apt-get install -y libportaudio2 python3-tk xvfb
       - name: Dependencias de Python
-        run: pip install numpy scipy sounddevice imageio-ffmpeg yt-dlp segno tkinterdnd2
+        run: pip install numpy scipy sounddevice imageio-ffmpeg yt-dlp segno tkinterdnd2 Pillow
       - name: Autoprueba y pruebas
         run: xvfb-run -a python tests/run_all.py

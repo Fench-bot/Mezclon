@@ -18,7 +18,7 @@ DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
             "save_dir": os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "last_check": 0.0, "norm": True, "harmonic": True, "auto_rec": False,
             "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0],
             "guest_boost": 25, "notify_host": True, "ntfy_on": False, "ntfy_topic": "", "recent_starts": [], "seen_version": "",
-            "theme": "dark", "guest_msg": "", "favs": []}
+            "theme": "dark", "guest_msg": "", "favs": [], "name_required": True, "wrapped_on": True, "lang": ""}
 
 
 def load_config():
@@ -44,6 +44,8 @@ def load_config():
                     gm[k] = int(max(1, min(30, v)))
         cfg["guest_max"] = gm
         cfg["guest_boost"] = int(max(0, min(90, cfg["guest_boost"])))
+        if cfg["lang"] not in ("", "es", "en"):
+            cfg["lang"] = ""
         if cfg["theme"] not in ("dark", "light"):
             cfg["theme"] = "dark"
         cfg["guest_msg"] = re.sub(r"[\x00-\x1f\x7f]", " ", cfg["guest_msg"])[:120]

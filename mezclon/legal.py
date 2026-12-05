@@ -1,4 +1,5 @@
 """Autoría y licencia: aviso visible, chequeo del archivo LICENSE y verificación de la copia oficial."""
+from .i18n import tr
 import hashlib
 import os
 import sys
@@ -45,6 +46,6 @@ def license_status():
 
 def license_line():
     st, _ = license_status()
-    return {"ok": "Licencia: %s (archivo LICENSE íntegro)" % LICENSE_NAME,
-            "falta": "Falta el archivo LICENSE junto al programa. La licencia obliga a incluirlo.",
-            "modificada": "El archivo LICENSE no coincide con el original publicado."}[st]
+    return {"ok": tr("Licencia: %s (archivo LICENSE íntegro)") % LICENSE_NAME,
+            "falta": tr("Falta el archivo LICENSE junto al programa. La licencia obliga a incluirlo."),
+            "modificada": tr("El archivo LICENSE no coincide con el original publicado.")}[st]

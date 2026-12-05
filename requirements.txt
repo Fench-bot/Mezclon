@@ -6,3 +6,4 @@ segno
 tkinterdnd2
 yt-dlp
 pyinstaller
+Pillow

@@ -5,6 +5,7 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage import uniform_filter1d, gaussian_filter1d
 
+from .i18n import tr
 from .constants import ASR, FPS, HOP, NFFT
 from .media import apply_cuts, decode
 from .profiles import CONF_MIN
@@ -206,7 +207,7 @@ KEY_MIN_CONF = 0.5
 def analyze(path, prof, clean=True, cuts=None):
     y = apply_cuts(decode(path, ASR, 1), ASR, cuts)
     if len(y) < ASR * 10:
-        raise ValueError("canción demasiado corta")
+        raise ValueError(tr("canción demasiado corta"))
     dur = len(y) / ASR
     nfr = 1 + (len(y) - NFFT) // HOP
     win = np.hanning(NFFT).astype(np.float32)
@@ -247,7 +248,7 @@ def analyze(path, prof, clean=True, cuts=None):
     med = float(np.median(pos_rms)) if len(pos_rms) else 1e-6
     act = np.where(rms > 0.1 * med)[0]
     if len(act) == 0:
-        raise ValueError("audio vacío")
+        raise ValueError(tr("audio vacío"))
     active_start = act[0] * HOP / ASR
     play_end = min(dur, (act[-1] * HOP + NFFT) / ASR)
 

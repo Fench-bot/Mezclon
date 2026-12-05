@@ -7,7 +7,8 @@ import re
 import numpy as np
 
 from .constants import SR
-from .profiles import PROFILES
+from .i18n import tr
+from .profiles import PROFILES, genre_label
 
 
 def battery_status():
@@ -78,7 +79,7 @@ class Remote:
         b = battery_status()
         return dict(now=d.now.title if d.now is not None else "", pos=int(pos), dur=int(dur), left=int(max(0.0, dur - pos)),
                     playing=d.playing, paused=d.paused, panic=d.panic_on, volume=round(eng.volume, 2),
-                    genre=d.genre_sel, genres=[["auto", "Automático"]] + [[k, PROFILES[k]["nombre"]] for k in PROFILES],
+                    genre=d.genre_sel, genres=[["auto", tr("Automático")]] + [[k, genre_label(k)] for k in PROFILES],
                     open=d.guests_open, message=d.guest_msg, next=nxt.title if nxt is not None else "",
                     mixing=eng.trans is not None, battery=list(b) if b else None, online=internet_ok(),
                     minutes=int(d.stats["seconds"] // 60), errors=[e.title for e in d.entries if e.status == "error"][:5])
@@ -91,7 +92,7 @@ class Remote:
 
         def row(e, st):
             return dict(id=e.id, title=e.title, st=st, fav=e.fav, muted=e.muted, guest=e.guest, who=e.who,
-                        genre=PROFILES[e.genre]["nombre"] if e.info else "", bpm=round(e.info.bpm) if e.info else 0)
+                        genre=genre_label(e.genre) if e.info else "", bpm=round(e.info.bpm) if e.info else 0)
         if d.now is not None:
             out.append(row(d.now, "sonando"))
         if nxt is not None:

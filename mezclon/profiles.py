@@ -1,6 +1,8 @@
 """Géneros, técnicas de mezcla y clasificación por palabras clave."""
 import re
 
+from .i18n import tr
+
 AUDIO_EXT = (".mp3", ".mp4", ".m4a", ".wav", ".flac", ".ogg", ".aac", ".webm", ".mkv", ".opus")
 
 CONF_MIN = 1.3   # confianza mínima de la grilla de beats para mezclar "a tempo"
@@ -101,7 +103,7 @@ def classify_text(text):
 
 
 def genre_label(key):
-    return PROFILES[key]["nombre"] if key in PROFILES else (key or "")
+    return tr(PROFILES[key]["nombre"]) if key in PROFILES else (key or "")
 
 
 def guess_genre(text):
