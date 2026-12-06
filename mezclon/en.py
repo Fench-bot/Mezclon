@@ -5,7 +5,6 @@ Las frases con %s / %d tienen que conservar los mismos marcadores (lo verifica t
 
 EN = {
     'Mezcla': 'Mix',
-    'Guardado': 'Saving',
     'Invitados': 'Guests',
     '%d sesiones': '%d sessions',
     '%d temas mezclados': '%d songs mixed',
@@ -483,6 +482,24 @@ EN = {
     'Elegir…': 'Choose…',
     'Llevate todo a otra compu: el programa completo en un pendrive (funciona sin instalar nada y no deja rastros), y la carpeta de música aparte, por si en esa compu ya tenés Mezclón.': 'Take everything to another computer: the whole program on a USB drive (it works without installing anything and leaves no traces), and the music folder separately, in case that computer already has Mezclón.',
     'Elegí tu carpeta de música': 'Choose your music folder',
+    'Uso de internet:': 'Internet usage:',
+    'Automático (recomendado)': 'Automatic (recommended)',
+    'La búsqueda tardó demasiado, probá de nuevo': 'The search took too long, try again',
+    'Reintentando «%s»': 'Retrying «%s»',
+    ' (sin conexión estable; lo reintento solo más tarde)': " (no stable connection; I'll retry later on my own)",
+    'Conexión floja: reintento (%d/3) de «%s»': 'Weak connection: retry (%d/3) of «%s»',
+    'Ahorro de datos': 'Data saver',
+    'Internet y datos': 'Internet and data',
+    'Conexión lenta: bajo versiones livianas y de a una canción': 'Slow connection: downloading light versions, one song at a time',
+    'Ahorro de datos: apagado.': 'Data saver: off.',
+    'Ahorro de datos: activo.': 'Data saver: on.',
+    'Guardado e internet': 'Saving and internet',
+    'Normal': 'Normal',
+    'Velocidad de bajada medida: %.1f Mbit/s.': 'Measured download speed: %.1f Mbit/s.',
+    'La conexión mejoró: vuelvo a bajar con calidad normal': 'The connection improved: back to normal quality downloads',
+    'descargando %d %%': 'downloading %d %%',
+    'Sin internet por ahora: sigue sonando lo que ya está en la lista.': 'No internet for now: whatever is already in the list keeps playing.',
+    'Automático mide tu conexión: si es lenta (wifi malo, internet por antena), baja versiones livianas de las canciones de a una y simplifica las búsquedas de los invitados. Ahorro de datos lo deja siempre así y no busca actualizaciones solo. Lo que ya se bajó suena igual sin internet; con ahorro las canciones que guardes pueden tener menos calidad.': "Automatic measures your connection: if it is slow (bad wifi, antenna internet), it downloads light versions of the songs one at a time and simplifies guest searches. Data saver keeps it that way always and doesn't look for updates by itself. Whatever was already downloaded plays the same without internet; with data saver, the songs you save may have lower quality.",
 }
 
 # Páginas del celular (invitados y administrador): frases del HTML/JS -> inglés. Las cortas se reemplazan solo

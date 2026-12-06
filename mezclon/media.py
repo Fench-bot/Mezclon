@@ -3,12 +3,14 @@ import os
 import subprocess
 import re
 import shutil
+import time
 from urllib.parse import urlparse, parse_qs
 
 import numpy as np
 
 from .i18n import tr
 from .constants import CACHE
+from . import net
 
 
 # ---------------------------------------------------------------------------
@@ -27,7 +29,7 @@ def decode(path, sr, ch):
            "-f", "f32le", "-acodec", "pcm_f32le", "-ac", str(ch), "-ar", str(sr), "-"]
     kw = {}
     if os.name == "nt":
-        kw["creationflags"] = 0x08000000  # sin ventana de consola
+        kw["creationflags"] = 0x08000000 | 0x00004000  # sin ventana de consola, con prioridad un poco menor (no corta el audio en vivo)
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     if not p.stdout:
         raise RuntimeError(tr("No pude decodificar el audio: ") + p.stderr.decode("utf8", "ignore")[-200:])
@@ -36,15 +38,63 @@ def decode(path, sr, ch):
     return a.copy() if ch == 1 else a.reshape(-1, ch).copy()
 
 
-def download_youtube(url):
+_ID_RE = re.compile(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})")
+_PARTIAL = (".part", ".ytdl", ".temp", ".title", ".json")
+
+
+def cached_download(url):
+    """(ruta, título, id) si ese video ya está completo en la caché (así no se usa internet); si no, None."""
+    m = _ID_RE.search(url or "")
+    if not m or not os.path.isdir(CACHE):
+        return None
+    vid = m.group(1)
+    for f in os.listdir(CACHE):
+        if f.startswith(vid + ".") and not f.endswith(_PARTIAL):
+            path = os.path.join(CACHE, f)
+            try:
+                if os.path.getsize(path) < 50_000:
+                    continue
+                with open(os.path.join(CACHE, vid + ".title"), encoding="utf8") as t:
+                    return path, t.read().strip() or url, vid
+            except OSError:
+                continue
+    return None
+
+
+class Cancelled(Exception):
+    pass
+
+
+def download_youtube(url, progress=None, cancel=None):
+    """Baja el audio de un video de YouTube a la caché. Con internet lenta baja la versión liviana; usa tiempos máximos y reintentos.
+    progress(fracción 0-1 o None), cancel() -> True para abandonar."""
+    cached = cached_download(url)
+    if cached:
+        return cached
     import yt_dlp
     os.makedirs(CACHE, exist_ok=True)
-    opts = {"format": "bestaudio/best", "outtmpl": os.path.join(CACHE, "%(id)s.%(ext)s"),
-            "noplaylist": True, "quiet": True, "no_warnings": True}
+    t0 = time.time()
+
+    def hook(d):
+        if cancel is not None and cancel():
+            raise Cancelled()
+        if d.get("status") == "downloading" and progress is not None:
+            tot = d.get("total_bytes") or d.get("total_bytes_estimate")
+            progress(d.get("downloaded_bytes", 0) / tot if tot else None)
+
+    opts = {"format": net.audio_format(), "outtmpl": os.path.join(CACHE, "%(id)s.%(ext)s"),
+            "noplaylist": True, "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook], **net.ydl_opts()}
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(url, download=True)
         path = y.prepare_filename(info)
-    return path, (info.get("title") or url), info.get("id")
+    title, vid = (info.get("title") or url), info.get("id")
+    try:
+        net.record_speed(os.path.getsize(path), time.time() - t0)
+        with open(os.path.join(CACHE, "%s.title" % vid), "w", encoding="utf8") as f:
+            f.write(title)
+    except OSError:
+        pass
+    return path, title, vid
 
 
 def sponsorblock_cuts(video_id):
@@ -255,7 +305,7 @@ def expand_playlist(url, limit=300):
     q = parse_qs(urlparse(url.strip()).query)
     pl_url = "https://www.youtube.com/playlist?list=" + q["list"][0]
     opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist",
-            "skip_download": True, "ignoreerrors": True, "playlistend": limit}
+            "skip_download": True, "ignoreerrors": True, "playlistend": limit, **net.ydl_opts()}
     with yt_dlp.YoutubeDL(opts) as y:
         info = y.extract_info(pl_url, download=False) or {}
     items = []

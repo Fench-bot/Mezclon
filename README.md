@@ -26,6 +26,8 @@ Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el vol
 
 **Cada fiesta distinta.** Con la mezcla inteligente, el tema inicial se sortea (sin repetir los de las últimas sesiones) y cada tema siguiente se elige al azar entre los que mejor mezclan por tempo, tono y energía, nunca uno que choque. Con la mezcla inteligente apagada se respeta el orden de la lista.
 
+**Con poca señal.** Si el wifi es malo o el internet viene por antena, Mezclón mide la conexión y baja versiones livianas de las canciones, de a una y con reintentos; lo que ya está bajado suena igual sin internet, y los invitados pueden seguir pidiendo temas (Configuración > Guardado e internet).
+
 **Tu música, a donde vayas.** La primera vez Mezclón arma una carpeta «Música Mezclón» con una subcarpeta por género; ponés ahí tus canciones y tocás «Mi música». Desde Configuración > Mi música podés exportar el programa completo (modo portátil, sin instalar nada) y/o la carpeta de música a un pendrive, para tocar en la compu de un amigo. Y desde el panel del celular podés agregar temas y playlists a la lista, eligiendo el género.
 
 ![Mi música y pendrive](docs/img/musica.png)

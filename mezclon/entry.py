@@ -98,6 +98,8 @@ class Entry:
         self.muted = False       # silenciado: no suena en esta sesión
         self.ggenre = None       # género que se le adivinó al pedido (solo para dar prioridad)
         self.removed = False
+        self.pct = None          # avance de la bajada (0-1)
+        self.net_fail = False    # falló por falta de internet: se reintenta solo
         self._keys = None
 
     def keys(self):

@@ -31,6 +31,7 @@ from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updat
 from .util import fmt
 from . import wrapped
 from . import library
+from . import net
 from . import i18n
 from .i18n import LANGS
 from .version import __version__
@@ -110,7 +111,7 @@ def run_gui():
     cfgbtn.pack(side="right", padx=(10, 2))
     names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
-    genre = ttk.Combobox(top, values=names, state="readonly", width=18)
+    genre = ttk.Combobox(top, values=names, state="readonly", width=22)
     genre.current(0)
     genre.pack(side="right")
     ttk.Label(top, text=tr("Género:")).pack(side="right", padx=4)
@@ -121,6 +122,7 @@ def run_gui():
     fxv = tk.BooleanVar(value=cfg["fx"])
     cleanv = tk.BooleanVar(value=cfg["clean"])
     askv = tk.BooleanVar(value=cfg["ask_dir"])
+    net.set_mode(cfg["net_mode"])
     updv = tk.BooleanVar(value=cfg["auto_update"])
     normv = tk.BooleanVar(value=cfg["norm"])
     harmv = tk.BooleanVar(value=cfg["harmonic"])
@@ -163,7 +165,7 @@ def run_gui():
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
-                     "auto_update": updv.get(), "last_check": upd_state["last"],
+                     "auto_update": updv.get(), "net_mode": net.get_mode(), "last_check": upd_state["last"],
                      "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
@@ -450,7 +452,8 @@ def run_gui():
 
     sf = section(cols, 1, tr("Pantalla y valores"))
     savepg = ttk.Frame(setf)
-    savepg.columnconfigure(0, weight=1)
+    savepg.columnconfigure(0, weight=1, uniform="s")
+    savepg.columnconfigure(1, weight=1, uniform="s")
     sg = section(savepg, 0, tr("Guardado de música"))
     ttk.Label(sg, text=tr("Carpeta para guardar la música descargada:")).pack(anchor="w")
     dirlbl = ttk.Label(sg, text=last_dir["v"], foreground=DESC, wraplength=380, justify="left")
@@ -491,6 +494,41 @@ def run_gui():
     option(sf, tr("Combinar tonalidades (géneros tranquilos)"), harmv,
            tr("En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa."), on_harm)
 
+
+    # ---------- uso de internet
+    ng = section(savepg, 1, tr("Internet y datos"))
+    ttk.Label(ng, text=tr("Uso de internet:")).pack(anchor="w")
+    nkeys = ["auto", "normal", "saver"]
+    nbox = ttk.Combobox(ng, values=[tr("Automático (recomendado)"), tr("Normal"), tr("Ahorro de datos")], state="readonly", width=30)
+    nbox.current(nkeys.index(net.get_mode()))
+    nbox.pack(anchor="w", pady=(2, 4))
+    nlbl = ttk.Label(ng, text="", foreground=ACC2, wraplength=380, justify="left")
+    nlbl.pack(anchor="w", pady=(0, 6))
+
+    def net_refresh():
+        if not nlbl.winfo_exists():
+            return
+        k, ok = net.kbps(), net.internet_ok()
+        parts = []
+        if ok is False:
+            parts.append(tr("Sin internet por ahora: sigue sonando lo que ya está en la lista."))
+        if k is not None:
+            parts.append(tr("Velocidad de bajada medida: %.1f Mbit/s.") % (k / 1000.0))
+        parts.append(tr("Ahorro de datos: activo.") if net.slow() else tr("Ahorro de datos: apagado."))
+        nlbl.config(text=" ".join(parts))
+        root.after(3000, net_refresh)
+
+    def on_net(ev=None):
+        net.set_mode(nkeys[nbox.current()])
+        persist()
+        net_refresh()
+
+    nbox.bind("<<ComboboxSelected>>", on_net)
+    ttk.Label(ng, text=tr("Automático mide tu conexión: si es lenta (wifi malo, internet por antena), baja versiones livianas de las canciones de a una "
+                          "y simplifica las búsquedas de los invitados. Ahorro de datos lo deja siempre así y no busca actualizaciones solo. "
+                          "Lo que ya se bajó suena igual sin internet; con ahorro las canciones que guardes pueden tener menos calidad."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
+    root.after(1500, net_refresh)
 
     cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
 
@@ -1028,7 +1066,7 @@ def run_gui():
     bar.grid(row=3, column=0, sticky="w", padx=14, pady=(8, 0))
     ttk.Label(bar, text=tr("Preajuste:")).pack(side="left")
     presetv = tk.StringVar(value=tr("Plano"))
-    pc = ttk.Combobox(bar, values=list(PRESETS) + [tr("Personalizado")], textvariable=presetv, state="readonly", width=18)
+    pc = ttk.Combobox(bar, values=list(PRESETS) + [tr("Personalizado")], textvariable=presetv, state="readonly", width=22)
     pc.pack(side="left", padx=6)
     pc.bind("<<ComboboxSelected>>", lambda ev: eq_set(PRESETS[presetv.get()]) if presetv.get() in PRESETS else None)
     ttk.Button(bar, text=tr("Restablecer"), command=lambda: eq_set([0] * 5)).pack(side="left", padx=6)
@@ -1137,7 +1175,7 @@ def run_gui():
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("save", tr("Guardado")), ("eq", tr("Ecualizador general")), ("guest", tr("Invitados")), ("req", tr("Pedidos")), ("lib", tr("Mi música"))):
+    for n, t in (("gen", "General"), ("save", tr("Guardado e internet")), ("eq", tr("Ecualizador general")), ("guest", tr("Invitados")), ("req", tr("Pedidos")), ("lib", tr("Mi música"))):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
@@ -1677,7 +1715,9 @@ def run_gui():
         mark = ("★ " if e.fav else "") + ("👥 " if e.guest else "") + ("🔇 " if e.muted else "")
         title = mark + e.title + (tr(" · pidió %s") % e.who if e.guest and e.who else "")
         st_ = tr(e.status)
-        if e in dj.queue and st_ in ("listo", "tocada"):
+        if e.status == "descargando" and e.pct:
+            st_ = tr("descargando %d %%") % int(e.pct * 100)
+        elif e in dj.queue and st_ in ("listo", "tocada"):
             st_ = tr("en fila #%d") % (dj.queue.index(e) + 1)
         elif e.muted:
             st_ = tr("silenciada")
@@ -1950,6 +1990,6 @@ def run_gui():
         lib["done"] = True
     elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: se ofrece armar la carpeta de música
         root.after(900, lambda: setup_library(True))
-    if updv.get():                                                     # al abrir: librerías y programa, todo junto
+    if updv.get() and net.get_mode() != "saver":                       # al abrir: librerías y programa, todo junto
         root.after(800, lambda: start_updates(False))
     root.mainloop()

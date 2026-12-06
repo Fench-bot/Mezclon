@@ -38,3 +38,15 @@ def keep_awake(on, who="party"):
         return True
     except Exception:
         return False
+
+
+def lower_thread_priority():
+    """Hilos de análisis y descarga con prioridad un poco menor (Windows): el audio en vivo no se corta si la compu anda justa."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.SetThreadPriority(k.GetCurrentThread(), -1)      # THREAD_PRIORITY_BELOW_NORMAL
+    except Exception:
+        pass

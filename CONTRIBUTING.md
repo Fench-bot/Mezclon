@@ -20,6 +20,7 @@ fines no comerciales, pero no venderlo ni redistribuirlo comercialmente.
 | `core`, `entry`, `remote` | el DJ (cola, elección del próximo, invitados), los temas y el control remoto |
 | `guests` | servidor y páginas del celular |
 | `i18n`, `en` | idiomas: el texto original está en español, `tr("…")` lo traduce con el diccionario de `en.py` (programa y páginas del celular). Al agregar un texto nuevo hay que agregarlo a `en.py`; `tests/test_i18n.py` lo comprueba |
+| `net` | uso de internet: modo de ahorro automático, velocidad medida, tiempos y reintentos de yt-dlp (las bajadas de `core` pasan por su fila) |
 | `portable`, `library` | modo portátil (carpeta «datos» junto al programa), carpeta de música por géneros y exportación a pendrive |
 | `wrapped` | resumen de la sesión (tarjetas con Pillow) |
 | `gui`, `theme` | interfaz y colores |

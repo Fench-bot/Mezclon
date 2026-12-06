@@ -28,26 +28,7 @@ def battery_status():
     except Exception:
         return None
 
-_NET = {"ok": None, "t": 0.0, "busy": False}
-
-
-def internet_ok():
-    """True/False según si hay internet (se prueba en segundo plano cada 20 s); None si todavía no se sabe."""
-    def probe():
-        import socket
-        ok = False
-        for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
-            try:
-                socket.create_connection((host, port), timeout=2).close()
-                ok = True
-                break
-            except Exception:
-                pass
-        _NET.update(ok=ok, t=time.time(), busy=False)
-    if time.time() - _NET["t"] > 20 and not _NET["busy"]:
-        _NET["busy"] = True
-        threading.Thread(target=probe, daemon=True).start()
-    return _NET["ok"]
+from .net import internet_ok  # noqa: E402,F401  (se usa desde el panel del celular)
 
 
 def play_test_tone(volume=0.9):

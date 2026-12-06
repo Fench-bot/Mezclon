@@ -13,7 +13,9 @@ from .constants import DATA_DIR, SR
 from .portable import PORTABLE, sets_default
 from .engine import Engine, Output, TrackData
 from .entry import Entry, same_audio
-from .media import apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
+from . import net
+from .power import lower_thread_priority
+from .media import Cancelled, apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
 from .recorder import Recorder
@@ -34,11 +36,18 @@ GUEST_MAX_KEYCOST = 0.09    # y tonalidad que no choque (en géneros donde se mi
 
 
 class DJ:
+    RETRY_WAIT = 4               # segundos base entre reintentos de una bajada
+    NET_WATCH_SECS = 30         # cada cuánto se reintentan las bajadas que fallaron por falta de internet
+
     def __init__(self):
         self.entries = []
         self.engine = Engine()
         self.output = Output(self.engine)
-        self.pool = ThreadPoolExecutor(max_workers=2)
+        self.pool = ThreadPoolExecutor(max_workers=2, initializer=lower_thread_priority)    # análisis (CPU)
+        self._dl = []                     # bajadas de YouTube esperando turno; se bajan de a una cuando la conexión es lenta
+        self._dl_lock = threading.Lock()
+        self._dl_active = 0
+        threading.Thread(target=self._net_watch, daemon=True).start()
         self.genre_sel = "auto"
         self.smart = True
         self.repeat = True
@@ -194,7 +203,7 @@ class DJ:
             if self._dup_of(e) is not None:
                 return False
             self.entries.append(e)
-        self.pool.submit(self._prepare, e)
+        self._submit(e)
         return True
 
     def _drop(self, e):
@@ -278,21 +287,111 @@ class DJ:
                 e.status = "en cola"
                 self.pool.submit(self._prepare, e)
 
+    # -- bajadas de YouTube: de a una (o dos si hay buena conexión), los pedidos y la fila primero, con reintentos
+    def _submit(self, e):
+        if e.is_url and not e.path:
+            self._dl_enqueue(e)
+        else:
+            self.pool.submit(self._prepare, e)
+
+    def _dl_prio(self, e):
+        return (0 if e in self.queue else 1 if e.guest else 2, e.order)
+
+    def _dl_enqueue(self, e):
+        e.status = "en cola"
+        with self._dl_lock:
+            if e not in self._dl:
+                self._dl.append(e)
+            if self._dl_active < min(1 if net.slow() else 2, len(self._dl)):
+                self._dl_active += 1
+                threading.Thread(target=self._dl_worker, daemon=True).start()
+
+    def _dl_worker(self):
+        lower_thread_priority()
+        while True:
+            with self._dl_lock:
+                self._dl = [x for x in self._dl if not x.removed]
+                if not self._dl or (net.slow() and self._dl_active > 1):
+                    self._dl_active -= 1
+                    return
+                e = min(self._dl, key=self._dl_prio)
+                self._dl.remove(e)
+            try:
+                self._download(e)
+            except Exception as ex:
+                e.status = "error"
+                self.log(tr("Error con %s: %s") % (e.title, ex))
+
+    @staticmethod
+    def _permanent(ex):
+        t = str(ex).lower()
+        return any(k in t for k in ("unavailable", "private video", "members-only", "copyright", "confirm your age", "not available",
+                                    "has been removed", "this video is not", "premieres in", "live event"))
+
+    def _download(self, e):
+        ok = False
+        for attempt in (1, 2, 3):
+            if e.removed:
+                return
+            e.status, e.pct = "descargando", None
+            try:
+                e.path, e.title, e.vid = download_youtube(e.src, progress=lambda f: setattr(e, "pct", f), cancel=lambda: e.removed)
+                e._keys = None
+                ok = True
+                net.record_ok()
+                break
+            except Cancelled:
+                return
+            except Exception as ex:
+                perm = self._permanent(ex)
+                if not perm:
+                    net.record_fail()
+                if perm or attempt == 3:
+                    e.status, e.net_fail = "error", not perm
+                    self.log(tr("Error con %s: %s") % (e.title[:50], str(ex).replace("ERROR: ", "")[:120]) +
+                             ("" if perm else tr(" (sin conexión estable; lo reintento solo más tarde)")))
+                    return
+                self.log(tr("Conexión floja: reintento (%d/3) de «%s»") % (attempt + 1, e.title[:40]))
+                end = time.time() + self.RETRY_WAIT * attempt * attempt          # espera 4 s y después 16 s, cancelable
+                while time.time() < end:
+                    if e.removed:
+                        return
+                    time.sleep(min(0.25, max(0.0, end - time.time())))
+        if not ok or e.removed:
+            return
+        e.pct = None
+        other = self._dup_of(e)          # ahora que se conoce el título real
+        if other is not None:
+            self._drop(e)
+            self.log(tr("«%s» ya está en la lista, la omito") % e.title[:40])
+            return
+        if net.changed():
+            self.log(tr("Conexión lenta: bajo versiones livianas y de a una canción") if net.slow()
+                     else tr("La conexión mejoró: vuelvo a bajar con calidad normal"))
+        self.pool.submit(self._prepare, e)
+
+    def _net_watch(self):
+        """Cada tanto vuelve a intentar las bajadas que fallaron por falta de internet."""
+        while True:
+            time.sleep(self.NET_WATCH_SECS)
+            try:
+                if net.internet_ok() is False:
+                    continue
+                for e in list(self.entries):
+                    if e.net_fail and e.status == "error" and not e.removed:
+                        e.net_fail = False
+                        self.log(tr("Reintentando «%s»") % e.title[:40])
+                        self._dl_enqueue(e)
+            except Exception:
+                pass
+
     def _prepare(self, e):
         try:
             if e.removed:
                 return
-            if e.is_url and not e.path:
-                e.status = "descargando"
-                e.path, e.title, e.vid = download_youtube(e.src)
-                e._keys = None
-                if e.removed:
-                    return
-                other = self._dup_of(e)          # ahora que se conoce el título real
-                if other is not None:
-                    self._drop(e)
-                    self.log(tr("«%s» ya está en la lista, la omito") % e.title[:40])
-                    return
+            if e.is_url and not e.path:          # todavía no se bajó: pasa por la fila de bajadas, que después lo manda a analizar
+                self._dl_enqueue(e)
+                return
             if self.clean and e.vid and e.cuts is None:
                 e.status = "revisando video"
                 e.cuts = sponsorblock_cuts(e.vid) or False

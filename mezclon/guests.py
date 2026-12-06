@@ -10,6 +10,7 @@ Copyright (c) 2026 Nzzo (https://github.com/Fench-bot/mezclon). Licencia PolyFor
 """
 from . import i18n
 from .i18n import tr
+from . import net
 import os
 import re
 import json
@@ -28,6 +29,7 @@ DEFAULT_MAX_MIN = {"bachata": 5, "cumbia": 5, "cuarteto": 5, "techengue": 5, "re
 MIN_SECS = 60                    # menos que esto no es una canción (shorts, intros)
 MAX_PENDING_PER_IP = 3           # pedidos esperando aprobación por celular
 MAX_PENDING_TOTAL = 40
+SEARCH_CACHE_SECS = 900          # una búsqueda repetida se contesta sin internet durante 15 minutos
 SEARCH_EVERY = 1.5               # segundos mínimos entre búsquedas del mismo celular
 HEAT_WARNING = ("Con la tapa cerrada la notebook se ventila peor: dejala en un lugar con aire, "
                 "sin apoyarla en telas, y mirá que no se caliente de más.")
@@ -93,7 +95,7 @@ def rank_results(query, entries, max_min):
         score -= 30 if _VIDEO.search(title) else 0
         score -= 1.5 * idx                              # conserva algo del orden de relevancia de YouTube
         item = dict(id=vid, title=title, channel=ch.replace(" - Topic", ""), duration=dur,
-                    thumb="https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, score=score,
+                    thumb=net.thumb(vid), score=score,
                     video=bool(_VIDEO.search(title)))
         key = _core(title) or vid
         if key not in best or score > best[key]["score"]:
@@ -104,7 +106,7 @@ def rank_results(query, entries, max_min):
 
 def _yt_opts():
     return {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True,
-            "socket_timeout": 15, "noplaylist": True}
+            "noplaylist": True, **net.ydl_opts(interactive=True)}
 
 
 def yt_search(query, n=12):
@@ -330,6 +332,7 @@ class GuestSession:
         self.admin_tok = secrets.token_urlsafe(18)
         self.lock = threading.RLock()
         self.reqs = {}                          # rid -> pedido
+        self.scache = {}               # búsquedas recientes: clave -> (hora, resultados)
         self.results = {}                       # id de YouTube -> resultado que se le mostró a alguien
         self.last_search = {}
         self.misses = {}
@@ -439,26 +442,40 @@ class GuestSession:
                     pass
                 elif e["title"]:
                     res = [dict(id=vid, title=e["title"], channel=(e["channel"] or "").replace(" - Topic", ""),
-                                duration=e["duration"], thumb="https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid,
+                                duration=e["duration"], thumb=net.thumb(vid),
                                 score=0, video=False, meta=info_text(info), meta_done=True)]
             else:
-                results = {}
-                errs = []
+                key = re.sub(r"\s+", " ", q.lower())
+                with self.lock:
+                    hit = self.scache.get(key)
+                if hit is not None and time.time() - hit[0] < SEARCH_CACHE_SECS:
+                    results = hit[1]                          # la misma búsqueda de hace un rato: no gasta internet
+                else:
+                    results = {}
+                    errs = []
+                    lite = net.slow()                         # conexión floja: una sola consulta y menos resultados
 
-                def run(qq):
-                    try:
-                        for e in self.search_fn(qq, 12):
-                            results.setdefault(e.get("id"), e)
-                    except Exception as ex:
-                        errs.append(ex)
+                    def run(qq):
+                        try:
+                            for e in self.search_fn(qq, 8 if lite else 12):
+                                results.setdefault(e.get("id"), e)
+                        except Exception as ex:
+                            errs.append(ex)
 
-                ts = [threading.Thread(target=run, args=(qq,), daemon=True) for qq in (q + " audio", q)]
-                for t in ts:
-                    t.start()
-                for t in ts:
-                    t.join(30)
-                if not results and errs:
-                    return dict(ok=False, msg=tr("No pude buscar ahora (¿el equipo tiene internet?)"))
+                    ts = [threading.Thread(target=run, args=(qq,), daemon=True) for qq in ((q + " audio",) if lite else (q + " audio", q))]
+                    for t in ts:
+                        t.start()
+                    for t in ts:
+                        t.join(25)
+                    if not results and errs:
+                        net.record_fail()
+                        return dict(ok=False, msg=tr("No pude buscar ahora (¿el equipo tiene internet?)"))
+                    if not results:
+                        return dict(ok=False, msg=tr("La búsqueda tardó demasiado, probá de nuevo"))
+                    with self.lock:
+                        if len(self.scache) > 60:
+                            self.scache.clear()
+                        self.scache[key] = (time.time(), dict(results))
                 res, too_long = rank_results(q, list(results.values()), mx)
         except Exception:
             return dict(ok=False, msg=tr("No pude buscar ahora, probá de nuevo"))
@@ -544,19 +561,8 @@ class GuestSession:
         return dict(ok=True, msg=msg)
 
     def _classify_and_notify(self, rid, r):
-        """Mejora el género con los datos completos del video (etiquetas, género) y avisa al anfitrión."""
-        try:
-            if not r.get("meta_done"):
-                info = self.info_fn("https://www.youtube.com/watch?v=" + r["id"]) or {}
-                r["meta"] = info_text(info)
-                r["meta_done"] = True
-                g = self._genre_of(r)
-                with self.lock:
-                    q = self.reqs.get(rid)
-                    if q is not None and g:
-                        q["genre"] = g
-        except Exception:
-            pass
+        """Avisa al anfitrión enseguida (con el género que sale del título) y después, si la conexión lo permite,
+        lo mejora con los datos completos del video (etiquetas, género)."""
         with self.lock:
             q = self.reqs.get(rid)
             snap = dict(q) if q is not None else None
@@ -568,6 +574,19 @@ class GuestSession:
                 self.on_new(snap)
             except Exception:
                 pass
+        if r.get("meta_done") or net.slow():
+            return
+        try:
+            info = self.info_fn("https://www.youtube.com/watch?v=" + r["id"]) or {}
+            r["meta"] = info_text(info)
+            r["meta_done"] = True
+            g = self._genre_of(r)
+            with self.lock:
+                q = self.reqs.get(rid)
+                if q is not None and g:
+                    q["genre"] = g
+        except Exception:
+            net.record_fail()
 
     def decide(self, rid, ok):
         with self.lock:
