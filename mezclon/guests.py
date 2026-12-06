@@ -307,7 +307,8 @@ class GuestSession:
     def __init__(self, get_max_min, on_approve, now_playing=lambda: "", skip=lambda: None,
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
                  genre_name=lambda k: k or "", on_new=lambda req: None, remote=None,
-                 track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: "", name_required=lambda: True):
+                 track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: "", name_required=lambda: True,
+                 admin_add=None, admin_playlist=None):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
@@ -322,6 +323,8 @@ class GuestSession:
         self.track_state = track_state          # (entrada) -> (estado, minutos aprox.) para decirle al invitado
         self.is_open = is_open                  # ¿se aceptan pedidos?
         self.get_message = get_message          # mensaje del anfitrión para los invitados
+        self.admin_add = admin_add              # (id, título, género|None, pasar_la_fiesta) -> True/False: agrega un tema desde el celular del DJ
+        self.admin_playlist = admin_playlist    # (url, género|None, pasar_la_fiesta) -> agrega una playlist entera
         self.name_required = name_required      # ¿hay que poner el nombre para pedir? (Configuración > Invitados)
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
@@ -399,12 +402,15 @@ class GuestSession:
         with self.lock:
             return self.misses.get(ip, (0, 0.0, 0.0))[2] > time.time()
 
-    def search(self, ip, q):
+    def search(self, ip, q, admin=False):
+        """Busca en YouTube. admin=True (panel del DJ): funciona aunque los pedidos estén cerrados y acepta links de playlists."""
         q = (q or "").strip()[:150]
-        if not self.is_open():
+        if not admin and not self.is_open():
             return dict(ok=False, msg=tr("Los pedidos están cerrados por ahora"))
         if len(q) < 2:
             return dict(ok=False, msg=tr("Escribí el nombre del tema o pegá un link"))
+        if admin:
+            ip = "admin"
         now = time.time()
         with self.lock:
             if now - self.last_search.get(ip, 0) < SEARCH_EVERY:
@@ -415,7 +421,10 @@ class GuestSession:
             if re.match(r"https?://", q, re.I) and not video_id_from_link(q) and not is_playlist_link(q):
                 return dict(ok=False, msg=tr("Solo se aceptan links de YouTube (Spotify no). Buscá el tema por nombre"))
             if is_playlist_link(q):
-                return dict(ok=False, msg=tr("Los links de playlists no se pueden pedir: pegá el link de un tema"))
+                if admin and not video_id_from_link(q):
+                    return dict(ok=True, results=[], playlist=q, note=tr("Es una playlist: podés agregarla entera."))
+                if not admin:
+                    return dict(ok=False, msg=tr("Los links de playlists no se pueden pedir: pegá el link de un tema"))
             vid = video_id_from_link(q)
             if vid:
                 info = self.info_fn("https://www.youtube.com/watch?v=" + vid) or {}
@@ -478,6 +487,30 @@ class GuestSession:
         """True si el tema es de un género conocido y distinto al de la fiesta."""
         sk, _ = self.get_genre()
         return bool(g and sk and g != sk)
+
+    # -- agregar temas desde el panel del DJ (sin pasar por la aprobación)
+    def add_from_admin(self, vid, genre, switch):
+        with self.lock:
+            r = self.results.get(vid)
+        if r is None or self.admin_add is None:
+            return dict(ok=False, msg=tr("Buscá el tema de nuevo y elegilo de la lista"))
+        g = genre if genre and genre != "auto" else self._genre_of(r)
+        try:
+            added = self.admin_add(vid, r["title"], g, bool(switch))
+        except Exception:
+            added = False
+        if added:
+            return dict(ok=True, msg=tr("Agregado a la lista"))
+        return dict(ok=False, msg=tr("Ese tema ya estaba en la lista"))
+
+    def add_playlist_from_admin(self, url, genre, switch):
+        if self.admin_playlist is None or not is_playlist_link(str(url)):
+            return dict(ok=False, msg=tr("Pegá el link de una playlist de YouTube"))
+        try:
+            self.admin_playlist(str(url).strip()[:300], genre if genre and genre != "auto" else None, bool(switch))
+        except Exception:
+            return dict(ok=False, msg=tr("No pude agregar la playlist"))
+        return dict(ok=True, msg=tr("Agregando la playlist; los temas van apareciendo en la lista"))
 
     # -- pedidos
     def request(self, ip, vid, name=""):
@@ -714,6 +747,12 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(s.state_admin())
             if rest == "api/decide" and method == "POST":
                 return self._json(dict(ok=s.decide(str(body.get("rid", "")), bool(body.get("ok")))))
+            if rest == "api/asearch" and method == "POST":
+                return self._json(s.search(ip, str(body.get("q", "")), admin=True))
+            if rest == "api/aadd" and method == "POST":
+                return self._json(s.add_from_admin(str(body.get("id", ""))[:20], str(body.get("genre", ""))[:20], body.get("switch")))
+            if rest == "api/aplaylist" and method == "POST":
+                return self._json(s.add_playlist_from_admin(str(body.get("url", "")), str(body.get("genre", ""))[:20], body.get("switch")))
             if rest == "api/skip" and method == "POST":
                 try:
                     s.skip()
@@ -871,7 +910,7 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Panel del DJ</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
 <h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
-<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button></div>
+<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button><button id="t_add">Agregar</button></div>
 
 <section class="pg on" id="p_ped">
 <div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
@@ -889,6 +928,12 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <div class="ctl"><label>Mensaje para los invitados</label><div class="row"><input id="msg" maxlength="120" placeholder="Ej: Barra abierta hasta las 3"><button id="msgb">Enviar</button></div></div>
 <div class="chips" id="chips"></div><div class="err" id="errs"></div>
 </section>
+
+<section class="pg" id="p_add"><p class="sub">Buscá un tema o pegá un link (de un tema o de una playlist) y agregalo directo a la lista, sin esperar pedidos.</p>
+<form id="af"><input id="aq" maxlength="150" placeholder="Nombre del tema, artista o link" autocomplete="off"><button id="ago">Buscar</button></form>
+<div class="ctl"><label>Género de lo que agregues</label><select id="agenre"></select>
+<div class="sw" style="margin-top:8px"><span>Pasar la fiesta a ese género</span><input type="checkbox" id="aswitch"></div></div>
+<div class="msg" id="amsg"></div><ul id="ares"></ul></section>
 
 <section class="pg" id="p_lis"><p class="sub">▲ ▼ ordenan la fila · ⏭ lo pone como siguiente · ★ favorito · 🔇 silenciar · ✕ sacar. Los que no están en la fila los elige el DJ.</p><ul id="q"></ul></section>
 </main><script src="app.js"></script></body></html>""" % _CSS
@@ -918,8 +963,9 @@ function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 async function decide(rid, ok) { try { await api('api/decide', {rid, ok}); } catch (e) {} poll(); }
 async function ctl(a, v) { try { await api('api/ctl', {a, v}); } catch (e) {} poll(); }
-for (const [t, p] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) {
-  $(t).onclick = () => { for (const [t2, p2] of [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis']]) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } };
+const TABS = [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis'], ['t_add', 'p_add']];
+for (const [t, p] of TABS) {
+  $(t).onclick = () => { for (const [t2, p2] of TABS) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } };
 }
 let actx = null, alertsOn = false, seen = null, flashT = null, dragVol = false, editing = false;
 const baseTitle = document.title;
@@ -950,6 +996,40 @@ $('msg').oninput = () => { editing = true; };
 $('vol').oninput = () => { dragVol = true; $('volv').textContent = $('vol').value + ' %'; };
 $('vol').onchange = async () => { await api('api/ctl', {a: 'volume', v: $('vol').value / 100}); dragVol = false; };
 
+const asay = t => { $('amsg').textContent = t; };
+function addResult(r) {
+  const li = mk('li', '', 'r');
+  const im = document.createElement('img'); im.src = r.thumb || ''; im.alt = ''; li.appendChild(im);
+  const t = mk('div', '', 't'); t.appendChild(div('a', r.title));
+  t.appendChild(div('b', r.channel + ' · ' + r.dur + (r.genre ? ' · ' + r.genre : ''))); li.appendChild(t);
+  const b = mk('button', 'Agregar');
+  b.onclick = async () => {
+    b.disabled = true;
+    try { const k = await api('api/aadd', {id: r.id, genre: $('agenre').value, switch: $('aswitch').checked && $('agenre').value !== 'auto'}); asay(k.msg); b.textContent = k.ok ? '✓' : 'Agregar'; if (!k.ok) b.disabled = false; poll(); }
+    catch (e) { asay('No pude agregarlo, probá de nuevo'); b.disabled = false; }
+  };
+  li.appendChild(b); return li;
+}
+$('af').onsubmit = async ev => {
+  ev.preventDefault();
+  const q = $('aq').value.trim(), ul = $('ares'), go = $('ago');
+  if (q.length < 2) { asay('Escribí el nombre del tema o pegá un link'); return; }
+  go.disabled = true; asay('Buscando…'); ul.textContent = '';
+  try {
+    const j = await api('api/asearch', {q});
+    asay(j.ok ? (j.note || (j.results.length ? 'Elegí cuál es:' : '')) : j.msg);
+    if (j.ok && j.playlist) {
+      const li = mk('li', '', 'r'); const t = mk('div', '', 't'); t.appendChild(div('a', 'Playlist de YouTube')); t.appendChild(div('b', j.playlist)); li.appendChild(t);
+      const b = mk('button', 'Agregar toda');
+      b.onclick = async () => { b.disabled = true;
+        try { const k = await api('api/aplaylist', {url: j.playlist, genre: $('agenre').value, switch: $('aswitch').checked && $('agenre').value !== 'auto'}); asay(k.msg); if (!k.ok) b.disabled = false; poll(); }
+        catch (e) { asay('No pude agregarla, probá de nuevo'); b.disabled = false; } };
+      li.appendChild(b); ul.appendChild(li);
+    }
+    if (j.ok) j.results.forEach(r => ul.appendChild(addResult(r)));
+  } catch (e) { asay('No pude buscar, probá de nuevo'); }
+  go.disabled = false;
+};
 function renderCtl(c) {
   $('now').textContent = c.now || '—';
   $('prog').style.width = (c.dur ? Math.min(100, 100 * c.pos / c.dur) : 0) + '%';
@@ -961,6 +1041,8 @@ function renderCtl(c) {
   const g = $('genre');
   if (!g.options.length) c.genres.forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; g.appendChild(o); });
   if (document.activeElement !== g) g.value = c.genre;
+  const ag = $('agenre');
+  if (!ag.options.length) c.genres.forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = k === 'auto' ? 'Detectar solo' : n; ag.appendChild(o); });
   $('open').checked = c.open;
   if (!editing && document.activeElement !== $('msg')) $('msg').value = c.message || '';
   const ch = $('chips'); ch.textContent = '';

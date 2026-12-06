@@ -13,12 +13,12 @@ NFFT = 1024
 
 FPS = ASR / HOP
 
-DATA_DIR = os.path.join(os.path.expanduser("~"), ".mezclon")
+from .portable import DATA_DIR, PORTABLE          # ~/.mezclon, o la carpeta «datos» del programa si es portátil
 
 _OLD_DIR = os.path.join(os.path.expanduser("~"), ".dj_inteligente")
 
 
-if os.path.isdir(_OLD_DIR) and not os.path.exists(DATA_DIR):     # venías de "DJ Inteligente": se conservan tu config y descargas
+if not PORTABLE and os.path.isdir(_OLD_DIR) and not os.path.exists(DATA_DIR):     # venías de "DJ Inteligente": se conservan tu config y descargas
     try:
         os.rename(_OLD_DIR, DATA_DIR)
     except OSError:

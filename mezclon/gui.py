@@ -23,13 +23,14 @@ from .media import QUALITIES, cache_size, clear_cache, human, playlist_kind
 from .power import keep_awake
 from .profiles import AUDIO_EXT, MOVES, PROFILES, genre_label, guess_genre
 from .remote import play_test_tone
-from .stats import fmt_minutes, load_stats, save_stats
+from .stats import STATS_PATH, fmt_minutes, load_stats, save_stats
 from . import theme
 from .legal import license_line, license_status
 from .theme import MESA as M, T, _G, blend
 from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program, verify_copy, ytdlp_version
 from .util import fmt
 from . import wrapped
+from . import library
 from . import i18n
 from .i18n import LANGS
 from .version import __version__
@@ -103,12 +104,13 @@ def run_gui():
     ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()).pack(side="left", padx=2)
     ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()).pack(side="left", padx=2)
     ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()).pack(side="left", padx=2)
+    ttk.Button(top, text=tr("🎵 Mi música"), command=lambda: load_library()).pack(side="left", padx=2)
 
     cfgbtn = ttk.Button(top, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
     cfgbtn.pack(side="right", padx=(10, 2))
     names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
-    genre = ttk.Combobox(top, values=names, state="readonly", width=22)
+    genre = ttk.Combobox(top, values=names, state="readonly", width=18)
     genre.current(0)
     genre.pack(side="right")
     ttk.Label(top, text=tr("Género:")).pack(side="right", padx=4)
@@ -167,7 +169,7 @@ def run_gui():
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
                      "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
-                     "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
+                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -279,6 +281,7 @@ def run_gui():
         dj.add_url(u, whole)
 
     last_dir = {"v": cfg["save_dir"]}
+    lib = {"root": cfg["music_root"], "done": cfg["setup_done"]}          # carpeta de música (Mi música) y si ya se ofreció armarla
 
     def do_save(entries):
         web = [e for e in entries if e.is_url]
@@ -624,14 +627,218 @@ def run_gui():
 
         threading.Thread(target=work2, daemon=True).start()
 
+    # ---------- Mi música: carpeta con una subcarpeta por género, y llevar todo a un pendrive
+    def ask_choice(title, text, buttons):
+        """Ventana con un texto y varios botones. Devuelve el número del botón apretado (None si se cierra)."""
+        w = tk.Toplevel(root)
+        w.title(title)
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.transient(root)
+        res = {"v": None}
+        tk.Label(w, text=title, fg=TXT, bg=BG, font=("TkDefaultFont", 14, "bold")).pack(padx=26, pady=(18, 6), anchor="w")
+        tk.Label(w, text=text, fg=DIM, bg=BG, wraplength=460, justify="left").pack(padx=26, anchor="w")
+        row = ttk.Frame(w)
+        row.pack(padx=26, pady=(16, 18), anchor="e")
+
+        def pick(i):
+            res["v"] = i
+            w.destroy()
+        for i, b in enumerate(buttons):
+            ttk.Button(row, text=b, style="Accent.TButton" if i == 0 else "TButton", command=lambda i=i: pick(i)).pack(side="left", padx=3)
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + max(0, (root.winfo_width() - w.winfo_width()) // 2), root.winfo_rooty() + 80))
+        try:
+            w.grab_set()
+        except Exception:
+            pass
+        root.wait_window(w)
+        return res["v"]
+
+    def lib_refresh():
+        r = library.resolve_root(lib["root"])
+        if r is None:
+            rootlbl.config(text=tr("Todavía no elegiste una carpeta de música."))
+        else:
+            rootlbl.config(text="%s\n%s" % (r, tr("%d canciones") % library.count_audio(r)))
+
+    def set_root(path):
+        lib["root"], lib["done"] = path, True
+        persist()
+        lib_refresh()
+
+    def default_parent():
+        if library.PORTABLE:
+            return os.path.dirname(library.APP_DIR)
+        m = os.path.join(os.path.expanduser("~"), "Music")
+        return m if os.path.isdir(m) else os.path.expanduser("~")
+
+    def setup_library(first=False):
+        """Arma (o encuentra) la carpeta de música. True si quedó una carpeta elegida."""
+        found = library.find_libraries()
+        parent = default_parent()
+        title = tr("¡Bienvenido a Mezclón!") if first else tr("Tu música")
+        if found:
+            c = ask_choice(title, tr("Encontré una carpeta de música en:\n%s\n\n¿Querés usarla?") % found[0],
+                           [tr("Usar esa carpeta"), tr("Crear una nueva"), tr("Más tarde")])
+            if c == 0:
+                set_root(found[0])
+                return True
+            if c != 1:
+                lib["done"] = True
+                persist()
+                return False
+        while True:
+            c = ask_choice(title, tr("Voy a crear una carpeta «%s» con una subcarpeta por cada género (Bachata, Cumbia, Rock…). "
+                                     "Ponés tus canciones en la carpeta que corresponda y Mezclón detecta el género solo.\n\n"
+                                     "Se crea dentro de:\n%s") % (library.MUSIC_NAME, parent),
+                           [tr("Crear carpetas"), tr("Elegir otra ubicación…"), tr("Más tarde")])
+            if c == 1:
+                d = filedialog.askdirectory(title=tr("¿Dónde la creo?"), initialdir=parent)
+                if d:
+                    parent = d
+                continue
+            if c != 0:
+                lib["done"] = True
+                persist()
+                return False
+            break
+        try:
+            r = library.create_structure(parent)
+        except OSError as ex:
+            messagebox.showerror(tr("Mi música"), tr("No pude crear las carpetas: %s") % ex)
+            return False
+        set_root(r)
+        dj.log(tr("Carpeta de música creada: %s") % r)
+        if messagebox.askyesno(tr("Mi música"), tr("Listo: creé las carpetas en\n%s\n\n¿Querés abrirla ahora para poner tus canciones?") % r):
+            library.open_folder(r)
+        return True
+
+    def load_library():
+        """Botón «Mi música»: agrega a la lista todo lo que haya en la carpeta de música (el género sale del nombre de cada subcarpeta)."""
+        r = library.resolve_root(lib["root"])
+        if r is None:
+            if lib["root"]:
+                messagebox.showinfo(tr("Mi música"), tr("No encuentro tu carpeta de música (%s). Si está en un pendrive, conectalo; "
+                                                       "si no, te ayudo a encontrarla o a armar una nueva.") % lib["root"])
+            if not setup_library():
+                return
+            r = library.resolve_root(lib["root"])
+            if r is None:
+                return
+        elif r != lib["root"]:
+            set_root(r)
+
+        def work():
+            n, sk = dj.add_folder(r)
+            dj.log(dj._summary(n, sk) if n or sk else tr("La carpeta de música está vacía: poné canciones en la carpeta de su género."))
+        threading.Thread(target=work, daemon=True).start()
+
+    def pick_root():
+        d = filedialog.askdirectory(title=tr("Elegí tu carpeta de música"), initialdir=lib["root"] or default_parent())
+        if d:
+            set_root(d)
+
+    def make_structure():
+        d = filedialog.askdirectory(title=tr("¿Dónde creo la carpeta de música?"), initialdir=default_parent())
+        if not d:
+            return
+        try:
+            set_root(library.create_structure(d))
+        except OSError as ex:
+            messagebox.showerror(tr("Mi música"), tr("No pude crear las carpetas: %s") % ex)
+
+    def open_root():
+        r = library.resolve_root(lib["root"])
+        if r is None or not library.open_folder(r):
+            messagebox.showinfo(tr("Mi música"), tr("Todavía no hay una carpeta de música para abrir."))
+
+    def export_dialog():
+        w = tk.Toplevel(root)
+        w.title(tr("Exportar a un pendrive"))
+        w.configure(bg=BG)
+        w.resizable(False, False)
+        w.transient(root)
+        f = ttk.Frame(w, padding=18)
+        f.pack()
+        ttk.Label(f, text=tr("Exportar a un pendrive"), font=fh1, foreground=ACC).pack(anchor="w")
+        ttk.Label(f, text=tr("Elegí la unidad del pendrive (por ejemplo E:\\) y qué querés llevarte."), foreground=DIM).pack(anchor="w", pady=(2, 10))
+        dest = tk.StringVar()
+        roots = [d for d in library.drive_roots() if not library.PORTABLE or os.path.normcase(d) != os.path.normcase(os.path.splitdrive(library.APP_DIR)[0] + os.sep)]
+        if roots:
+            dest.set(roots[-1])
+        drow = ttk.Frame(f)
+        drow.pack(fill="x")
+        ttk.Entry(drow, textvariable=dest, width=40).pack(side="left", fill="x", expand=True)
+        ttk.Button(drow, text=tr("Elegir…"), command=lambda: dest.set(filedialog.askdirectory(parent=w, title=tr("Elegí la unidad del pendrive")) or dest.get())).pack(side="left", padx=(6, 0))
+        frozen = getattr(sys, "frozen", False)
+        v_prog, v_music, v_copy, v_conf = tk.BooleanVar(value=frozen), tk.BooleanVar(value=True), tk.BooleanVar(value=False), tk.BooleanVar(value=True)
+        cur = library.resolve_root(lib["root"])
+        cb = ttk.Checkbutton(f, text=tr("El programa completo (carpeta «Mezclon»): andá a cualquier compu y abrilo desde el pendrive"), variable=v_prog)
+        cb.pack(anchor="w", pady=(12, 0))
+        if not frozen:
+            cb.state(["disabled"])
+            ttk.Label(f, text=tr("Solo disponible con el programa instalado (Mezclon.exe)."), foreground=DESC).pack(anchor="w", padx=(24, 0))
+        ttk.Checkbutton(f, text=tr("Mi configuración y mis minutos (viajan con el programa)"), variable=v_conf).pack(anchor="w", padx=(24, 0), pady=(4, 0))
+        ttk.Checkbutton(f, text=tr("Una carpeta «%s» con una subcarpeta por género, afuera de la del programa") % library.MUSIC_NAME,
+                        variable=v_music).pack(anchor="w", pady=(10, 0))
+        ccb = ttk.Checkbutton(f, text=tr("Copiar también las canciones de mi carpeta de música actual"), variable=v_copy)
+        ccb.pack(anchor="w", padx=(24, 0), pady=(4, 0))
+        if cur is None:
+            ccb.state(["disabled"])
+        ttk.Label(f, text=tr("Si en la otra compu ya está Mezclón instalado, alcanza con la carpeta de música: ahí tocás «Mi música» y la encuentra sola."),
+                  foreground=DESC, wraplength=470, justify="left").pack(anchor="w", pady=(12, 0))
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=(14, 0))
+
+        def go():
+            d = dest.get().strip()
+            if not d or not os.path.isdir(d):
+                messagebox.showinfo(tr("Exportar"), tr("Elegí la unidad o carpeta de destino."), parent=w)
+                return
+            if not (v_prog.get() or v_music.get()):
+                messagebox.showinfo(tr("Exportar"), tr("Marcá al menos una cosa para llevarte."), parent=w)
+                return
+            files = []
+            if v_prog.get() and v_conf.get():
+                import tempfile
+                files = library.portable_config_files(CONFIG_PATH, STATS_PATH, tempfile.mkdtemp())
+            w.destroy()
+            pw = show_progress(tr("Exportando al pendrive"), tr("Mezclón copia solo lo que marcaste al destino que elegiste. No toca nada más. No cierres esta ventana."),
+                               tr("No se pudo exportar: %s"))
+
+            def fin(r):
+                def ui():
+                    if r["ok"]:
+                        extra = []
+                        if r.get("program"):
+                            extra.append(tr("Programa: %s") % r["program"])
+                        if r.get("music"):
+                            extra.append(tr("Música: %s") % r["music"])
+                        pw["done"](tr("Listo. %d archivos copiados.") % r["copied"] + ("\n" + "\n".join(extra) if extra else ""))
+                        dj.log(tr("Exportado a %s") % d)
+                    else:
+                        pw["fail"]("; ".join(r["errors"][:3]))
+                root.after(0, ui)
+            library.export_async(d, program=v_prog.get(), music=v_music.get(), copy_music=v_copy.get(), music_root=cur,
+                                 config_files=files, progress=lambda fr, t: root.after(0, lambda: pw["set"](fr, t)), done=fin)
+        ttk.Button(row, text=tr("Exportar"), style="Accent.TButton", command=go).pack(side="left")
+        ttk.Button(row, text=tr("Cancelar"), command=w.destroy).pack(side="right")
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + max(0, (root.winfo_width() - w.winfo_width()) // 2), root.winfo_rooty() + 60))
+        try:
+            w.grab_set()
+        except Exception:
+            pass
+
     def finish_update(stage, pw=None):
         dj.log(tr("Listo, reiniciando..."))
         dj.stop()
         restart_program(stage)
         root.destroy()
 
-    def show_progress(title):
-        """Ventana «Actualizando programa» con barra de avance. Devuelve {"set": f(fracción, texto), "fail": f(mensaje)}."""
+    def show_progress(title, note=None, fail_text=None):
+        """Ventana con barra de avance (actualizar el programa, exportar al pendrive). Devuelve {"set", "fail", "done"}."""
         w = tk.Toplevel(root)
         w.title(title)
         w.configure(bg=BG)
@@ -639,7 +846,8 @@ def run_gui():
         w.transient(root)
         w.protocol("WM_DELETE_WINDOW", lambda: None)          # no se cierra a la mitad
         tk.Label(w, text=title, fg=TXT, bg=BG, font=("TkDefaultFont", 14, "bold")).pack(padx=30, pady=(20, 4))
-        tk.Label(w, text=tr("Mezclón solo copia los archivos nuevos del programa y se vuelve a abrir solo. No instala nada más ni toca tus archivos. No cierres esta ventana."), fg=DIM, bg=BG).pack()
+        tk.Label(w, text=note or tr("Mezclón solo copia los archivos nuevos del programa y se vuelve a abrir solo. No instala nada más ni toca tus archivos. No cierres esta ventana."),
+                 fg=DIM, bg=BG, wraplength=420).pack()
         bar = ttk.Progressbar(w, style="Cyan.Horizontal.TProgressbar", length=380, mode="determinate", maximum=100)
         bar.pack(padx=30, pady=(16, 6))
         info = tk.Label(w, text=tr("Preparando..."), fg=ACC, bg=BG, wraplength=380)
@@ -660,10 +868,17 @@ def run_gui():
 
         def fail(msg):
             if w.winfo_exists():
-                info.config(text=tr("No se pudo actualizar: %s\nSeguís con la versión actual.") % msg, fg=T("#ff7a7a"))
+                info.config(text=(fail_text or tr("No se pudo actualizar: %s\nSeguís con la versión actual.")) % msg, fg=T("#ff7a7a"))
                 btn.pack(pady=(10, 0))
                 w.protocol("WM_DELETE_WINDOW", w.destroy)
-        return {"set": set_, "fail": fail}
+
+        def done(msg):
+            if w.winfo_exists():
+                bar["value"] = 100
+                info.config(text=msg, fg=ACC)
+                btn.pack(pady=(10, 0))
+                w.protocol("WM_DELETE_WINDOW", w.destroy)
+        return {"set": set_, "fail": fail, "done": done}
 
     notes_win = {"w": None}
 
@@ -813,7 +1028,7 @@ def run_gui():
     bar.grid(row=3, column=0, sticky="w", padx=14, pady=(8, 0))
     ttk.Label(bar, text=tr("Preajuste:")).pack(side="left")
     presetv = tk.StringVar(value=tr("Plano"))
-    pc = ttk.Combobox(bar, values=list(PRESETS) + [tr("Personalizado")], textvariable=presetv, state="readonly", width=22)
+    pc = ttk.Combobox(bar, values=list(PRESETS) + [tr("Personalizado")], textvariable=presetv, state="readonly", width=18)
     pc.pack(side="left", padx=6)
     pc.bind("<<ComboboxSelected>>", lambda ev: eq_set(PRESETS[presetv.get()]) if presetv.get() in PRESETS else None)
     ttk.Button(bar, text=tr("Restablecer"), command=lambda: eq_set([0] * 5)).pack(side="left", padx=6)
@@ -884,6 +1099,27 @@ def run_gui():
            "Necesita internet y el título del pedido pasa por ntfy.sh."), on_ntfy)
     ttk.Entry(nc_, textvariable=topicv, state="readonly", width=34).pack(anchor="w", padx=(24, 0))
 
+
+    # ---------- pestaña «Mi música»
+    libpg = ttk.Frame(setf)
+    libpg.columnconfigure(0, weight=1, uniform="l")
+    libpg.columnconfigure(1, weight=1, uniform="l")
+    lg = section(libpg, 0, tr("Carpeta de música"))
+    ttk.Label(lg, text=tr("Una carpeta con una subcarpeta por género: ponés las canciones donde corresponda y «Mi música» las carga todas, "
+                          "con el género de cada carpeta."), foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 8))
+    rootlbl = ttk.Label(lg, text="", wraplength=380, justify="left")
+    rootlbl.pack(anchor="w", pady=(0, 8))
+    for txt, cmd in ((tr("Cargar mi música ahora"), lambda: load_library()), (tr("Abrir la carpeta"), open_root),
+                     (tr("Elegir otra carpeta…"), pick_root), (tr("Crear las carpetas de géneros…"), make_structure)):
+        ttk.Button(lg, text=txt, command=cmd).pack(anchor="w", pady=2)
+    pg_ = section(libpg, 1, tr("Pendrive"))
+    ttk.Label(pg_, text=tr("Llevate todo a otra compu: el programa completo en un pendrive (funciona sin instalar nada y no deja rastros), "
+                           "y la carpeta de música aparte, por si en esa compu ya tenés Mezclón."), foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 8))
+    ttk.Button(pg_, text=tr("Exportar a un pendrive…"), command=export_dialog).pack(anchor="w", pady=2)
+    if library.PORTABLE:
+        ttk.Label(pg_, text=tr("Modo portátil: la configuración y las descargas se guardan en este pendrive."), foreground=ACC2, wraplength=380, justify="left").pack(anchor="w", pady=(10, 0))
+    lib_refresh()
+
     tab = {"v": "gen"}
     tbtn = {}
 
@@ -894,13 +1130,14 @@ def run_gui():
         savepg.grid_forget()
         guestcfg.grid_forget()
         reqcfg.grid_forget()
-        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg, "req": reqcfg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
+        libpg.grid_forget()
+        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg, "req": reqcfg, "lib": libpg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
         for n, b in tbtn.items():
             b.state(["disabled"] if n == name else ["!disabled"])
         if name == "eq":
             root.after(50, draw_curve)
 
-    for n, t in (("gen", "General"), ("save", tr("Guardado")), ("eq", tr("Ecualizador general")), ("guest", tr("Invitados")), ("req", tr("Pedidos"))):
+    for n, t in (("gen", "General"), ("save", tr("Guardado")), ("eq", tr("Ecualizador general")), ("guest", tr("Invitados")), ("req", tr("Pedidos")), ("lib", tr("Mi música"))):
         tbtn[n] = ttk.Button(tabs, text=t, command=lambda n=n: show_tab(n))
         tbtn[n].pack(side="left", padx=2)
     show_tab("gen")
@@ -1709,6 +1946,10 @@ def run_gui():
     refresh_list()
     refresh_guests()
     root.after(300, maybe_show_notes)
+    if library.PORTABLE and library.resolve_root(lib["root"]):         # desde un pendrive con su carpeta de música al lado: nada que preguntar
+        lib["done"] = True
+    elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: se ofrece armar la carpeta de música
+        root.after(900, lambda: setup_library(True))
     if updv.get():                                                     # al abrir: librerías y programa, todo junto
         root.after(800, lambda: start_updates(False))
     root.mainloop()

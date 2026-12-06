@@ -10,6 +10,7 @@ from .i18n import tr
 from . import guests
 from .analysis import analyze, key_cost
 from .constants import DATA_DIR, SR
+from .portable import PORTABLE, sets_default
 from .engine import Engine, Output, TrackData
 from .entry import Entry, same_audio
 from .media import apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
@@ -51,7 +52,7 @@ class DJ:
         self.save_quality = "light"
         self.harmonic = True
         self.rec = Recorder()
-        self.rec_dir = os.path.join(os.path.expanduser("~"), "Music", "Sets")
+        self.rec_dir = sets_default() if PORTABLE else os.path.join(os.path.expanduser("~"), "Music", "Sets")
         self.auto_rec = False
         self._rec_seen = set()
         self.guests_on = False        # pedidos de invitados (beta)
@@ -126,25 +127,42 @@ class DJ:
                 skipped.append(e.title)
         return added, skipped
 
-    def add_url(self, url, whole=None):
+    def phone_add(self, vid, title, genre, switch=False):
+        """Un tema que el anfitrión agregó desde el panel del celular. genre: clave de género o None (se adivina por el título)."""
+        g = genre if genre in PROFILES else None
+        e = Entry("https://www.youtube.com/watch?v=" + vid, title, g or guess_genre(title), is_url=True)
+        added = self._add(e)
+        if added:
+            self.log(tr("Celular: agregué «%s»") % title[:50])
+            if g and switch:
+                self.set_genre(g)
+        return added
+
+    def phone_playlist(self, url, genre, switch=False):
+        g = genre if genre in PROFILES else None
+        self.add_url(url, whole=True, hint=g)
+        if g and switch:
+            self.set_genre(g)
+
+    def add_url(self, url, whole=None, hint=None):
         """Video suelto o playlist. whole=True/False decide qué hacer con un video que viene dentro de una playlist."""
         url = url.strip()
         kind = playlist_kind(url)
         if whole is None:
             whole = kind == "playlist"
         if kind and whole:
-            threading.Thread(target=self._add_playlist, args=(url,), daemon=True).start()
-        elif not self._add(Entry(url, url, guess_genre(url), is_url=True)):
+            threading.Thread(target=self._add_playlist, args=(url, hint), daemon=True).start()
+        elif not self._add(Entry(url, url, hint or guess_genre(url), is_url=True)):
             self.log(tr("Ese video ya está en la lista, lo omito"))
 
-    def _add_playlist(self, url):
+    def _add_playlist(self, url, hint=None):
         try:
             self.log(tr("Leyendo la playlist de YouTube..."))
             title, items = expand_playlist(url)
             if not items:
                 self.log(tr("La playlist está vacía o es privada."))
                 return
-            g = guess_genre(title)
+            g = hint or guess_genre(title)
             added, skipped = 0, []
             for u, t in items:
                 if self._add(Entry(u, t, g or guess_genre(t), is_url=True)):
@@ -474,7 +492,8 @@ class DJ:
                                      remote=Remote(self), track_state=self.track_state,
                                      is_open=lambda: self.guests_open,
                                      get_message=lambda: self.guest_msg, name_required=lambda: self.name_required,
-                                     classify=classify_text, genre_name=genre_label, on_new=self._guest_new)
+                                     classify=classify_text, genre_name=genre_label, on_new=self._guest_new,
+                                     admin_add=self.phone_add, admin_playlist=self.phone_playlist)
             gs.start()
         except Exception as ex:
             self.log(tr("No pude abrir los pedidos de invitados: %s") % ex)

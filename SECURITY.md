@@ -28,6 +28,8 @@ El servidor de invitados rechaza pedidos de tamaño absurdo o mal formados, y fr
 
 Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
 
+Exportar a un pendrive solo copia lo que marcás en la ventana, al destino que elegís: no borra nada ni toca otras carpetas. En modo portátil (archivo `portable.txt` junto al programa) la configuración, los minutos y las descargas quedan en la carpeta `datos` del programa, y el actualizador nunca la borra.
+
 ## Actualizaciones
 
 Al actualizar el programa no se abre ninguna ventana negra: el instalador es un script de unas pocas líneas que corre oculto, solo copia los archivos descargados sobre la carpeta del programa y lo vuelve a abrir. Es código abierto y se puede leer en `mezclon/updater.py` (`write_update_script`); el script lleva comentarios que dicen lo mismo. No toca nada fuera de la carpeta del programa.

@@ -15,7 +15,9 @@ from .version import __version__
 LIBS = {"yt-dlp": "yt_dlp", "numpy": "numpy", "scipy": "scipy",
         "sounddevice": "sounddevice", "imageio-ffmpeg": "imageio_ffmpeg"}
 
-LIBS_DIR = os.path.join(os.path.expanduser("~"), ".mezclon", "libs")
+from .portable import DATA_DIR as _DATA
+
+LIBS_DIR = os.path.join(_DATA, "libs")
 
 
 def is_stable(v):
