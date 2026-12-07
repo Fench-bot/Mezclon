@@ -1,5 +1,6 @@
 """El DJ: cola, elección del próximo tema, pedidos de invitados y estadísticas."""
 import os
+import re
 import time
 import random
 import threading
@@ -15,7 +16,7 @@ from .engine import Engine, Output, TrackData
 from .entry import Entry, same_audio
 from . import net
 from .power import lower_thread_priority
-from .media import Cancelled, apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
+from .media import Cancelled, PlaylistError, apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
 from .recorder import Recorder
@@ -35,6 +36,9 @@ GUEST_MAX_GAP = 0.25        # diferencia de tempo máxima (en proporción) para 
 GUEST_MAX_KEYCOST = 0.09    # y tonalidad que no choque (en géneros donde se mira)
 
 
+URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
 class DJ:
     RETRY_WAIT = 4               # segundos base entre reintentos de una bajada
     NET_WATCH_SECS = 30         # cada cuánto se reintentan las bajadas que fallaron por falta de internet
@@ -44,6 +48,7 @@ class DJ:
         self.engine = Engine()
         self.output = Output(self.engine)
         self.pool = ThreadPoolExecutor(max_workers=2, initializer=lower_thread_priority)    # análisis (CPU)
+        self.alerts = []                  # avisos pendientes para mostrar en pantalla: (título, texto)
         self._dl = []                     # bajadas de YouTube esperando turno; se bajan de a una cuando la conexión es lenta
         self._dl_lock = threading.Lock()
         self._dl_active = 0
@@ -97,6 +102,10 @@ class DJ:
     def log(self, m):
         self.message = m
         self.message_t = time.time()
+
+    def alert(self, title, text):
+        """Aviso que la pantalla muestra en una ventana (los mensajes de la barra de estado duran pocos segundos y se pisan)."""
+        self.alerts.append((title, text))
 
     # -- agregar material
     def _summary(self, added, skipped):
@@ -164,23 +173,62 @@ class DJ:
         elif not self._add(Entry(url, url, hint or guess_genre(url), is_url=True)):
             self.log(tr("Ese video ya está en la lista, lo omito"))
 
+    def add_links(self, text, whole=None):
+        """Uno o varios links pegados juntos (separados por líneas o espacios): videos sueltos y/o playlists. Devuelve cuántos links había."""
+        urls = []
+        for u in (URL_RE.findall(text or "") or ([text.strip()] if (text or "").strip() else [])):
+            u = u.rstrip(".,;)")
+            if u not in urls:
+                urls.append(u)
+        if len(urls) == 1:
+            self.add_url(urls[0], whole)
+        else:
+            for u in urls:
+                self.add_url(u, playlist_kind(u) == "playlist")      # un video que viene dentro de una playlist entra solo, sin la lista
+        return len(urls)
+
+    PLAYLIST_HELP = {
+        "private": "Esta playlist es privada o YouTube pide iniciar sesión para verla.\n\nProbá una de estas:\n"
+                   "• En YouTube, cambiá la playlist a «No listada» o «Pública» y volvé a pegar el link.\n"
+                   "• En Configuración > Guardado e internet, elegí tu navegador en «Sesión de YouTube» (Firefox es lo más confiable).\n"
+                   "• O pegá los links de los videos en «Link YouTube / Playlist» (uno por línea).",
+        "bot": "YouTube pidió comprobar que no sos un robot. Pasa con algunas conexiones compartidas (antenas, Starlink) o muy usadas.\n\n"
+               "Probá: esperar unos minutos, usar otra conexión, o elegir tu navegador en «Sesión de YouTube» en Configuración > Guardado e internet.",
+        "missing": "La playlist no existe o fue borrada. Revisá que el link esté completo (tiene que traer «list=...»).",
+        "net": "No pude conectarme con YouTube. Revisá tu internet y volvé a intentar.",
+        "empty": "La playlist no tiene videos.",
+        "allhidden": "Todos los videos de esta playlist (%s) son privados o están borrados: no hay nada para reproducir.",
+        "other": "No pude leer la playlist.\n\nDetalle: %s\n\nSi pasa seguido, actualizá las librerías (Configuración > General > Buscar ahora): YouTube cambia seguido.",
+    }
+
     def _add_playlist(self, url, hint=None):
         try:
             self.log(tr("Leyendo la playlist de YouTube..."))
-            title, items = expand_playlist(url)
-            if not items:
-                self.log(tr("La playlist está vacía o es privada."))
-                return
-            g = hint or guess_genre(title)
-            added, skipped = 0, []
-            for u, t in items:
-                if self._add(Entry(u, t, g or guess_genre(t), is_url=True)):
-                    added += 1
-                else:
-                    skipped.append(t)
-            self.log(tr("Playlist «%s»: %s") % (title[:40], self._summary(added, skipped)))
+            title, items, hidden = expand_playlist(url)
+        except PlaylistError as ex:
+            txt = tr(self.PLAYLIST_HELP.get(ex.kind, self.PLAYLIST_HELP["other"]))
+            if "%s" in txt:
+                txt = txt % ex.detail
+            self.log(tr("No pude leer la playlist"))
+            self.alert(tr("Playlist de YouTube"), txt)
+            return
         except Exception as ex:
             self.log(tr("No pude leer la playlist: %s") % ex)
+            return
+        if net.cookie_problem():
+            self.alert(tr("Sesión de YouTube"), tr("No pude leer tu sesión del navegador, así que seguí sin ella:\n%s\n\n"
+                                                  "Probá con Firefox o con un archivo cookies.txt (Configuración > Guardado e internet).") % net.cookie_problem())
+        g = hint or guess_genre(title)
+        added, skipped = 0, []
+        for u, t in items:
+            if self._add(Entry(u, t, g or guess_genre(t), is_url=True)):
+                added += 1
+            else:
+                skipped.append(t)
+        msg = tr("Playlist «%s»: %s") % (title[:40], self._summary(added, skipped))
+        if hidden:
+            msg += tr(" · %d videos privados o borrados omitidos") % hidden
+        self.log(msg)
 
     def clear(self):
         self.stop()

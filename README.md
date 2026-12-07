@@ -32,6 +32,8 @@ Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el vol
 
 ![Mi música y pendrive](docs/img/musica.png)
 
+**Playlists de YouTube.** Si una playlist no se deja leer, Mezclón te dice por qué (privada, YouTube pide verificar que no sos un robot, borrada, sin internet) y qué hacer: ponerla «No listada», elegir tu navegador en Configuración > Guardado e internet > «Sesión de YouTube», o pegar varios links juntos en «Link YouTube / Playlist» (uno por línea). Las mezclas («Mix») también se pueden agregar.
+
 **Resumen de la noche.** Al apretar Detener, Mezclón te muestra tarjetas con cómo fue la sesión (cuánto sonó, géneros, pedidos de invitados, mezclas) y las guarda como imagen para compartir. Está en español e inglés (Configuración > General), y el nombre al pedir un tema se puede dejar como opcional.
 
 ![Resumen de la sesión](docs/img/resumen.png)

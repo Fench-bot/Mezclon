@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.18.1 · 7 de diciembre de 2026
+
+Arreglo de las playlists de YouTube que decían «vacía o privada», y se pueden pegar varios links juntos.
+
+- el motivo real: antes cualquier falla se mostraba como «La playlist está vacía o es privada». Ahora una ventana te dice qué pasó (privada, YouTube pide verificar que no sos un robot, la playlist no existe o fue borrada, sin internet, o todos sus videos son privados o borrados) y qué hacer
+- mezclas de YouTube («Mix», links con list=RD…): ahora se pueden agregar (hasta 50 temas) y se leen desde el video, que es como YouTube las entrega
+- videos privados o borrados dentro de una playlist: se omiten y el resumen te dice cuántos eran, en vez de dar la playlist entera por vacía
+- playlists privadas: la solución más simple es ponerla «No listada» en YouTube. Además, en Configuración > Guardado e internet > «Sesión de YouTube» podés elegir tu navegador (Firefox es lo más confiable; Chrome y Edge pueden fallar) o un archivo cookies.txt, y Mezclón lee la playlist con tu sesión. La sesión se usa solo en esta compu para hablar con YouTube; no se guarda ni se envía a otro lado. Si no se puede leer, sigue sin ella y avisa. Viene desactivada
+- el botón «Link YouTube / Playlist» ahora abre una ventana donde pegás uno o varios links (videos y/o playlists, uno por línea); sirve como plan B cuando una playlist no se deja leer
+- los problemas con playlists se muestran en una ventana (la barra de estado dura pocos segundos y se pisaba)
+- pruebas nuevas con YouTube simulado: motivos de error, mezclas, videos ocultos, sesión del navegador (y qué pasa si no se puede leer), pegado de varios links y avisos; traducción al inglés
+
 ## 0.18.0 · Con poca señal · 6 de diciembre de 2026
 
 Mezclón ahora aguanta el wifi malo y el internet por antena: baja menos datos, no se cuelga y la música no depende de la conexión.

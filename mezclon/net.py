@@ -14,7 +14,7 @@ FAIL_WINDOW = 300                          # segundos que cuentan las fallas rec
 FMT_NORMAL = "bestaudio/best"
 FMT_SAVER = "bestaudio[abr<=70]/worstaudio/worst"      # ~50-70 kbps: 2 o 3 veces menos datos que la calidad normal
 
-_S = {"mode": "auto", "kbps": None, "fails": [], "was_slow": False}
+_S = {"mode": "auto", "kbps": None, "fails": [], "was_slow": False, "cookies": "", "cookie_problem": ""}
 _lock = threading.Lock()
 _NET = {"ok": None, "t": 0.0, "busy": False}
 
@@ -79,6 +79,46 @@ def audio_format():
 def thumb(vid):
     """Miniatura de YouTube: la chica (120x90, ~3 KB) cuando la conexión es floja, la mediana (~12 KB) si no."""
     return "https://i.ytimg.com/vi/%s/%s.jpg" % (vid, "default" if slow() else "mqdefault")
+
+
+BROWSERS = ("firefox", "chrome", "edge", "brave")
+
+
+def set_cookies(spec):
+    """Sesión de YouTube del usuario, para playlists privadas o cuando YouTube pide confirmar que no sos un robot.
+    spec: "" (ninguna), un navegador (firefox, chrome, edge, brave) o "file:RUTA" (un cookies.txt). Solo se usa de forma local."""
+    _S["cookies"] = spec if isinstance(spec, str) and (spec in BROWSERS or spec.startswith("file:")) else ""
+    _S["cookie_problem"] = ""
+
+
+def get_cookies():
+    return _S["cookies"]
+
+
+def cookie_problem():
+    """Texto del último problema al leer las cookies (o ''), para avisarle al usuario."""
+    return _S["cookie_problem"]
+
+
+def _cookie_opts():
+    c = _S["cookies"]
+    if c in BROWSERS:
+        return {"cookiesfrombrowser": (c,)}
+    if c.startswith("file:"):
+        return {"cookiefile": c[5:]}
+    return {}
+
+
+def make_ydl(yt_dlp, opts):
+    """yt_dlp.YoutubeDL con las cookies elegidas; si no se pueden leer (navegador abierto, cifrado nuevo de Chrome...) sigue sin ellas."""
+    o = {**opts, **_cookie_opts()}
+    try:
+        return yt_dlp.YoutubeDL(o)
+    except Exception as ex:
+        if len(o) == len(opts):
+            raise
+        _S["cookie_problem"] = str(ex).replace("ERROR: ", "")[:160]
+        return yt_dlp.YoutubeDL(opts)
 
 
 def ydl_opts(interactive=False):

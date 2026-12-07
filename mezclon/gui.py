@@ -123,6 +123,7 @@ def run_gui():
     cleanv = tk.BooleanVar(value=cfg["clean"])
     askv = tk.BooleanVar(value=cfg["ask_dir"])
     net.set_mode(cfg["net_mode"])
+    net.set_cookies(cfg["yt_cookies"])
     updv = tk.BooleanVar(value=cfg["auto_update"])
     normv = tk.BooleanVar(value=cfg["norm"])
     harmv = tk.BooleanVar(value=cfg["harmonic"])
@@ -165,7 +166,7 @@ def run_gui():
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
-                     "auto_update": updv.get(), "net_mode": net.get_mode(), "last_check": upd_state["last"],
+                     "auto_update": updv.get(), "net_mode": net.get_mode(), "yt_cookies": net.get_cookies(), "last_check": upd_state["last"],
                      "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
@@ -272,15 +273,42 @@ def run_gui():
             dj.log(dj._summary(n, sk) + (tr(" · género: %s") % genre_label(g) if g else ""))
 
     def add_url():
-        u = simpledialog.askstring("YouTube", tr("Pegá el link de un video o de una playlist:"))
-        if not u or not u.strip():
-            return
-        u = u.strip()
-        whole = None
-        if playlist_kind(u) == "video_in_list":
-            whole = messagebox.askyesno(tr("Playlist"), tr("Ese video está dentro de una playlist.\n\n"
-                                        "¿Querés agregar TODA la playlist?\n(No = solo ese video)"))
-        dj.add_url(u, whole)
+        """Ventana para pegar uno o varios links (videos y/o playlists), uno por línea."""
+        w = tk.Toplevel(root)
+        w.title(tr("Link YouTube / Playlist"))
+        w.configure(bg=BG)
+        w.transient(root)
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=tr("Pegá uno o varios links de YouTube (un video, varios videos o una playlist). Uno por línea."),
+                  wraplength=440, justify="left").pack(anchor="w")
+        box = tk.Text(f, width=58, height=8, bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat", wrap="word", font=("TkDefaultFont", 10))
+        box.pack(pady=8)
+        box.focus_set()
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+
+        def go():
+            u = box.get("1.0", "end").strip()
+            if not u:
+                w.destroy()
+                return
+            whole = None
+            urls = [x for x in re.findall(r"https?://\S+", u)] or [u]
+            if len(urls) == 1 and playlist_kind(urls[0]) == "video_in_list":
+                whole = messagebox.askyesno(tr("Playlist"), tr("Ese video está dentro de una playlist.\n\n"
+                                            "¿Querés agregar TODA la playlist?\n(No = solo ese video)"), parent=w)
+            w.destroy()
+            dj.add_links(u, whole)
+        ttk.Button(row, text=tr("Agregar"), style="Accent.TButton", command=go).pack(side="left")
+        ttk.Button(row, text=tr("Cancelar"), command=w.destroy).pack(side="right")
+        w.bind("<Control-Return>", lambda ev: go())
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + max(0, (root.winfo_width() - w.winfo_width()) // 2), root.winfo_rooty() + 90))
+        try:
+            w.grab_set()
+        except Exception:
+            pass
 
     last_dir = {"v": cfg["save_dir"]}
     lib = {"root": cfg["music_root"], "done": cfg["setup_done"]}          # carpeta de música (Mi música) y si ya se ofreció armarla
@@ -529,6 +557,29 @@ def run_gui():
                           "Lo que ya se bajó suena igual sin internet; con ahorro las canciones que guardes pueden tener menos calidad."),
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
     root.after(1500, net_refresh)
+
+    ttk.Label(ng, text=tr("Sesión de YouTube (para playlists privadas o cuando YouTube pide verificar que no sos un robot):"), wraplength=430, justify="left").pack(anchor="w", pady=(14, 0))
+    ckeys = ["", "firefox", "chrome", "edge", "brave", "file"]
+    cbox = ttk.Combobox(ng, values=[tr("No usar (recomendado)"), "Firefox", "Chrome", "Edge", "Brave", tr("Un archivo cookies.txt…")], state="readonly", width=30)
+    cur = net.get_cookies()
+    cbox.current(5 if cur.startswith("file:") else (ckeys.index(cur) if cur in ckeys else 0))
+    cbox.pack(anchor="w", pady=(2, 4))
+
+    def on_cookies(ev=None):
+        k = ckeys[cbox.current()]
+        if k == "file":
+            p_ = filedialog.askopenfilename(title=tr("Elegí tu archivo cookies.txt"), filetypes=[("cookies.txt", "*.txt"), ("*", "*.*")])
+            if not p_:
+                cur2 = net.get_cookies()
+                cbox.current(5 if cur2.startswith("file:") else (ckeys.index(cur2) if cur2 in ckeys else 0))
+                return
+            k = "file:" + p_
+        net.set_cookies(k)
+        persist()
+    cbox.bind("<<ComboboxSelected>>", on_cookies)
+    ttk.Label(ng, text=tr("Mezclón usa tu sesión solo en esta compu para hablar con YouTube; no la guarda ni la envía a ningún otro lado. "
+                          "Firefox es la opción más confiable; en Chrome y Edge puede fallar. Si no se puede leer, sigue sin ella."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
 
     cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
 
@@ -1709,6 +1760,9 @@ def run_gui():
         if dj.panic_on:
             msg = tr("⏸ PAUSA DE EMERGENCIA  (Ctrl+P o desde el celular para volver)")
         status.config(text=msg)
+        while dj.alerts:
+            ttl, txt = dj.alerts.pop(0)
+            root.after(0, lambda ttl=ttl, txt=txt: messagebox.showwarning(ttl, txt))
         root.after(300, refresh_list)
 
     def row_vals(e):

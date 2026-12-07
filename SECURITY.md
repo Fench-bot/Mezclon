@@ -28,6 +28,8 @@ El servidor de invitados rechaza pedidos de tamaño absurdo o mal formados, y fr
 
 Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
 
+La «Sesión de YouTube» (Configuración > Guardado e internet) viene desactivada. Si la activás, yt-dlp lee las cookies de YouTube del navegador que elijas (o de un cookies.txt) solo para leer playlists privadas o superar la verificación anti-robot: se usan en esta compu para hablar con YouTube, no se copian, no se guardan en la configuración (solo el nombre del navegador o la ruta del archivo) y no se envían a ningún otro lado.
+
 Exportar a un pendrive solo copia lo que marcás en la ventana, al destino que elegís: no borra nada ni toca otras carpetas. En modo portátil (archivo `portable.txt` junto al programa) la configuración, los minutos y las descargas quedan en la carpeta `datos` del programa, y el actualizador nunca la borra.
 
 ## Actualizaciones

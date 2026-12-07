@@ -111,7 +111,7 @@ def _yt_opts():
 
 def yt_search(query, n=12):
     import yt_dlp
-    with yt_dlp.YoutubeDL(_yt_opts()) as ydl:
+    with net.make_ydl(yt_dlp, _yt_opts()) as ydl:
         r = ydl.extract_info("ytsearch%d:%s" % (n, query), download=False)
     return list((r or {}).get("entries") or [])
 
@@ -120,7 +120,7 @@ def yt_info(url):
     import yt_dlp
     o = _yt_opts()
     o["extract_flat"] = False
-    with yt_dlp.YoutubeDL(o) as ydl:
+    with net.make_ydl(yt_dlp, o) as ydl:
         return ydl.extract_info(url, download=False)
 
 

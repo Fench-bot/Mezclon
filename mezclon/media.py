@@ -84,7 +84,7 @@ def download_youtube(url, progress=None, cancel=None):
 
     opts = {"format": net.audio_format(), "outtmpl": os.path.join(CACHE, "%(id)s.%(ext)s"),
             "noplaylist": True, "quiet": True, "no_warnings": True, "noprogress": True, "progress_hooks": [hook], **net.ydl_opts()}
-    with yt_dlp.YoutubeDL(opts) as y:
+    with net.make_ydl(yt_dlp, opts) as y:
         info = y.extract_info(url, download=True)
         path = y.prepare_filename(info)
     title, vid = (info.get("title") or url), info.get("id")
@@ -299,26 +299,79 @@ def playlist_kind(url):
     return "video_in_list"
 
 
-def expand_playlist(url, limit=300):
-    """Devuelve (titulo_playlist, [(url_video, titulo), ...]) sin descargar nada."""
-    import yt_dlp
+class PlaylistError(Exception):
+    """No se pudo leer una playlist. kind: private (privada o necesita cuenta), bot (YouTube pide verificar), missing (no existe o fue borrada),
+    net (sin conexión), empty (no tiene videos), allhidden (todos sus videos son privados o borrados), other."""
+    def __init__(self, kind, detail=""):
+        super().__init__(kind + ": " + detail)
+        self.kind, self.detail = kind, detail
+
+
+def classify_yt_error(msg):
+    t = (msg or "").lower()
+    if "not a bot" in t or "confirm you" in t and "bot" in t:
+        return "bot"
+    if any(k in t for k in ("private", "sign in", "log in", "login", "members-only", "authentication", "cookies")):
+        return "private"
+    if any(k in t for k in ("does not exist", "not exist", "no longer available", "removed", "not found", "404")):
+        return "missing"
+    if any(k in t for k in ("timed out", "timeout", "unable to connect", "getaddrinfo", "connection", "network", "proxy", "unable to download")):
+        return "net"
+    return "other"
+
+
+_HIDDEN_TITLES = ("[private video]", "[deleted video]", "[unavailable video]", "[video privado]", "[video eliminado]")
+
+
+def playlist_candidates(url):
+    """URLs a probar, en orden, y cuántos videos leer. Las «mezclas» (list=RD...) solo existen dentro de un video, no como playlist."""
     q = parse_qs(urlparse(url.strip()).query)
-    pl_url = "https://www.youtube.com/playlist?list=" + q["list"][0]
-    opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist",
-            "skip_download": True, "ignoreerrors": True, "playlistend": limit, **net.ydl_opts()}
-    with yt_dlp.YoutubeDL(opts) as y:
-        info = y.extract_info(pl_url, download=False) or {}
-    items = []
-    for e in info.get("entries") or []:
-        if not e:
+    lid = q["list"][0]
+    vid = (q.get("v") or [None])[0]
+    watch = "https://www.youtube.com/watch?v=%s&list=%s" % (vid, lid) if vid else None
+    if lid.startswith(("RD", "UL")):
+        return ([watch] if watch else ["https://www.youtube.com/playlist?list=" + lid]), 50
+    out = ["https://www.youtube.com/playlist?list=" + lid]
+    if watch:
+        out.append(watch)
+    return out, 300
+
+
+def expand_playlist(url, limit=300):
+    """Devuelve (título, [(url_video, título), ...], cantidad_oculta) sin descargar nada. Si no se puede, PlaylistError con el motivo."""
+    import yt_dlp
+    cands, lim = playlist_candidates(url)
+    limit = min(limit, lim)
+    opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "skip_download": True,
+            "ignoreerrors": False, "playlistend": limit, **net.ydl_opts()}
+    err, seen_hidden, title = None, 0, "Playlist"
+    for pl_url in cands:
+        try:
+            with net.make_ydl(yt_dlp, opts) as y:
+                info = y.extract_info(pl_url, download=False) or {}
+        except Exception as ex:
+            err = str(ex)
             continue
-        title = e.get("title") or ""
-        if title in ("[Private video]", "[Deleted video]"):
-            continue
-        u = e.get("url") or ""
-        if not u.startswith("http"):
-            if not e.get("id"):
+        items, hidden = [], 0
+        for e in info.get("entries") or []:
+            if not e:
                 continue
-            u = "https://www.youtube.com/watch?v=" + e["id"]
-        items.append((u, title or u))
-    return (info.get("title") or "Playlist"), items
+            t = e.get("title") or ""
+            if t.lower() in _HIDDEN_TITLES or e.get("availability") in ("private", "needs_auth"):
+                hidden += 1
+                continue
+            u = e.get("url") or ""
+            if not u.startswith("http"):
+                if not e.get("id"):
+                    continue
+                u = "https://www.youtube.com/watch?v=" + e["id"]
+            items.append((u, t or u))
+        title = info.get("title") or title
+        if items:
+            return title, items, hidden
+        seen_hidden += hidden
+    if seen_hidden:
+        raise PlaylistError("allhidden", str(seen_hidden))
+    if err:
+        raise PlaylistError(classify_yt_error(err), err.replace("ERROR: ", "")[:200])
+    raise PlaylistError("empty")
