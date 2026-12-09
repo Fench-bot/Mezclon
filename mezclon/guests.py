@@ -50,6 +50,10 @@ _AUDIO = re.compile(r"(official audio|audio oficial|\(audio\)|\[audio\]|\baudio\
 _YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
+NOTE_IMG = ("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='36'><rect width='48' height='36' fill='%23161b26'/>"
+            "<text x='24' y='25' font-size='20' text-anchor='middle' fill='%2319e6ff'>%E2%99%AA</text></svg>")
+
+
 def _norm(t):
     t = unicodedata.normalize("NFKD", t or "")
     t = "".join(c for c in t if not unicodedata.combining(c))
@@ -310,7 +314,7 @@ class GuestSession:
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
                  genre_name=lambda k: k or "", on_new=lambda req: None, remote=None,
                  track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: "", name_required=lambda: True,
-                 admin_add=None, admin_playlist=None):
+                 admin_add=None, admin_playlist=None, local_search=None):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
@@ -327,6 +331,7 @@ class GuestSession:
         self.get_message = get_message          # mensaje del anfitrión para los invitados
         self.admin_add = admin_add              # (id, título, género|None, pasar_la_fiesta) -> True/False: agrega un tema desde el celular del DJ
         self.admin_playlist = admin_playlist    # (url, género|None, pasar_la_fiesta) -> agrega una playlist entera
+        self.local_search = local_search        # (texto) -> [{id, title, duration}] de la lista del DJ: se usa para pedir temas cuando no hay internet
         self.name_required = name_required      # ¿hay que poner el nombre para pedir? (Configuración > Invitados)
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
@@ -419,6 +424,8 @@ class GuestSession:
             if now - self.last_search.get(ip, 0) < SEARCH_EVERY:
                 return dict(ok=False, msg=tr("Esperá un segundo y probá de nuevo"))
             self.last_search[ip] = now
+        if net.offline():
+            return self._search_local(q, admin)
         mx = self.get_max_min()
         try:
             if re.match(r"https?://", q, re.I) and not video_id_from_link(q) and not is_playlist_link(q):
@@ -494,6 +501,27 @@ class GuestSession:
                             thumb=r["thumb"], video=r["video"], other=self._other(g), genre=self.genre_name(g) if g else ""))
         return dict(ok=True, results=out, note=note)
 
+    def _search_local(self, q, admin):
+        """Sin internet no se puede buscar en YouTube: los invitados buscan entre los temas que ya están en la lista del DJ."""
+        if admin or self.local_search is None:
+            return dict(ok=False, msg=tr("Sin internet: no se puede buscar en YouTube. Solo suena la música que ya está en la lista."))
+        try:
+            found = self.local_search(q)[:12]
+        except Exception:
+            found = []
+        res = []
+        for f in found:
+            res.append(dict(id=f["id"], title=f["title"], channel=tr("En la lista del DJ"), duration=f.get("duration"),
+                            thumb=NOTE_IMG, score=0, video=False, meta="", meta_done=True, local=True))
+        with self.lock:
+            for r in res:
+                self.results[r["id"]] = r
+        note = tr("Sin internet: solo podés pedir temas que ya están en la lista del DJ.")
+        if not res:
+            return dict(ok=True, results=[], note=note + " " + tr("No encontré ese tema en la lista."))
+        return dict(ok=True, results=[dict(id=r["id"], title=r["title"], channel=r["channel"], dur=fmt_dur(r["duration"]), thumb=r["thumb"],
+                                           video=False, other=False, genre="") for r in res], note=note)
+
     def _genre_of(self, r):
         try:
             return self.classify("%s %s %s" % (r.get("title") or "", r.get("channel") or "", r.get("meta") or ""))
@@ -509,7 +537,7 @@ class GuestSession:
     def add_from_admin(self, vid, genre, switch):
         with self.lock:
             r = self.results.get(vid)
-        if r is None or self.admin_add is None:
+        if r is None or self.admin_add is None or r.get("local"):
             return dict(ok=False, msg=tr("Buscá el tema de nuevo y elegilo de la lista"))
         g = genre if genre and genre != "auto" else self._genre_of(r)
         try:
@@ -669,6 +697,11 @@ class GuestSession:
                 pass
         return out
 
+    def qr_payload(self):
+        """El QR del link de invitados, para mostrarlo en el celular del administrador (solo con el link de administrador)."""
+        url = self.guest_url
+        return dict(url=url, qr=["".join("1" if c else "0" for c in row) for row in qr_matrix(url)])
+
     def counts(self):
         with self.lock:
             return sum(1 for q in self.reqs.values() if q["status"] == "pendiente"), len(self.reqs)
@@ -772,6 +805,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(s.add_from_admin(str(body.get("id", ""))[:20], str(body.get("genre", ""))[:20], body.get("switch")))
             if rest == "api/aplaylist" and method == "POST":
                 return self._json(s.add_playlist_from_admin(str(body.get("url", "")), str(body.get("genre", ""))[:20], body.get("switch")))
+            if rest == "api/qr":
+                return self._json(s.qr_payload())
             if rest == "api/skip" and method == "POST":
                 try:
                     s.skip()
@@ -817,6 +852,7 @@ li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip.warn{background:#4a3320;color:#ffc98a}.bell{float:right;padding:4px 10px;font-size:13px}
 .tabs{display:flex;gap:6px;margin:8px 0 14px}.tabs button{flex:1;background:#232838;color:var(--dim);position:relative}
 .tabs button.on{background:var(--c1);color:#06222a}.badge{background:var(--c2);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;margin-left:6px}
+.tabs button{padding-left:4px;padding-right:4px}.qrbox{background:#fff;border-radius:14px;padding:6px;display:flex;justify-content:center;margin:6px 0 12px}.qrbox canvas{max-width:100%;height:auto;image-rendering:pixelated}
 .pg{display:none}.pg.on{display:block}.bar{height:8px;background:#232838;border-radius:99px;overflow:hidden;margin:8px 0 4px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));width:0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.grid button{padding:14px 8px}
@@ -929,7 +965,7 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Panel del DJ</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
 <h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
-<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button><button id="t_add">Agregar</button></div>
+<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button><button id="t_add">Agregar</button><button id="t_qr">QR</button></div>
 
 <section class="pg on" id="p_ped">
 <div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
@@ -953,6 +989,10 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <div class="ctl"><label>Género de lo que agregues</label><select id="agenre"></select>
 <div class="sw" style="margin-top:8px"><span>Pasar la fiesta a ese género</span><input type="checkbox" id="aswitch"></div></div>
 <div class="msg" id="amsg"></div><ul id="ares"></ul></section>
+
+<section class="pg" id="p_qr"><p class="sub">Mostrale este QR a los invitados: lo escanean con la cámara del celular y entran a pedir temas.</p>
+<div class="qrbox"><canvas id="qrc" width="10" height="10"></canvas></div><div class="msg" id="qmsg"></div>
+<div class="tip" id="qurl" style="word-break:break-all;user-select:all"></div><button class="sec" id="qcopy">Copiar link</button></section>
 
 <section class="pg" id="p_lis"><p class="sub">▲ ▼ ordenan la fila · ⏭ lo pone como siguiente · ★ favorito · 🔇 silenciar · ✕ sacar. Los que no están en la fila los elige el DJ.</p><ul id="q"></ul></section>
 </main><script src="app.js"></script></body></html>""" % _CSS
@@ -982,10 +1022,24 @@ function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 async function decide(rid, ok) { try { await api('api/decide', {rid, ok}); } catch (e) {} poll(); }
 async function ctl(a, v) { try { await api('api/ctl', {a, v}); } catch (e) {} poll(); }
-const TABS = [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis'], ['t_add', 'p_add']];
+const TABS = [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis'], ['t_add', 'p_add'], ['t_qr', 'p_qr']];
 for (const [t, p] of TABS) {
-  $(t).onclick = () => { for (const [t2, p2] of TABS) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } };
+  $(t).onclick = () => { for (const [t2, p2] of TABS) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } if (t === 't_qr') loadQR(); };
 }
+let qrUrl = '';
+async function loadQR() {
+  try {
+    const j = await api('api/qr'); qrUrl = j.url; $('qurl').textContent = j.url; $('qmsg').textContent = '';
+    const m = j.qr, n = m.length, q = 4, px = Math.max(4, Math.floor(Math.min(window.innerWidth - 40, 380) / (n + 2 * q))), c = $('qrc');
+    c.width = c.height = (n + 2 * q) * px; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m[r][k] === '1') x.fillRect((k + q) * px, (r + q) * px, px, px);
+  } catch (e) { $('qmsg').textContent = 'No se pudo cargar el QR. Probá de nuevo.'; }
+}
+$('qcopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(qrUrl); $('qmsg').textContent = 'Link copiado'; }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('qurl')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $('qmsg').textContent = 'Mantené apretado el link para copiarlo'; }
+};
 let actx = null, alertsOn = false, seen = null, flashT = null, dragVol = false, editing = false;
 const baseTitle = document.title;
 function beep() {

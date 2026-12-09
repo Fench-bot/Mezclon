@@ -36,6 +36,8 @@ from . import i18n
 from .i18n import LANGS
 from .version import __version__
 
+LOUD_STEPS = [(-20.0, "Bajo"), (-17.5, "Normal"), (-15.0, "Alto")]       # sonoridad objetivo (escala aprox. de LUFS)
+
 
 def run_gui():
     import tkinter as tk
@@ -57,7 +59,7 @@ def run_gui():
         root.iconphoto(True, tk.PhotoImage(data=ICON_PNG))
     except Exception:
         pass
-    root.geometry("920x760")
+    root.geometry("1060x760")
     root.configure(bg=BG)
 
     st = ttk.Style()
@@ -129,6 +131,8 @@ def run_gui():
     harmv = tk.BooleanVar(value=cfg["harmonic"])
     arecv = tk.BooleanVar(value=cfg["auto_rec"])
     NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
+    NORM["level"], NORM["target"] = bool(cfg["norm_level"]), float(cfg["norm_target"])
+    levv = tk.BooleanVar(value=NORM["level"])
     dj.rec_dir = os.path.join(cfg["save_dir"], "Sets")
     party = {"on": False, "saved": [], "after": None, "t0": 0.0, "swallow": False}
     guestv = tk.BooleanVar(value=cfg["guests_on"])
@@ -167,7 +171,7 @@ def run_gui():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "net_mode": net.get_mode(), "yt_cookies": net.get_cookies(), "last_check": upd_state["last"],
-                     "norm": normv.get(), "harmonic": harmv.get(), "auto_rec": arecv.get(),
+                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "auto_rec": arecv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
@@ -192,9 +196,35 @@ def run_gui():
     aboutl = tk.Label(sbar, text=tr("ⓘ Acerca de"), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     aboutl.pack(side="right")
     aboutl.bind("<Button-1>", lambda e: show_about())
+    offl = tk.Label(sbar, text="", fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    offl.pack(side="right")
     numl = tk.Label(sbar, text=tr("📊 Mis números  "), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     numl.pack(side="right")
     numl.bind("<Button-1>", lambda e: show_numbers())
+    def offline_refresh():
+        offline_refresh_now()
+        root.after(2500, offline_refresh)
+
+    def offline_click(ev=None):
+        net.set_mode("auto" if net.get_mode() == "offline" else "offline")
+        try:
+            nbox.current(nkeys.index(net.get_mode()))
+        except Exception:
+            pass
+        persist()
+        offline_refresh_now()
+        threading.Thread(target=dj.offline_check, daemon=True).start()
+
+    def offline_refresh_now():
+        try:
+            manual = net.get_mode() == "offline"
+            off = manual or net.offline()
+            offl.config(text=(tr("📴 Sin internet (tocá para volver)  ") if manual else tr("📴 Sin internet detectado  ")) if off else tr("📶 En línea · tocá para trabajar sin internet  "),
+                        fg=ACC2 if off else DESC)
+        except Exception:
+            pass
+    offl.bind("<Button-1>", offline_click)
+    root.after(800, offline_refresh)
     ctl = ttk.Frame(root, padding=8)
     ctl.pack(fill="x", side="bottom")
     ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play).pack(side="left", padx=2)
@@ -243,10 +273,11 @@ def run_gui():
     tbar.pack(side="top", fill="x", pady=(0, 4))
     ttk.Label(tbar, text=tr("Lista de canciones"), foreground=DIM).pack(side="left", padx=2)
     guestbtn = ttk.Button(tbar, text=tr("👥 Invitados"), command=lambda: show_guests(not view["guests"]))
-    guestbtn.pack(side="left", padx=(10, 2))
+    guestbtn.pack(side="left", padx=(6, 2))
     ttk.Button(tbar, text=tr("Limpiar lista"), command=lambda: dj.clear()).pack(side="right", padx=2)
-    ttk.Label(tbar, text="🔎").pack(side="left", padx=(10, 0))
-    fentry = ttk.Entry(tbar, textvariable=filterv, width=9)
+    ttk.Button(tbar, text=tr("Duplicados"), command=lambda: find_dups()).pack(side="right", padx=2)
+    ttk.Label(tbar, text="🔎").pack(side="left", padx=(4, 0))
+    fentry = ttk.Entry(tbar, textvariable=filterv, width=6)
     fentry.pack(side="left", padx=2)
     fentry.bind("<Escape>", lambda ev: (filterv.set(""), tree.focus_set(), "break")[-1])
     filterv.trace_add("write", lambda *a: refresh_now())
@@ -465,6 +496,12 @@ def run_gui():
     def on_norm():
         NORM["on"] = normv.get(); persist()
 
+    def on_level():
+        NORM["level"] = levv.get(); persist()
+
+    def on_loudsel(ev=None):
+        NORM["target"] = LOUD_STEPS[lbox.current()][0]; persist()
+
     def on_harm():
         dj.harmonic = harmv.get(); persist()
 
@@ -519,6 +556,15 @@ def run_gui():
     ttk.Label(sf, text=tr("Sonido"), font=fh2, foreground=ACC).pack(anchor="w", pady=(4, 6))
     option(sf, tr("Normalizar el volumen"), normv,
            tr("Iguala lo fuerte que suena cada canción para que no haya saltos de volumen entre una y otra."), on_norm)
+    ttk.Label(sf, text=tr("Volumen general de la fiesta:")).pack(anchor="w", padx=(24, 0))
+    lbox = ttk.Combobox(sf, values=[tr(n) for _, n in LOUD_STEPS], state="readonly", width=28)
+    lbox.current(min(range(len(LOUD_STEPS)), key=lambda i: abs(LOUD_STEPS[i][0] - NORM["target"])))
+    lbox.pack(anchor="w", padx=(24, 0), pady=(2, 2))
+    lbox.bind("<<ComboboxSelected>>", on_loudsel)
+    ttk.Label(sf, text=tr("Es lo fuerte que suenan todas las canciones; el volumen de la ventana sigue mandando. «Alto» suena más parejo y con más cuerpo en lugares grandes."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
+    option(sf, tr("Nivelar también dentro de cada canción"), levv,
+           tr("Sube un poco los tramos flojos (intro, quiebres) y baja un poco los muy fuertes, hasta 2,5 dB, para que no haya que tocar el volumen en medio de un tema."), on_level)
     option(sf, tr("Combinar tonalidades (géneros tranquilos)"), harmv,
            tr("En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa."), on_harm)
 
@@ -526,8 +572,8 @@ def run_gui():
     # ---------- uso de internet
     ng = section(savepg, 1, tr("Internet y datos"))
     ttk.Label(ng, text=tr("Uso de internet:")).pack(anchor="w")
-    nkeys = ["auto", "normal", "saver"]
-    nbox = ttk.Combobox(ng, values=[tr("Automático (recomendado)"), tr("Normal"), tr("Ahorro de datos")], state="readonly", width=30)
+    nkeys = ["auto", "normal", "saver", "offline"]
+    nbox = ttk.Combobox(ng, values=[tr("Automático (recomendado)"), tr("Normal"), tr("Ahorro de datos"), tr("Sin internet (solo música ya bajada)")], state="readonly", width=34)
     nbox.current(nkeys.index(net.get_mode()))
     nbox.pack(anchor="w", pady=(2, 4))
     nlbl = ttk.Label(ng, text="", foreground=ACC2, wraplength=380, justify="left")
@@ -550,11 +596,14 @@ def run_gui():
         net.set_mode(nkeys[nbox.current()])
         persist()
         net_refresh()
+        offline_refresh_now()
+        threading.Thread(target=dj.offline_check, daemon=True).start()
 
     nbox.bind("<<ComboboxSelected>>", on_net)
     ttk.Label(ng, text=tr("Automático mide tu conexión: si es lenta (wifi malo, internet por antena), baja versiones livianas de las canciones de a una "
                           "y simplifica las búsquedas de los invitados. Ahorro de datos lo deja siempre así y no busca actualizaciones solo. "
-                          "Lo que ya se bajó suena igual sin internet; con ahorro las canciones que guardes pueden tener menos calidad."),
+                          "Sin internet no hace ninguna conexión: suena lo que ya está en la compu o bajado, y los invitados piden temas de la lista. "
+                          "Si falta internet, el modo Automático también pasa a Sin internet solo. Con ahorro las canciones que guardes pueden tener menos calidad."),
               foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
     root.after(1500, net_refresh)
 
@@ -604,9 +653,11 @@ def run_gui():
         last_dir["v"] = DEFAULTS["save_dir"]
         dj.rec_dir = os.path.join(last_dir["v"], "Sets")
         dirlbl.config(text=last_dir["v"])
-        for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec")):
+        for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec"), (levv, "norm_level")):
             v.set(DEFAULTS[k])
         NORM["on"], dj.harmonic, dj.auto_rec = normv.get(), harmv.get(), arecv.get()
+        NORM["level"], NORM["target"] = levv.get(), DEFAULTS["norm_target"]
+        lbox.current(1)
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
@@ -1497,6 +1548,114 @@ def run_gui():
         w.bind("<Right>", lambda e: show(pos["i"] + 1))
         w.focus_set()
 
+    dupwin = {"w": None}
+
+    def _dup_info(e):
+        """Resumen de una canción para decidir cuál sacar: origen, duración y tamaño."""
+        bits = []
+        if e.is_url and not e.path:
+            bits.append("YouTube")
+        else:
+            bits.append(os.path.dirname(e.path or e.src) or "—")
+            try:
+                bits.append(human(os.path.getsize(e.path)))
+            except Exception:
+                pass
+        if e.info is not None:
+            bits.append(fmt(e.info.play_end - e.info.active_start))
+        if e.guest:
+            bits.append(tr("pedida por invitado"))
+        return " · ".join(bits)
+
+    def show_dups():
+        """Ventana «Canciones repetidas»: por cada par elegís cuál quitar (o dejar las dos)."""
+        pairs = dj.pending_dups()
+        if dupwin["w"] is not None:
+            try:
+                dupwin["w"].lift()
+            except Exception:
+                pass
+            return
+        if not pairs:
+            return
+        for x in pairs:
+            x["asked"] = True                      # «Decidir después» no vuelve a preguntar solo; queda el botón «Buscar duplicados»
+        w = tk.Toplevel(root)
+        dupwin["w"] = w
+        w.title(tr("Canciones repetidas"))
+        w.configure(bg=BG)
+        w.transient(root)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=tr("Canciones repetidas"), font=fh1, foreground=ACC).pack(anchor="w")
+        ttk.Label(f, text=tr("Estas canciones parecen ser la misma. Elegí cuál querés eliminar de la lista (el archivo no se borra de tu compu)."),
+                  foreground=DIM, wraplength=640, justify="left").pack(anchor="w", pady=(2, 8))
+        cv = tk.Canvas(f, bg=BG, highlightthickness=0, width=680, height=min(460, 190 * len(pairs) + 20))
+        sb = ttk.Scrollbar(f, orient="vertical", command=cv.yview)
+        inner = ttk.Frame(cv)
+        inner.bind("<Configure>", lambda ev: cv.configure(scrollregion=cv.bbox("all")))
+        cv.create_window((0, 0), window=inner, anchor="nw")
+        cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        choices = []
+        for x in pairs:
+            a, b = x["a"], x["b"]
+            box = ttk.Frame(inner, padding=(4, 6))
+            box.pack(fill="x", anchor="w")
+            ttk.Label(box, text=tr(x["why"]).capitalize(), foreground=ACC2).pack(anchor="w")
+            v = tk.StringVar(value="both")
+            choices.append((v, a, b))
+            for val, e, lab in (("a", a, tr("Eliminar esta")), ("b", b, tr("Eliminar esta"))):
+                row = ttk.Frame(box)
+                row.pack(fill="x", anchor="w")
+                ttk.Radiobutton(row, text=lab, variable=v, value=val).pack(side="left")
+                col = ttk.Frame(row)
+                col.pack(side="left", padx=6)
+                ttk.Label(col, text=e.title[:80]).pack(anchor="w")
+                ttk.Label(col, text=_dup_info(e), foreground=DIM).pack(anchor="w")
+            ttk.Radiobutton(box, text=tr("Dejar las dos"), variable=v, value="both").pack(anchor="w")
+            ttk.Separator(box).pack(fill="x", pady=(6, 0))
+        row = ttk.Frame(w, padding=(14, 0, 14, 12))
+        row.pack(fill="x")
+
+        def close():
+            dupwin["w"] = None
+            w.destroy()
+
+        def newest():
+            for v, a, b in choices:
+                v.set("b" if b.order > a.order else "a")
+
+        def apply():
+            victims = []
+            for v, a, b in choices:
+                if v.get() == "a":
+                    victims.append(a)
+                elif v.get() == "b":
+                    victims.append(b)
+            keep_n = len(choices) - len(victims)
+            with dj._dup_lock:                                   # los pares ya vistos se descartan, también los que se dejaron las dos
+                seen = {(id(a), id(b)) for _, a, b in choices}
+                dj.dups = [x for x in dj.dups if (id(x["a"]), id(x["b"])) not in seen]
+            if victims:
+                dj.remove_entries(victims)
+            dj.log(tr("Duplicadas: saqué %d de la lista") % len(victims) + (tr(" · dejé %d pares") % keep_n if keep_n else ""))
+            close()
+        ttk.Button(row, text=tr("Eliminar la última agregada en todas"), command=newest).pack(side="left")
+        ttk.Button(row, text=tr("Aplicar"), style="Accent.TButton", command=apply).pack(side="right")
+        ttk.Button(row, text=tr("Decidir después"), command=close).pack(side="right", padx=6)
+        w.protocol("WM_DELETE_WINDOW", close)
+        w.update_idletasks()
+        w.geometry("+%d+%d" % (root.winfo_rootx() + 60, root.winfo_rooty() + 40))
+
+    def find_dups():
+        dj.find_duplicates()
+        if dj.pending_dups():
+            show_dups()
+        else:
+            messagebox.showinfo(tr("Buscar duplicados"), tr("No encontré canciones repetidas en la lista."))
+
     def show_numbers():
         s_ = dj.stats
         w = tk.Toplevel(root)
@@ -1760,6 +1919,9 @@ def run_gui():
         if dj.panic_on:
             msg = tr("⏸ PAUSA DE EMERGENCIA  (Ctrl+P o desde el celular para volver)")
         status.config(text=msg)
+        if (dupwin["w"] is None and not party["on"] and time.time() - dj.dup_t > 3.0
+                and any(not x.get("asked") for x in dj.pending_dups())):
+            root.after(0, show_dups)              # cuando terminó de cargarse la tanda, pregunta cuál sacar
         while dj.alerts:
             ttl, txt = dj.alerts.pop(0)
             root.after(0, lambda ttl=ttl, txt=txt: messagebox.showwarning(ttl, txt))
@@ -2030,7 +2192,7 @@ def run_gui():
         except Exception:
             pass
 
-    root.minsize(900, 600)
+    root.minsize(1040, 600)
     root.bind("<Configure>", on_resize)
     root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
     root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else (show_settings(False), show_guests(False)))
@@ -2044,6 +2206,6 @@ def run_gui():
         lib["done"] = True
     elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: se ofrece armar la carpeta de música
         root.after(900, lambda: setup_library(True))
-    if updv.get() and net.get_mode() != "saver":                       # al abrir: librerías y programa, todo junto
+    if updv.get() and net.get_mode() not in ("saver", "offline"):                       # al abrir: librerías y programa, todo junto
         root.after(800, lambda: start_updates(False))
     root.mainloop()

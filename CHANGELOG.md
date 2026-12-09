@@ -2,6 +2,19 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.19.0 · Sin internet, sin drama · 8 de diciembre de 2026
+
+Mezclón ahora funciona sin internet de punta a punta, el celular del administrador muestra el QR, avisa de las canciones repetidas, se puede saltar de género en plena fiesta, el volumen entre temas quedó más parejo y el resumen de la noche se rediseñó.
+
+- modo sin internet: botón abajo en la ventana («📶 En línea · tocá para trabajar sin internet») y opción en Configuración > Guardado e internet > Uso de internet. Con el modo activado no hace ninguna conexión: suena lo que ya está en la compu o ya bajado, no busca actualizaciones y los temas de YouTube sin bajar quedan «sin internet» esperando. En Automático, si se corta internet (dos pruebas seguidas fallidas) pasa solo a sin internet y avisa; al volver, reintenta lo pendiente y se lo dice. Los invitados siguen pudiendo entrar por la red local: sin internet buscan entre los temas que ya están en la lista y el pedido pasa como próximo al aprobarlo
+- QR de invitados en el celular del administrador: pestaña nueva «QR» en el panel; muestra el QR (blanco y negro, grande) y el link, con botón para copiarlo. Solo se ve con el link de administrador
+- canciones repetidas: si dos canciones parecen la misma (mismo título limpio en otro archivo o carpeta, o suenan igual aunque se llamen distinto), una ventana te muestra las dos con su origen, tamaño y duración y elegís cuál eliminar de la lista (o dejar las dos). Aparece sola cuando termina de cargarse la tanda, y el botón «Buscar duplicados» revisa toda la lista cuando quieras. El archivo nunca se borra de tu compu. El mismo archivo o el mismo video de YouTube repetido se sigue omitiendo sin preguntar
+- saltar de género en plena sesión: al elegir un género (en la ventana o desde el celular) y haber temas de ese género, el que suena termina y el próximo ya es de ese género; «Mezclar ya» pasa enseguida. Cada tema conserva su estilo de mezcla, no hace falta volver a analizar nada. Cuando no quedan temas de ese género avisa y sigue con el resto (con «Repetir lista» vuelven a empezar los del género). Un género sin temas propios funciona como antes: mezcla todo con ese estilo. «Automático» vuelve a todo
+- volumen entre temas: ahora se elige el volumen general de la fiesta (Bajo, Normal o Alto) en Configuración > General, hay una nivelación suave dentro de cada tema (sube un poco los tramos flojos y baja un poco los muy fuertes, hasta 2,5 dB; se puede apagar) y un limitador nuevo en la salida: los temas que se suben para igualar no distorsionan
+- Mezclón Wrapped rediseñado: seis pósters verticales 9:16 (portada, tiempo, géneros, pedidos, mezclas y ticket de la noche), cada uno con su color y su dibujo hecho con los datos de la sesión (una barra por tema, palabras del tamaño de cada género, un dial de tempo, un ticket con código de barras). Tipografías Anton y DM Sans (licencia OFL) incluidas en el programa. Se guardan como PNG, de a una o todas juntas
+- internet: una sola prueba fallida ya no alcanza para dar por caída la conexión
+- pruebas nuevas: sin internet (manual, detectado, reintento y pedidos de invitados), QR del administrador, duplicados, cambio de género, volumen (nivel, nivelación y limitador) y pósters del resumen con casos extremos; traducción al inglés
+
 ## 0.18.1 · 7 de diciembre de 2026
 
 Arreglo de las playlists de YouTube que decían «vacía o privada», y se pueden pegar varios links juntos.

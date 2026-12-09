@@ -52,7 +52,7 @@ for lang in ("es", "en"):
     from mezclon import i18n
     i18n.set_lang(lang)
     cards = wrapped.render_cards(wrapped.SessionLog.summary(log, [dict(status="aceptado", name="Mica")]))
-    assert len(cards) == 5 and cards[0].size == (wrapped.W, wrapped.H)
+    assert len(cards) == 6 and cards[0].size == (wrapped.W, wrapped.H)
     assert wrapped.render_cards(wrapped.SessionLog.summary(log, None))[2].size == (wrapped.W, wrapped.H)
     p = os.path.join(tempfile.mkdtemp(), "r.png")
     wrapped.join_cards(cards).save(p)

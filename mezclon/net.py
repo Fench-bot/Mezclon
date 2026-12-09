@@ -7,7 +7,7 @@ import socket
 import threading
 import time
 
-MODES = ("auto", "normal", "saver")        # automático (recomendado) / siempre calidad normal / siempre ahorro de datos
+MODES = ("auto", "normal", "saver", "offline")   # automático (recomendado) / siempre calidad normal / siempre ahorro de datos / sin internet (solo lo ya bajado)
 SLOW_KBPS = 2000                           # por debajo de ~2 Mbit/s en las bajadas, el modo automático pasa a ahorro
 FAIL_WINDOW = 300                          # segundos que cuentan las fallas recientes
 
@@ -16,7 +16,7 @@ FMT_SAVER = "bestaudio[abr<=70]/worstaudio/worst"      # ~50-70 kbps: 2 o 3 vece
 
 _S = {"mode": "auto", "kbps": None, "fails": [], "was_slow": False, "cookies": "", "cookie_problem": ""}
 _lock = threading.Lock()
-_NET = {"ok": None, "t": 0.0, "busy": False}
+_NET = {"ok": None, "t": 0.0, "busy": False, "bad": 0, "was_off": False}
 
 
 def set_mode(mode):
@@ -129,7 +129,11 @@ def ydl_opts(interactive=False):
 
 
 def internet_ok():
-    """True/False según si hay internet (se prueba en segundo plano cada 20 s); None si todavía no se sabe."""
+    """True/False según si hay internet (se prueba en segundo plano cada 20 s); None si todavía no se sabe.
+    En modo «sin internet» siempre es False y no se hace ninguna conexión. Con la conexión andando, una sola prueba fallida no alcanza:
+    se necesitan dos seguidas para darla por caída (así un tropiezo de unos segundos no pasa el programa a offline)."""
+    if _S["mode"] == "offline":
+        return False
     def probe():
         ok = False
         for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
@@ -139,8 +143,28 @@ def internet_ok():
                 break
             except Exception:
                 pass
-        _NET.update(ok=ok, t=time.time(), busy=False)
+        if ok:
+            _NET.update(ok=True, bad=0)
+        else:
+            _NET["bad"] += 1
+            if _NET["ok"] is None or _NET["bad"] >= 2:
+                _NET["ok"] = False
+        _NET.update(t=time.time(), busy=False)
     if time.time() - _NET["t"] > 20 and not _NET["busy"]:
         _NET["busy"] = True
         threading.Thread(target=probe, daemon=True).start()
     return _NET["ok"]
+
+
+def offline():
+    """True si no hay internet: elegido a mano (modo «sin internet») o detectado. Entonces solo suena lo que ya está bajado."""
+    return _S["mode"] == "offline" or internet_ok() is False
+
+
+def offline_changed():
+    """True una sola vez cada vez que el programa pasa a offline o vuelve a estar en línea (para avisar en el registro)."""
+    now = offline()
+    if now != _NET["was_off"]:
+        _NET["was_off"] = now
+        return True
+    return False

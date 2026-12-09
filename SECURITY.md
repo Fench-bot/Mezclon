@@ -26,7 +26,7 @@ Verificar tu copia: en «Acerca de» el botón «Verificar esta copia» compara 
 
 El servidor de invitados rechaza pedidos de tamaño absurdo o mal formados, y frena un rato a la dirección que prueba muchos links equivocados seguidos (para que nadie adivine el link de administrador).
 
-Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones.
+Se conecta a Internet para tres cosas: descargar links de YouTube (yt-dlp), consultar SponsorBlock y buscar actualizaciones. Con el modo «Sin internet» activado no hace ninguna conexión a Internet (ni siquiera la prueba de si hay conexión); solo usa la red local si activás los pedidos de invitados.
 
 La «Sesión de YouTube» (Configuración > Guardado e internet) viene desactivada. Si la activás, yt-dlp lee las cookies de YouTube del navegador que elijas (o de un cookies.txt) solo para leer playlists privadas o superar la verificación anti-robot: se usan en esta compu para hablar con YouTube, no se copian, no se guardan en la configuración (solo el nombre del navegador o la ruta del archivo) y no se envían a ningún otro lado.
 

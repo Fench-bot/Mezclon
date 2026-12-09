@@ -20,3 +20,7 @@ class P:
         if not hit: raise AttributeError(n)
 dj = P()
 import mezclon.guests as guests
+
+import time as _t
+from mezclon import net as _net
+_net._NET.update(ok=True, t=_t.time() + 10 ** 7)      # las pruebas no sondean internet de verdad

@@ -37,7 +37,7 @@ REM --- 4. Compilar
 echo Compilando...
 %VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
   --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice --collect-all tkinterdnd2 --hidden-import PIL.ImageTk ^
-  --hidden-import scipy.signal --hidden-import segno --paths . ^
+  --hidden-import scipy.signal --hidden-import segno --add-data "mezclon\fonts;mezclon\fonts" --paths . ^
   --copy-metadata numpy --copy-metadata scipy --copy-metadata sounddevice ^
   --copy-metadata imageio-ffmpeg --copy-metadata yt-dlp dj.py || goto :error
 

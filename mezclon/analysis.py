@@ -129,25 +129,31 @@ def _song_span(o, rms, bpm, phase, med, dur):
         return conf, None, None
     return conf, max(0.0, start_t), end_t
 
-NORM = {"on": True}              # normalización de volumen entre temas (Configuración > General)
+NORM = {"on": True, "level": True, "target": -17.5}   # volumen entre temas (Configuración > General): activado, nivelar dentro del tema y sonoridad objetivo (escala aprox. de LUFS)
 
-LOUD_TARGET = -17.5              # sonoridad objetivo (escala aproximada de LUFS)
+LOUD_TARGET = -17.5              # sonoridad objetivo por defecto
+LEVEL_STRENGTH, LEVEL_MAX_DB = 0.5, 2.5      # nivelación dentro del tema: corrige la mitad de la diferencia, hasta 2,5 dB
+GAIN_MIN, GAIN_MAX, PEAK_MAX = 0.25, 4.0, 3.0
 
 _KS_MAJ = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 
 _KS_MIN = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 
 
+def _weighted_cumsum(y, sr):
+    hp1 = signal.butter(2, 100.0 / (sr / 2), "high", output="sos")
+    hp2 = signal.butter(2, 2000.0 / (sr / 2), "high", output="sos")
+    yw = signal.sosfilt(hp1, y) + 0.58 * signal.sosfilt(hp2, y)      # corta graves y realza agudos, como el oído
+    return np.concatenate([[0.0], np.cumsum(yw.astype(np.float64) ** 2)])
+
+
 def loudness(y, sr):
     """Sonoridad aproximada (parecida a LUFS integrado): filtro de ponderación, bloques de 400 ms y compuertas."""
     if len(y) < sr:
         return -70.0
-    hp1 = signal.butter(2, 100.0 / (sr / 2), "high", output="sos")
-    hp2 = signal.butter(2, 2000.0 / (sr / 2), "high", output="sos")
-    yw = signal.sosfilt(hp1, y) + 0.58 * signal.sosfilt(hp2, y)      # corta graves y realza agudos, como el oído
-    sq = np.concatenate([[0.0], np.cumsum(yw.astype(np.float64) ** 2)])
+    sq = _weighted_cumsum(y, sr)
     blk, hop = int(0.4 * sr), int(0.1 * sr)
-    st = np.arange(0, len(yw) - blk, hop)
+    st = np.arange(0, len(y) - blk, hop)
     if len(st) == 0:
         return -70.0
     ms = (sq[st + blk] - sq[st]) / blk
@@ -158,6 +164,32 @@ def loudness(y, sr):
     rel = -0.691 + 10 * np.log10(ms1.mean()) - 10
     ms2 = ms[lk > max(-70, rel)]
     return float(-0.691 + 10 * np.log10(ms2.mean() + 1e-12)) if len(ms2) else -70.0
+
+
+def level_curve(y, sr, integrated, t_start):
+    """Corrección lenta de volumen DENTRO del tema, una vez por segundo: sube un poco los tramos flojos (intro, quiebres) y baja un poco los fuertes.
+    Devuelve (tiempos en segundos de la canción, ganancia lineal). Corrige la mitad de la diferencia con el promedio, hasta ±2,5 dB, y suavizada."""
+    if len(y) < 8 * sr or integrated < -69:
+        return np.array([0.0]), np.array([1.0], np.float32)
+    sq = _weighted_cumsum(y, sr)
+    win = int(3.0 * sr)
+    c = np.arange(0, len(y) - win, sr)                                 # ventanas de 3 s, una por segundo
+    if len(c) < 3:
+        return np.array([0.0]), np.array([1.0], np.float32)
+    lk = -0.691 + 10 * np.log10((sq[c + win] - sq[c]) / win + 1e-12)
+    off = np.where(lk > integrated - 25, LEVEL_STRENGTH * (integrated - lk), 0.0)      # silencios y fundidos: no se tocan
+    off = uniform_filter1d(np.clip(off, -LEVEL_MAX_DB, LEVEL_MAX_DB), 7, mode="nearest")
+    t = t_start + c / sr + 1.5
+    return t.astype(np.float64), (10 ** (off / 20.0)).astype(np.float32)
+
+
+def track_gain(info):
+    """Ganancia fija del tema según la sonoridad objetivo elegida (se calcula al sonar, así cambiarla en Configuración vale enseguida)."""
+    loud = getattr(info, "loud", -70.0)
+    if loud <= -69:
+        return 1.0
+    g = 10 ** ((NORM["target"] - loud) / 20.0)
+    return float(np.clip(min(g, PEAK_MAX / max(getattr(info, "peak", 1.0), 1e-3)), GAIN_MIN, GAIN_MAX))
 
 
 def camelot(pc, minor):
@@ -286,8 +318,6 @@ def analyze(path, prof, clean=True, cuts=None):
     seg_y = y[int(active_start * ASR): max(int(play_end * ASR), int(active_start * ASR) + ASR)]
     loud = loudness(seg_y, ASR)
     peak = float(np.percentile(np.abs(seg_y), 99.9)) if len(seg_y) else 1.0
-    gain = 10 ** ((LOUD_TARGET - loud) / 20.0) if loud > -69 else 1.0
-    gain = float(np.clip(min(gain, 2.2 / max(peak, 1e-3)), 0.3, 3.2))     # sin pasarse de agudos picos
     key, key_conf = detect_key(y, ASR, active_start, play_end)
     bp = bands[sel].sum(0) if sel.any() else bands.sum(0)
     share = bp / (bp.sum() + 1e-12)
@@ -297,8 +327,10 @@ def analyze(path, prof, clean=True, cuts=None):
     inf.dur, inf.bpm, inf.t0, inf.period = dur, bpm, t0, P
     inf.cue_k, inf.cue = cue_k, t0 + cue_k * P
     inf.active_start, inf.play_end = active_start, play_end
-    inf.gain, inf.eq = gain, eq
-    inf.loud, inf.key, inf.key_conf = loud, key, key_conf
+    inf.eq = eq
+    inf.loud, inf.peak, inf.key, inf.key_conf = loud, peak, key, key_conf
+    inf.gain = track_gain(inf)
+    inf.lv_t, inf.lv_g = level_curve(seg_y, ASR, loud, active_start)
     inf.energy = float(flux.mean())
     inf.conf, inf.trim_lead, inf.trim_tail = conf, trim_lead, trim_tail
     # huella: energía por 16 bandas cada ~0.5 s, solo del tramo "canción", normalizada

@@ -1,6 +1,7 @@
 """El DJ: cola, elección del próximo tema, pedidos de invitados y estadísticas."""
 import os
 import re
+import unicodedata
 import time
 import random
 import threading
@@ -16,7 +17,7 @@ from .engine import Engine, Output, TrackData
 from .entry import Entry, same_audio
 from . import net
 from .power import lower_thread_priority
-from .media import Cancelled, PlaylistError, apply_cuts, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
+from .media import Cancelled, PlaylistError, apply_cuts, cached_download, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
 from .recorder import Recorder
@@ -37,6 +38,12 @@ GUEST_MAX_KEYCOST = 0.09    # y tonalidad que no choque (en géneros donde se mi
 
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
+def _words(t):
+    """Minúsculas, sin tildes y con las palabras separadas por un espacio (para buscar en la lista)."""
+    t = unicodedata.normalize("NFKD", t or "")
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in t if not unicodedata.combining(c)).lower()).strip()
 
 
 class DJ:
@@ -96,6 +103,9 @@ class DJ:
         self._sess_secs = 0.0
         self._add_lock = threading.Lock()
         self._dup_lock = threading.Lock()
+        self._focus_warned = set()    # géneros de los que ya se avisó que no quedan temas
+        self.dups = []                # pares de canciones que parecen la misma: [{a, b, why}] para que el usuario elija cuál sacar
+        self.dup_t = 0.0              # hora del último par encontrado (la ventana espera a que termine de cargar la tanda)
         self._stop = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -236,8 +246,8 @@ class DJ:
         self.entries.clear()
 
     def _dup_of(self, e):
-        """Otra canción de la lista que sea la misma (por id de YouTube, archivo o título), o None."""
-        ks = e.keys()
+        """Otra canción de la lista que sea EXACTAMENTE la misma (mismo archivo o mismo video de YouTube), o None."""
+        ks = {k for k in e.keys() if not k.startswith("t:")}
         if not ks:
             return None
         for o in list(self.entries):
@@ -245,12 +255,53 @@ class DJ:
                 return o
         return None
 
+    def _title_dup(self, e):
+        """Otra canción con el mismo título «limpio» (puede ser otra versión o el mismo tema en otro archivo), o None."""
+        ks = {k for k in e.keys() if k.startswith("t:")}
+        if not ks:
+            return None
+        for o in list(self.entries):
+            if o is not e and not o.removed and ks & o.keys():
+                return o
+        return None
+
+    def _note_dup(self, a, b, why):
+        """Anota que a y b parecen la misma canción; el usuario decide cuál sacar (la ventana de duplicados). Devuelve True si el par es nuevo."""
+        with self._dup_lock:
+            if any((x["a"] is a and x["b"] is b) or (x["a"] is b and x["b"] is a) for x in self.dups):
+                return False
+            self.dups.append(dict(a=a, b=b, why=why))
+            self.dup_t = time.time()
+        return True
+
+    def pending_dups(self):
+        """Pares que todavía no se resolvieron (se descartan los que ya no están en la lista)."""
+        with self._dup_lock:
+            self.dups = [x for x in self.dups if not x["a"].removed and not x["b"].removed]
+            return list(self.dups)
+
+    def find_duplicates(self):
+        """Revisa TODA la lista: mismo título o suenan igual. Devuelve cuántos pares nuevos encontró (los pares quedan en pending_dups)."""
+        es = [e for e in list(self.entries) if not e.removed]
+        new = 0
+        for i, a in enumerate(es):
+            for b in es[i + 1:]:
+                ka, kb = a.keys(), b.keys()
+                if {k for k in ka if k.startswith("t:")} & kb:
+                    new += self._note_dup(a, b, "mismo título")
+                elif a.info is not None and b.info is not None and same_audio(a.info, b.info):
+                    new += self._note_dup(a, b, "suenan igual")
+        return new
+
     def _add(self, e):
         """Agrega a la lista salvo que ya esté. Devuelve False si es repetida (se omite)."""
         with self._add_lock:
             if self._dup_of(e) is not None:
                 return False
+            twin = self._title_dup(e)
             self.entries.append(e)
+        if twin is not None:
+            self._note_dup(twin, e, "mismo título")
         self._submit(e)
         return True
 
@@ -273,16 +324,6 @@ class DJ:
             if same_audio(e.info, o.info):
                 return o
         return None
-
-    def _resolve_dup(self, e, o):
-        """Dos canciones suenan igual: queda la que se agregó primero (salvo que esté sonando)."""
-        victim, keep = (e, o) if e.order > o.order else (o, e)
-        if self._in_use(victim):
-            victim, keep = keep, victim
-            if self._in_use(victim):
-                return
-        self._drop(victim)
-        self.log(tr("«%s» suena igual que «%s»: la omito") % (victim.title[:32], keep.title[:32]))
 
     def remove_entries(self, entries):
         """Saca canciones de la lista. Si está sonando, el DJ pasa a la siguiente; si ya se está mezclando, se quita cuando termine."""
@@ -316,21 +357,50 @@ class DJ:
         hints = [x.hint for x in self.entries if x.hint]
         return max(set(hints), key=hints.count) if hints else "general"
 
+    def focus(self):
+        """Género al que saltó el anfitrión: mientras queden temas de ese género (por su carpeta o etiqueta), suenan solo esos.
+        None = no hay foco (automático, o un género que no tiene temas propios y entonces se usa para mezclar todo)."""
+        g = self.genre_sel
+        if g != "auto" and any(e.hint == g and not e.removed for e in list(self.entries)):
+            return g
+        return None
+
     def entry_genre(self, e):
         if self.genre_sel != "auto":
-            return self.genre_sel
+            return e.hint if (e.hint and self.focus()) else self.genre_sel
         return e.hint or self.session_genre()
 
-    def set_genre(self, sel):
+    def set_genre(self, sel, now=False):
+        """Cambia el género de la fiesta. Si hay temas de ese género, el DJ sigue con ellos: el tema que suena termina y el próximo ya es del género
+        nuevo (now=True: mezcla enseguida). Cada tema conserva su estilo de mezcla. Si no hay temas de ese género, se mezcla todo con su estilo."""
+        prev = self.genre_sel
+        was_forced = prev != "auto" and not any(e.hint == prev and not e.removed for e in list(self.entries))
         self.genre_sel = sel
-        self._reanalyze()
+        forced = sel != "auto" and not any(e.hint == sel and not e.removed for e in list(self.entries))
+        if was_forced or forced:
+            self._reanalyze()
+        elif prev != sel:
+            self._reanalyze(only_unhinted=True)           # los de carpeta ya tienen su estilo; solo cambian los que no tienen género propio
+        f = self.focus()
+        if f:
+            eng = self.engine
+            with eng.lock:
+                n = eng.nxt.t.entry if eng.nxt is not None else None
+            if n is not None and n.hint != f:
+                self._drop_next_if_other(None)            # el siguiente que ya estaba cargado era de otro género: vuelve a la lista
+            if now:
+                self.mix_now()
+            self.log(tr("Género: %s. Los próximos temas son de ese género") % genre_label(f) +
+                     ("" if now else tr(" (el que suena termina; «Mezclar ya» para pasar ahora)")))
 
     def set_clean(self, v):
         self.clean = bool(v)
         self._reanalyze()
 
-    def _reanalyze(self):
+    def _reanalyze(self, only_unhinted=False):
         for e in self.entries:
+            if only_unhinted and e.hint:
+                continue
             if e.status in ("listo", "error") and e is not self.now and e.path:
                 e.status = "en cola"
                 self.pool.submit(self._prepare, e)
@@ -378,6 +448,9 @@ class DJ:
 
     def _download(self, e):
         ok = False
+        if net.offline() and cached_download(e.src) is None:      # sin internet y no está bajado: no se pierde tiempo, queda esperando
+            e.status, e.net_fail = "sin internet", True
+            return
         for attempt in (1, 2, 3):
             if e.removed:
                 return
@@ -413,6 +486,9 @@ class DJ:
             self._drop(e)
             self.log(tr("«%s» ya está en la lista, la omito") % e.title[:40])
             return
+        twin = self._title_dup(e)        # con el título real puede resultar ser otra versión de uno que ya estaba
+        if twin is not None:
+            self._note_dup(twin, e, "mismo título")
         if net.changed():
             self.log(tr("Conexión lenta: bajo versiones livianas y de a una canción") if net.slow()
                      else tr("La conexión mejoró: vuelvo a bajar con calidad normal"))
@@ -423,15 +499,24 @@ class DJ:
         while True:
             time.sleep(self.NET_WATCH_SECS)
             try:
-                if net.internet_ok() is False:
-                    continue
-                for e in list(self.entries):
-                    if e.net_fail and e.status == "error" and not e.removed:
-                        e.net_fail = False
-                        self.log(tr("Reintentando «%s»") % e.title[:40])
-                        self._dl_enqueue(e)
+                self.offline_check()
             except Exception:
                 pass
+
+    def offline_check(self):
+        """Avisa cuando se pierde o vuelve internet y, si hay, reintenta lo que quedó sin bajar."""
+        if net.offline_changed():
+            if net.offline():
+                self.log(tr("Sin internet: sigue sonando lo que ya está bajado. Los temas de YouTube sin bajar esperan."))
+            else:
+                self.log(tr("Volvió internet"))
+        if net.offline():
+            return
+        for e in list(self.entries):
+            if e.net_fail and e.status in ("error", "sin internet") and not e.removed:
+                e.net_fail = False
+                self.log(tr("Reintentando «%s»") % e.title[:40])
+                self._dl_enqueue(e)
 
     def _prepare(self, e):
         try:
@@ -449,12 +534,9 @@ class DJ:
             e.info = analyze(e.path, PROFILES[e.genre], self.clean, e.cuts_used)
             if e.removed:
                 return
-            with self._dup_lock:                 # mismo tema con otro nombre / otra subida
-                other = self._audio_dup(e)
-                if other is not None:
-                    self._resolve_dup(e, other)
-                    if e.removed:
-                        return
+            other = self._audio_dup(e)           # mismo tema con otro nombre / otra subida: se avisa para que elijas cuál sacar
+            if other is not None and self._note_dup(other, e, "suenan igual"):
+                self.log(tr("«%s» suena igual que «%s»") % (e.title[:32], other.title[:32]))
             e.status = "listo"
             i = e.info
             if self.clean and (i.trim_lead > 3 or i.trim_tail > 3 or e.cuts_used):
@@ -479,6 +561,19 @@ class DJ:
                 return e
 
         c = [e for e in self.entries if fresh(e) and not e.played]
+        fg = self.focus()
+        if fg:                                   # el anfitrión saltó a un género: suenan sus temas mientras haya
+            cf = [e for e in c if e.hint == fg]
+            if not cf and self.repeat:           # ya sonaron todos los de ese género: con «repetir» vuelven a empezar
+                for e in self.entries:
+                    if e.hint == fg and e.status in ("listo", "tocada") and e is not self.now and not e.removed:
+                        e.status, e.played = "listo", False
+                cf = [e for e in self.entries if fresh(e) and not e.played and e.hint == fg and e is not self.now]
+            if cf:
+                c = cf
+            elif c and fg not in self._focus_warned:
+                self._focus_warned.add(fg)
+                self.log(tr("No quedan temas de %s para tocar: sigo con el resto") % genre_label(fg))
         if not c and self.repeat:                # se terminó la lista: vuelve a empezar
             for e in self.entries:
                 if e.status in ("listo", "tocada") and e is not self.now and not e.removed:
@@ -640,7 +735,7 @@ class DJ:
                                      is_open=lambda: self.guests_open,
                                      get_message=lambda: self.guest_msg, name_required=lambda: self.name_required,
                                      classify=classify_text, genre_name=genre_label, on_new=self._guest_new,
-                                     admin_add=self.phone_add, admin_playlist=self.phone_playlist)
+                                     admin_add=self.phone_add, admin_playlist=self.phone_playlist, local_search=self.local_search)
             gs.start()
         except Exception as ex:
             self.log(tr("No pude abrir los pedidos de invitados: %s") % ex)
@@ -688,7 +783,33 @@ class DJ:
             txt = tr("Nuevo pedido: %s%s") % (req["title"][:80], " (%s)" % g if g else "")
             threading.Thread(target=guests.ntfy_push, args=(self.ntfy_topic, txt), daemon=True).start()
 
+    def local_search(self, q):
+        """Temas de la lista que coinciden con lo que escribió el invitado (todas las palabras), para pedir sin internet."""
+        toks = _words(q).split()
+        out = []
+        if not toks:
+            return out
+        for e in list(self.entries):
+            if e.removed or e is self.now or e.status in ("error", "sin internet"):
+                continue
+            nt = _words(e.title)
+            if all(t in nt for t in toks):
+                out.append((nt.find(toks[0]), e))
+        out.sort(key=lambda x: (x[0], x[1].order))
+        return [dict(id="L" + e.id, title=e.title, duration=(e.info.dur if e.info is not None else None)) for _, e in out]
+
     def _guest_approved(self, req):
+        if str(req.get("id", "")).startswith("L"):                # pedido de un tema que ya estaba en la lista (sin internet)
+            e = self._entry(str(req["id"])[1:])
+            if e is None:
+                self.log(tr("Invitados: «%s» ya no está en la lista") % req["title"][:50])
+                return False
+            e.guest, e.ggenre, e.who = True, req.get("genre"), req.get("name", "")
+            if e.info is not None and self.queue_front(e):
+                self.log(tr("Invitados: «%s» pasa como próximo") % req["title"][:50])
+            else:
+                self.log(tr("Invitados: «%s» va a sonar pronto") % req["title"][:50])
+            return e
         e = Entry("https://www.youtube.com/watch?v=" + req["id"], req["title"], None, is_url=True)
         e.guest, e.ggenre, e.who = True, req.get("genre"), req.get("name", "")
         if self._add(e):

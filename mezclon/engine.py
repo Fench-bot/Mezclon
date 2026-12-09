@@ -6,7 +6,7 @@ import threading
 import numpy as np
 from scipy import signal
 
-from .analysis import NORM
+from .analysis import NORM, track_gain
 from .constants import SR
 from .mixing import compat, curves, plan_mix, smooth
 from .profiles import CONF_MIN, MOVES
@@ -172,18 +172,54 @@ class Deck:
         info = self.t.info                   # solo suena la parte "canción": con micro-fundido de entrada y salida
         s_src, e_src = info.active_start * SR, info.play_end * SR
         g = np.minimum(np.clip((idx - s_src) / (0.02 * SR), 0, 1), np.clip((e_src - idx) / (1.5 * SR), 0, 1))
-        return out * g.astype(np.float32)[:, None]
+        g = g.astype(np.float32)
+        if NORM["on"] and NORM["level"] and len(info.lv_t) > 1:         # nivelación lenta dentro del tema
+            g = g * np.interp(idx / SR, info.lv_t, info.lv_g).astype(np.float32)
+        return out * g[:, None]
 
     def bands(self, x):
         lo, self.zl = signal.sosfilt(SOS_LO, x, axis=0, zi=self.zl)
         lp2, self.zh = signal.sosfilt(SOS_LP2, x, axis=0, zi=self.zh)
-        g = self.t.info.gain if NORM["on"] else 1.0
+        g = track_gain(self.t.info) if NORM["on"] else 1.0
         e = self.t.info.eq
         return lo * (g * e[0]), (lp2 - lo) * (g * e[1]), (x - lp2) * (g * e[2])
 
 
 class Transition:
     pass
+
+
+class Limiter:
+    """Limitador del master: baja la ganancia ya al llegar un pico (ataque de ~1,5 ms) y la devuelve despacio (~250 ms); así los temas que se
+    suben para igualar el volumen no distorsionan. Trabaja por bloques de 64 muestras con rampas entre bloques."""
+    CEIL, BLK = 0.89, 64
+    REL = 1.0 / (0.25 * SR / 64)             # cuánto sube la ganancia por bloque al recuperarse
+
+    def __init__(self):
+        self.g = 1.0
+
+    def process(self, x):
+        n = len(x)
+        if n == 0 or (float(np.abs(x).max()) <= self.CEIL and self.g >= 1.0):
+            return x
+        nb = -(-n // self.BLK)
+        pad = nb * self.BLK - n
+        pk = np.abs(x).max(axis=1)
+        if pad:
+            pk = np.concatenate([pk, np.zeros(pad, pk.dtype)])
+        pk = pk.reshape(nb, self.BLK).max(axis=1)
+        need = np.minimum(1.0, self.CEIL / np.maximum(pk, 1e-9))
+        cap = np.empty(nb + 1)                                           # tope de ganancia en cada borde de bloque: mira el bloque que viene
+        cap[0], cap[nb] = 1.0, need[-1]
+        cap[1:nb] = np.minimum(need[:-1], need[1:])
+        gs = np.empty(nb + 1)
+        gs[0] = self.g
+        for i in range(nb):
+            gs[i + 1] = min(cap[i + 1], gs[i] + self.REL, 1.0)           # baja de golpe, sube despacio
+        ramp = np.linspace(0.0, 1.0, self.BLK, endpoint=False)
+        gain = (gs[:-1, None] + (gs[1:, None] - gs[:-1, None]) * ramp[None, :]).reshape(-1)[:n]
+        self.g = float(gs[-1])
+        return x * gain.astype(np.float32)[:, None]
 
 
 def soft_limit(x):
@@ -214,6 +250,7 @@ class Engine:
         self.trans = None
         self.running = False
         self.volume = 0.9
+        self.lim = Limiter()
         self.paused = False
         self.pg = 1.0               # ganancia de pausa (micro-fundido al pausar / reanudar)
         self.fx_on = False          # riser e impacto: apagados por defecto (suenan forzados)
@@ -465,7 +502,7 @@ class Engine:
             out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
         self.pg = pg1
         out = self.meq.process(out)
-        res = soft_limit(out * self.volume).astype(np.float32)
+        res = soft_limit(self.lim.process(out * self.volume)).astype(np.float32)
         rec = self.rec
         if rec is not None:
             rec.feed(res)

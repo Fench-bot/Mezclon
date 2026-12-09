@@ -32,6 +32,8 @@ Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el vol
 
 ![Mi música y pendrive](docs/img/musica.png)
 
+**Sin internet, sin drama.** Con el modo sin internet (botón abajo en la ventana) Mezclón no hace ninguna conexión: suena lo ya bajado y los invitados piden temas de la lista por la red local. El celular del administrador muestra el QR de invitados, el programa te pregunta cuál eliminar cuando hay canciones repetidas, podés saltar de género en plena fiesta y el volumen entre temas es más parejo (con tres niveles a elegir).
+
 **Playlists de YouTube.** Si una playlist no se deja leer, Mezclón te dice por qué (privada, YouTube pide verificar que no sos un robot, borrada, sin internet) y qué hacer: ponerla «No listada», elegir tu navegador en Configuración > Guardado e internet > «Sesión de YouTube», o pegar varios links juntos en «Link YouTube / Playlist» (uno por línea). Las mezclas («Mix») también se pueden agregar.
 
 **Resumen de la noche.** Al apretar Detener, Mezclón te muestra tarjetas con cómo fue la sesión (cuánto sonó, géneros, pedidos de invitados, mezclas) y las guarda como imagen para compartir. Está en español e inglés (Configuración > General), y el nombre al pedir un tema se puede dejar como opcional.
@@ -76,3 +78,7 @@ El código se puede leer, usar y modificar para fines no comerciales, pero no se
 El programa no trae música. Bajar contenido de YouTube puede ir contra sus términos o contra las leyes de derechos de autor de tu país, así que usalo con material que tengas derecho a usar. Para tocar en público (bares, eventos) conviene revisar las licencias de ejecución pública que correspondan.
 
 Está hecho con [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [SponsorBlock](https://sponsor.ajay.app/), NumPy, SciPy y sounddevice. Los cambios de cada versión están en el [CHANGELOG](CHANGELOG.md), y para colaborar o reportar algo, [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Tipografías
+
+Las tarjetas del resumen usan Anton y DM Sans, ambas con licencia SIL Open Font License 1.1 (los textos de licencia están en `mezclon/fonts/`).
