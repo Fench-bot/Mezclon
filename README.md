@@ -32,6 +32,8 @@ Para una fiesta está el **Modo fiesta**: bloquea los botones, la lista y el vol
 
 ![Mi música y pendrive](docs/img/musica.png)
 
+**Motor 2.** El DJ se rehízo: mide el ritmo aunque el tempo se mueva (bandas en vivo, cumbia, rock), mira dónde hay voz en cada tema y sale por el compás donde no se pisan dos voces, y elige la técnica de mezcla según el par de temas. En Configuración hay un «Paquete IA» opcional (modelo liviano de beats, se baja una vez, funciona sin internet y usa la placa de video si hay una compatible; sin él, el DJ mezcla igual con su análisis propio). Configuración ahora se recorre con la rueda del mouse.
+
 **Sin internet, sin drama.** Con el modo sin internet (botón abajo en la ventana) Mezclón no hace ninguna conexión: suena lo ya bajado y los invitados piden temas de la lista por la red local. El celular del administrador muestra el QR de invitados, el programa te pregunta cuál eliminar cuando hay canciones repetidas, podés saltar de género en plena fiesta y el volumen entre temas es más parejo (con tres niveles a elegir).
 
 **Playlists de YouTube.** Si una playlist no se deja leer, Mezclón te dice por qué (privada, YouTube pide verificar que no sos un robot, borrada, sin internet) y qué hacer: ponerla «No listada», elegir tu navegador en Configuración > Guardado e internet > «Sesión de YouTube», o pegar varios links juntos en «Link YouTube / Playlist» (uno por línea). Las mezclas («Mix») también se pueden agregar.

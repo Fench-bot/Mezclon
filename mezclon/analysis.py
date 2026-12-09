@@ -9,6 +9,9 @@ from .i18n import tr
 from .constants import ASR, FPS, HOP, NFFT
 from .media import apply_cuts, decode
 from .profiles import CONF_MIN
+from . import aipack
+from .ritmo import SHIFT, build_beats
+from .forma import analyze_form
 
 
 # ---------------------------------------------------------------------------
@@ -55,14 +58,12 @@ def _refine(o, bpm0):
     return best[1], best[2]
 
 
-def _song_span(o, rms, bpm, phase, med, dur):
+def _song_span(o, rms, grid, med, dur):
     """Busca el tramo donde suena la canción (los golpes caen sobre una grilla estable de beats) y
     descarta intro hablada / escenas / final sin música. Devuelve (confianza de la grilla, inicio_s, fin_s);
     inicio y fin son None si no se puede asegurar (ej. baladas sin batería: ahí no se recorta nada)."""
     n = len(o)
-    Pf = 60.0 * FPS / bpm
-    K = int((n - 1 - phase) // Pf)
-    g = np.round(phase + np.arange(max(K, 0)) * Pf).astype(int)
+    g = np.asarray(grid, int)
     g = g[(g >= 2) & (g < n - 2)]
     if len(g) < 16:
         return 0.0, None, None
@@ -290,27 +291,37 @@ def analyze(path, prof, clean=True, cuts=None):
     lo, hi = prof["bpm"]
     bpm0 = _tempo_estimate(o, lo, hi)
     bpm, phase = _refine(o, bpm0)
-    P = 60.0 / bpm
-    t0_flux = phase * HOP / ASR                  # grilla alineada con los picos del flujo espectral
-    t0 = t0_flux + 0.5 * NFFT / ASR              # el flujo se detecta ~media ventana antes del golpe real
+    # Motor 2: grilla de beats que acompaña al tema (firme = tempo constante; si no, sale del seguimiento de beats)
+    beats, firm, drift = build_beats(o, bpm, phase, dur)
+    ai = aipack.analyze(y, bpm)                  # Paquete IA (si está instalado): beats y compases del modelo; si no, queda el análisis propio
+    if ai is not None:
+        beats, firm, drift = ai["beats"], ai["firm"], ai["drift"]
+    if len(beats) < 8:
+        raise ValueError(tr("no se pudo medir el ritmo"))
+    P = float(np.median(np.diff(beats)))
+    bpm = 60.0 / P
+    t0 = float(beats[0])
 
     # downbeat: el golpe de bombo más fuerte entre los 4 beats del compás
-    nbeats = int((dur - t0_flux) / P)
-    bf = np.round((t0_flux + np.arange(nbeats) * P) * FPS).astype(int)
-    bf = bf[(bf > 1) & (bf < nfr - 2)]
+    gfr = np.round((beats - SHIFT) * FPS).astype(int)
+    vi = np.where((gfr > 1) & (gfr < nfr - 2))[0]
+    bf = gfr[vi]
     strength = np.array([lflux[b - 1:b + 2].max() for b in bf]) if len(bf) else np.zeros(4)
     off = 0
     if len(strength) >= 8:
-        off = int(np.argmax([strength[i::4].mean() for i in range(4)]))
+        off = int((vi[0] + np.argmax([strength[i::4].mean() for i in range(4)])) % 4)
+    if ai is not None and ai["off"] is not None:
+        off = ai["off"]
     # limpieza: recortar intro hablada / final sin música (solo si la grilla de beats es confiable)
-    conf, s_t, e_t = _song_span(o, rms, bpm, phase, med, dur)
+    conf, s_t, e_t = _song_span(o, rms, gfr, med, dur)
     trim_lead = trim_tail = 0.0
     if clean and s_t is not None:
         if s_t - active_start > 3.0:
             trim_lead, active_start = s_t - active_start, s_t
         if play_end - e_t > 3.0:
             trim_tail, play_end = play_end - e_t, e_t
-    k0 = max(0, int(math.ceil((active_start - t0) / P)))
+    k0 = int(np.searchsorted(beats, active_start - 0.02))
+    k0 = min(k0, len(beats) - 5)
     cue_k = k0 + ((off - k0) % 4)
 
     # volumen y balance espectral
@@ -325,7 +336,8 @@ def analyze(path, prof, clean=True, cuts=None):
 
     inf = Info()
     inf.dur, inf.bpm, inf.t0, inf.period = dur, bpm, t0, P
-    inf.cue_k, inf.cue = cue_k, t0 + cue_k * P
+    inf.cue_k, inf.cue = cue_k, float(beats[cue_k])
+    inf.beats, inf.firm, inf.drift, inf.ai = beats, firm, drift, ai is not None
     inf.active_start, inf.play_end = active_start, play_end
     inf.eq = eq
     inf.loud, inf.peak, inf.key, inf.key_conf = loud, peak, key, key_conf
@@ -341,4 +353,5 @@ def analyze(path, prof, clean=True, cuts=None):
     if len(seg) >= 8:
         seg = (seg - seg.mean(0)) / (seg.std(0) + 1e-6)
     inf.fp = seg.astype(np.float32)
+    inf.form = analyze_form(beats, cue_k, fpb, rms, active_start, play_end)
     return inf

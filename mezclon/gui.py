@@ -30,6 +30,7 @@ from .theme import MESA as M, T, _G, blend
 from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program, verify_copy, ytdlp_version
 from .util import fmt
 from . import wrapped
+from . import aipack
 from . import library
 from . import net
 from . import i18n
@@ -59,7 +60,7 @@ def run_gui():
         root.iconphoto(True, tk.PhotoImage(data=ICON_PNG))
     except Exception:
         pass
-    root.geometry("1060x760")
+    root.geometry("%dx%d" % (min(1060, root.winfo_screenwidth() - 20), min(760, root.winfo_screenheight() - 90)))
     root.configure(bg=BG)
 
     st = ttk.Style()
@@ -133,6 +134,9 @@ def run_gui():
     NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
     NORM["level"], NORM["target"] = bool(cfg["norm_level"]), float(cfg["norm_target"])
     levv = tk.BooleanVar(value=NORM["level"])
+    aiv = tk.BooleanVar(value=cfg["ai_on"])
+    aigv = tk.BooleanVar(value=cfg["ai_gpu"])
+    aipack.CFG["on"], aipack.CFG["gpu"] = bool(cfg["ai_on"]), bool(cfg["ai_gpu"])
     dj.rec_dir = os.path.join(cfg["save_dir"], "Sets")
     party = {"on": False, "saved": [], "after": None, "t0": 0.0, "swallow": False}
     guestv = tk.BooleanVar(value=cfg["guests_on"])
@@ -171,7 +175,7 @@ def run_gui():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "net_mode": net.get_mode(), "yt_cookies": net.get_cookies(), "last_check": upd_state["last"],
-                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "auto_rec": arecv.get(),
+                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "auto_rec": arecv.get(), "ai_on": aiv.get(), "ai_gpu": aigv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
@@ -466,16 +470,54 @@ def run_gui():
         ttk.Checkbutton(parent, text=text, variable=var, command=cmd).pack(anchor="w")
         ttk.Label(parent, text=desc, foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
 
+    scr = {"cv": None}                     # el lienzo de la pestaña de Configuración que se está mostrando (recibe la rueda del mouse)
+
+    def scrollable(parent):
+        """Página con barra de desplazamiento y rueda del mouse: devuelve (marco exterior, marco interior donde van las opciones)."""
+        outer = ttk.Frame(parent)
+        outer.rowconfigure(0, weight=1)
+        outer.columnconfigure(0, weight=1)
+        cv = tk.Canvas(outer, highlightthickness=0, bg=BG, bd=0)
+        vsb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=lambda a, b: (vsb.set(a, b), vsb.grid_remove() if float(a) <= 0.0 and float(b) >= 1.0 else vsb.grid()))
+        cv.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
+        inner = ttk.Frame(cv)
+        win = cv.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda ev: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>", lambda ev: cv.itemconfigure(win, width=ev.width))
+        outer.cv = cv
+        return outer, inner
+
+    def on_wheel(ev):
+        cv = scr["cv"]
+        if cv is None or not setf.winfo_ismapped():
+            return None
+        try:
+            if cv.yview() == (0.0, 1.0):
+                return "break"
+            d = -1 if (getattr(ev, "num", 0) == 4 or getattr(ev, "delta", 0) > 0) else 1
+            cv.yview_scroll(d * 3, "units")
+        except Exception:
+            pass
+        return "break"                     # también evita que la rueda cambie, sin querer, el valor de un desplegable
+    root.bind_all("<MouseWheel>", on_wheel, add="+")
+    root.bind_all("<Button-4>", on_wheel, add="+")
+    root.bind_all("<Button-5>", on_wheel, add="+")
+    for cls in ("TCombobox", "TSpinbox"):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind_class(cls, seq, on_wheel)
+
     ttk.Label(setf, text=tr("Configuración"), font=fh1).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
     setf.rowconfigure(2, weight=1)
     tabs = ttk.Frame(setf)
     tabs.grid(row=1, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 4))
-    cols = ttk.Frame(setf)
+    cols_o, cols = scrollable(setf)
     eqpage = ttk.Frame(setf)
-    guestcfg = ttk.Frame(setf)
+    guestcfg_o, guestcfg = scrollable(setf)
     guestcfg.columnconfigure(0, weight=1, uniform="g")
     guestcfg.columnconfigure(1, weight=1, uniform="g")
-    reqcfg = ttk.Frame(setf)
+    reqcfg_o, reqcfg = scrollable(setf)
     reqcfg.columnconfigure(0, weight=1, uniform="r")
     reqcfg.columnconfigure(1, weight=1, uniform="r")
     cols.columnconfigure(0, weight=1, uniform="c")
@@ -515,8 +557,73 @@ def run_gui():
     option(mixf, tr("Efectos de DJ (riser e impacto)"), fxv, tr("Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias."), on_fx)
     option(mixf, tr("Limpiar videoclips"), cleanv, tr("Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones."), on_clean)
 
+    # ---------- Paquete IA (opcional)
+    ttk.Label(mixf, text=tr("Paquete IA (opcional)"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 4))
+    aif = ttk.Frame(mixf)
+    aif.pack(anchor="w", fill="x")
+    ttk.Label(aif, text=tr("Un modelo liviano que mejora la detección de beats y compases. Se baja una sola vez y después funciona sin internet. "
+                           "Sin el paquete, el DJ usa su análisis propio y mezcla igual."), foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 4))
+    ai_lbl = ttk.Label(aif, text="", wraplength=380, justify="left")
+    ai_lbl.pack(anchor="w", pady=(0, 4))
+    ai_job = {"busy": False, "cancel": threading.Event(), "msg": ""}
+
+    def ai_refresh():
+        st, txt = aipack.status()
+        if ai_job["busy"]:
+            txt = ai_job["msg"]
+        elif ai_job["msg"]:
+            txt = ai_job["msg"] + "\n" + txt
+        if st != "off":
+            txt += " · " + human(aipack.size_bytes())
+        ai_lbl.config(text=txt)
+        ai_btn.config(text=tr("Cancelar") if ai_job["busy"] else (tr("Quitar paquete") if aipack.installed() else tr("Descargar Paquete IA")))
+
+    def ai_prog(a, b):
+        ai_job["msg"] = tr("Descargando…") + " %d%%" % int(100 * a / max(b, 1))
+        root.after(0, ai_refresh)
+
+    def ai_work():
+        try:
+            aipack.install(ai_prog, ai_job["cancel"])
+            ai_job["msg"] = tr("Listo: el Paquete IA quedó instalado.")
+            dj.reanalyze_all()
+        except Exception as ex:
+            ai_job["msg"] = tr("No se pudo instalar") + ": " + str(ex)
+        ai_job["busy"] = False
+        root.after(0, ai_refresh)
+
+    def on_ai_btn():
+        if ai_job["busy"]:
+            ai_job["cancel"].set()
+            return
+        if aipack.installed():
+            aipack.remove(); ai_job["msg"] = ""
+            dj.reanalyze_all()
+            ai_refresh()
+            return
+        ai_job.update(busy=True, msg=tr("Descargando…"))
+        ai_job["cancel"] = threading.Event()
+        ai_refresh()
+        threading.Thread(target=ai_work, daemon=True).start()
+
+    ai_btn = ttk.Button(aif, text="", command=on_ai_btn)
+    ai_btn.pack(anchor="w", pady=(0, 6))
+
+    def on_ai_opts():
+        aipack.CFG["on"], aipack.CFG["gpu"] = aiv.get(), aigv.get()
+        aipack._S["sess"] = None                       # se vuelve a elegir CPU / placa de video
+        persist()
+        if aipack.installed():
+            dj.reanalyze_all()
+        ai_refresh()
+
+    option(aif, tr("Usar el Paquete IA si está instalado"), aiv, tr("Apagado = el DJ usa solo su análisis propio."), on_ai_opts)
+    option(aif, tr("Permitir la placa de video"), aigv,
+           tr("Si la PC tiene una compatible la usa sola; el modelo es chico. Si falla o no alcanza, sigue con la CPU sin avisar."), on_ai_opts)
+    ai_refresh()
+
     sf = section(cols, 1, tr("Pantalla y valores"))
-    savepg = ttk.Frame(setf)
+    savepg_o, savepg = scrollable(setf)
     savepg.columnconfigure(0, weight=1, uniform="s")
     savepg.columnconfigure(1, weight=1, uniform="s")
     sg = section(savepg, 0, tr("Guardado de música"))
@@ -653,11 +760,12 @@ def run_gui():
         last_dir["v"] = DEFAULTS["save_dir"]
         dj.rec_dir = os.path.join(last_dir["v"], "Sets")
         dirlbl.config(text=last_dir["v"])
-        for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec"), (levv, "norm_level")):
+        for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec"), (levv, "norm_level"), (aiv, "ai_on"), (aigv, "ai_gpu")):
             v.set(DEFAULTS[k])
         NORM["on"], dj.harmonic, dj.auto_rec = normv.get(), harmv.get(), arecv.get()
         NORM["level"], NORM["target"] = levv.get(), DEFAULTS["norm_target"]
         lbox.current(1)
+        aipack.CFG["on"], aipack.CFG["gpu"] = aiv.get(), aigv.get()
         dj.smart, dj.repeat, dj.engine.fx_on = smart.get(), rep.get(), fxv.get()
         dj.set_clean(cleanv.get())
         dj.save_quality = DEFAULTS["quality"]
@@ -1090,7 +1198,7 @@ def run_gui():
     show_versions()
     ttk.Button(sf, text=tr("Restaurar valores originales"), command=reset_defaults).pack(anchor="w", pady=(6, 0))
     ttk.Label(cols, text=tr("Tus cambios se guardan solos y se recuerdan la próxima vez que abras el programa. "
-                         "La música sigue sonando mientras estás acá.  ·  Versión %s") % __version__, foreground=DESC).grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
+                         "La música sigue sonando mientras estás acá.  ·  Versión %s") % __version__, foreground=DESC).grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(6, 0))
 
     # ----- pestaña: ecualizador general (actúa sobre todo el sonido; el EQ del DJ trabaja por debajo)
     PRESETS = {tr("Plano"): [0, 0, 0, 0, 0], tr("Más graves"): [6, 3, 0, 0, 0], tr("Fiesta"): [5, 1, -2, 2, 4],
@@ -1241,7 +1349,7 @@ def run_gui():
 
 
     # ---------- pestaña «Mi música»
-    libpg = ttk.Frame(setf)
+    libpg_o, libpg = scrollable(setf)
     libpg.columnconfigure(0, weight=1, uniform="l")
     libpg.columnconfigure(1, weight=1, uniform="l")
     lg = section(libpg, 0, tr("Carpeta de música"))
@@ -1265,13 +1373,13 @@ def run_gui():
 
     def show_tab(name):
         tab["v"] = name
-        cols.grid_forget()
-        eqpage.grid_forget()
-        savepg.grid_forget()
-        guestcfg.grid_forget()
-        reqcfg.grid_forget()
-        libpg.grid_forget()
-        {"gen": cols, "save": savepg, "eq": eqpage, "guest": guestcfg, "req": reqcfg, "lib": libpg}[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
+        pages = {"gen": cols_o, "save": savepg_o, "eq": eqpage, "guest": guestcfg_o, "req": reqcfg_o, "lib": libpg_o}
+        for pg in pages.values():
+            pg.grid_forget()
+        pages[name].grid(row=2, column=0, columnspan=2, sticky="nsew")
+        scr["cv"] = getattr(pages[name], "cv", None)
+        if scr["cv"] is not None:
+            scr["cv"].yview_moveto(0)
         for n, b in tbtn.items():
             b.state(["disabled"] if n == name else ["!disabled"])
         if name == "eq":
@@ -2192,7 +2300,7 @@ def run_gui():
         except Exception:
             pass
 
-    root.minsize(1040, 600)
+    root.minsize(min(1040, root.winfo_screenwidth() - 20), min(600, root.winfo_screenheight() - 90))
     root.bind("<Configure>", on_resize)
     root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
     root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else (show_settings(False), show_guests(False)))

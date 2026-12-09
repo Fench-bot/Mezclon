@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.20.0 · Motor 2 · 9 de diciembre de 2026
+
+El DJ se rehízo de cero: entiende el ritmo y la forma de cada tema para elegir dónde y cómo mezclar. Configuración se recorre con la rueda del mouse.
+
+- Configuración con desplazamiento (rueda del mouse y barra) y ventana que se ajusta a la pantalla.
+- Nuevo `ritmo.py`: grilla de beats por programación dinámica que acompaña los cambios de tempo (bandas en vivo, cumbia, rock); los temas con tempo que se mueve ya no quedan sin grilla confiable.
+- Nuevo `forma.py`: energía, graves y «presencia de voz» por compás, entrada de la base (intro) y cierre (outro), cambios de sección.
+- `mixing.py` reescrito: el punto de salida se elige entre los compases candidatos puntuando que no se pisen dos voces, que A esté en su cierre o en un cambio de sección y que caiga en inicio de frase; la técnica se pondera por tonalidad, energía y tempo del par.
+- `engine.py`: tempos medidos en el punto de mezcla y el tema que entra sigue los beats del que sale durante el solape.
+- Paquete IA opcional (`aipack.py`): modelo de beats/compases en ONNX que se baja una vez (con firma SHA-256), CPU o placa de video automática con respaldo, y vuelta al análisis propio ante cualquier falla. `tools/build_ia_pack.py` arma el paquete.
+- Pruebas nuevas: `test_motor2.py` y `test_aipack.py`.
+
 ## 0.19.0 · Sin internet, sin drama · 8 de diciembre de 2026
 
 Mezclón ahora funciona sin internet de punta a punta, el celular del administrador muestra el QR, avisa de las canciones repetidas, se puede saltar de género en plena fiesta, el volumen entre temas quedó más parejo y el resumen de la noche se rediseñó.

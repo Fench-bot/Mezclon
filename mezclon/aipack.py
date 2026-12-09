@@ -1,0 +1,392 @@
+"""Paquete IA (opcional): un modelo liviano que detecta beats y compases con más precisión que el análisis propio.
+- El programa base NO lo necesita: sin el paquete, el Motor 2 usa su análisis de siempre (ritmo.py / forma.py).
+- Se descarga una sola vez desde Configuración y después funciona sin internet (vive en la carpeta de datos del programa).
+- Corre en CPU. Si la PC tiene placa de video compatible (DirectML en Windows, CUDA) la usa sola; el modelo es chico
+  (decenas de MB de memoria de video como mucho), y si la placa falla o no alcanza se vuelve a la CPU sin avisar.
+- Cualquier error (paquete roto, modelo raro, resultado dudoso) = se usa el análisis propio. Nunca se corta la música por esto."""
+import hashlib
+import json
+import os
+import shutil
+import sys
+import sysconfig
+import threading
+import urllib.request
+import zipfile
+
+import numpy as np
+
+from .constants import DATA_DIR
+from .i18n import tr
+from .util import read_json, write_json
+
+PACK_DIR = os.path.join(DATA_DIR, "ia")
+MANIFEST_URL = "https://github.com/Fench-bot/mezclon/releases/download/ia-pack/manifest.json"
+MODEL_FILE = "beat.onnx"
+RUNTIME_DIR = "runtime"
+CFG = {"on": True, "gpu": True}          # Configuración: usar el paquete si está instalado / permitir placa de video
+
+SR_M, FFT, HOP_M, MELS, FPS_M = 22050, 1024, 441, 128, 50.0        # lo que espera el modelo (50 cuadros por segundo)
+CHUNK, OVER = 1500, 150                                            # cuadros por pasada y solape (para no armar atención sobre un tema entero)
+MAX_BYTES = 400 * 1024 * 1024
+_S = {"sess": None, "prov": "", "fail": 0, "lock": threading.RLock()}
+
+
+# ---------------------------------------------------------------------------
+# Estado y archivos
+# ---------------------------------------------------------------------------
+def _p(*a):
+    return os.path.join(PACK_DIR, *a)
+
+
+def manifest():
+    try:
+        m = read_json(_p("manifest.json"))
+        return m if isinstance(m, dict) else None
+    except Exception:
+        return None
+
+
+def runtime_path():
+    d = _p(RUNTIME_DIR)
+    return d if os.path.isdir(os.path.join(d, "onnxruntime")) else None
+
+
+def _activate_runtime():
+    d = runtime_path()
+    if d and d not in sys.path:
+        sys.path.insert(0, d)
+
+
+def _ort():
+    _activate_runtime()
+    try:
+        import onnxruntime as ort
+        return ort
+    except Exception:
+        return None
+
+
+def installed():
+    return os.path.isfile(_p(MODEL_FILE)) and manifest() is not None and _ort() is not None
+
+
+def ready():
+    """¿Se puede usar ahora? (instalado, activado en Configuración y sin fallas repetidas)."""
+    return bool(CFG["on"]) and _S["fail"] < 3 and installed()
+
+
+def status():
+    """Para la pantalla de Configuración: (estado, texto corto)."""
+    if not installed():
+        return "off", tr("No instalado: el DJ usa su análisis propio (funciona igual)")
+    if not CFG["on"]:
+        return "paused", tr("Instalado pero apagado")
+    if _S["fail"] >= 3:
+        return "error", tr("Instalado, pero falló varias veces: se usa el análisis propio")
+    prov = _S["prov"] or tr("listo")
+    return "on", tr("Activo") + " · " + prov
+
+
+def size_bytes():
+    n = 0
+    for r, _, fs in os.walk(PACK_DIR):
+        for f in fs:
+            try:
+                n += os.path.getsize(os.path.join(r, f))
+            except OSError:
+                pass
+    return n
+
+
+def remove():
+    with _S["lock"]:
+        _S["sess"], _S["prov"], _S["fail"] = None, "", 0
+        shutil.rmtree(PACK_DIR, ignore_errors=True)
+        for k in [k for k in sys.modules if k == "onnxruntime" or k.startswith("onnxruntime.")]:
+            sys.modules.pop(k, None)
+
+
+# ---------------------------------------------------------------------------
+# Descarga
+# ---------------------------------------------------------------------------
+def _get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mezclon"})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _download(url, dest, sha256, progress=None, cancel=None, done=0, total=0):
+    """Baja a un archivo temporal, verifica el hash y recién ahí lo deja en su lugar."""
+    tmp = dest + ".part"
+    h = hashlib.sha256()
+    n = 0
+    with _get(url) as r, open(tmp, "wb") as f:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError(tr("cancelado"))
+            b = r.read(256 * 1024)
+            if not b:
+                break
+            n += len(b)
+            if n > MAX_BYTES:
+                raise RuntimeError(tr("archivo demasiado grande"))
+            h.update(b)
+            f.write(b)
+            if progress:
+                progress(done + n, max(total, done + n))
+    if sha256 and h.hexdigest().lower() != str(sha256).lower():
+        os.remove(tmp)
+        raise RuntimeError(tr("la descarga no coincide con su firma (se descartó)"))
+    os.replace(tmp, dest)
+    return n
+
+
+def wheel_tags():
+    """(etiqueta de Python, trozos que debe tener la etiqueta de plataforma) de esta PC."""
+    py = "cp%d%d" % sys.version_info[:2]
+    plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    if plat.startswith("win"):
+        req = ("win_amd64",) if "amd64" in plat else ("win32",)
+    elif plat.startswith("linux"):
+        req = ("manylinux", "aarch64" if "aarch64" in plat else "x86_64")
+    elif plat.startswith("macosx"):
+        req = ("macosx",)
+    else:
+        req = (plat,)
+    return py, req
+
+
+def pick_wheel(meta, py, req):
+    """Elige la versión estable más nueva de `meta` (JSON de PyPI) con rueda para esta PC. Devuelve (versión, url, sha256, tamaño) o None."""
+    from .libs import is_stable, ver_tuple
+    best = None
+    for ver, files in (meta.get("releases") or {}).items():
+        if not is_stable(ver):
+            continue
+        for f in files:
+            fn = f.get("filename", "")
+            if f.get("packagetype") != "bdist_wheel" or f.get("yanked") or not fn.endswith(".whl"):
+                continue
+            parts = fn[:-4].split("-")
+            if len(parts) < 5 or parts[2] != py or parts[3] != py:
+                continue
+            if not all(p in parts[4] for p in req):
+                continue
+            key = ver_tuple(ver)
+            if best is None or key > best[0]:
+                best = (key, ver, f["url"], (f.get("digests") or {}).get("sha256", ""), int(f.get("size") or 0))
+    return None if best is None else best[1:]
+
+
+def _safe_extract(zpath, dest):
+    with zipfile.ZipFile(zpath) as z:
+        root = os.path.realpath(dest)
+        for m in z.infolist():
+            tgt = os.path.realpath(os.path.join(dest, m.filename))
+            if tgt != root and not tgt.startswith(root + os.sep):
+                raise RuntimeError("zip inseguro")
+        z.extractall(dest)
+
+
+def runtime_package():
+    return "onnxruntime-directml" if sys.platform.startswith("win") and CFG.get("gpu", True) else "onnxruntime"
+
+
+def install(progress=None, cancel=None):
+    """Baja el modelo y el motor de ejecución (onnxruntime) y los deja listos. Lanza RuntimeError con un mensaje claro si algo falla."""
+    from . import net
+    if net.offline():
+        raise RuntimeError(tr("Sin internet: el Paquete IA se baja una sola vez, con conexión"))
+    os.makedirs(PACK_DIR, exist_ok=True)
+    try:
+        with _get(MANIFEST_URL) as r:
+            man = json.loads(r.read(1 << 20).decode("utf-8"))
+        model = man["model"]
+        url, sha = str(model["url"]), str(model["sha256"])
+        if not (url.startswith("https://") or url.startswith("http://127.0.0.1")):
+            raise ValueError("url")
+        total = int(model.get("size") or 0)
+        _download(url, _p(MODEL_FILE), sha, progress, cancel, 0, total)
+        if _ort() is None:                                           # el motor de ejecución se baja de PyPI, con su hash
+            py, req = wheel_tags()
+            got = None
+            for pkg in (runtime_package(), "onnxruntime"):
+                with _get("https://pypi.org/pypi/%s/json" % pkg) as r:
+                    meta = json.loads(r.read(40 << 20).decode("utf-8"))
+                got = pick_wheel(meta, py, req)
+                if got:
+                    break
+            if not got:
+                raise RuntimeError(tr("No hay motor de IA para esta PC"))
+            ver, wurl, wsha, wsize = got
+            whl = _p("runtime.whl")
+            _download(wurl, whl, wsha, progress, cancel, total, total + wsize)
+            shutil.rmtree(_p(RUNTIME_DIR), ignore_errors=True)
+            _safe_extract(whl, _p(RUNTIME_DIR))
+            os.remove(whl)
+            if _ort() is None:
+                raise RuntimeError(tr("El motor de IA no arrancó en esta PC"))
+        write_json(_p("manifest.json"), man)
+        _S["sess"], _S["fail"] = None, 0
+        session()                                                      # prueba real: si no abre el modelo, no queda «instalado»
+        if _S["sess"] is None:
+            raise RuntimeError(tr("El modelo no se pudo abrir en esta PC"))
+    except Exception:
+        remove()
+        raise
+
+
+# ---------------------------------------------------------------------------
+# Ejecución
+# ---------------------------------------------------------------------------
+def providers(ort, gpu=True):
+    """Orden de proveedores: placa de video (si hay y está permitida) y siempre CPU de respaldo."""
+    av = list(ort.get_available_providers())
+    pref = [p for p in ("DmlExecutionProvider", "CUDAExecutionProvider") if gpu and p in av]
+    return pref + ["CPUExecutionProvider"]
+
+
+def _prov_name(p):
+    return {"DmlExecutionProvider": tr("placa de video"), "CUDAExecutionProvider": tr("placa de video"),
+            "CPUExecutionProvider": "CPU"}.get(p, p)
+
+
+def session():
+    with _S["lock"]:
+        if _S["sess"] is not None:
+            return _S["sess"]
+        ort = _ort()
+        if ort is None or not os.path.isfile(_p(MODEL_FILE)):
+            return None
+        so = ort.SessionOptions()
+        so.log_severity_level = 3
+        so.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) // 2))        # sin pelear la CPU con el audio que está sonando
+        for prov in (providers(ort, CFG["gpu"]), ["CPUExecutionProvider"]):
+            try:
+                s = ort.InferenceSession(_p(MODEL_FILE), so, providers=prov)
+                x = np.zeros((1, 200, MELS), np.float32)                              # prueba: si la placa de video falla acá, cae a CPU
+                s.run(None, {s.get_inputs()[0].name: x})
+                _S["sess"], _S["prov"] = s, _prov_name(prov[0])
+                return s
+            except Exception:
+                continue
+        return None
+
+
+# -- espectrograma (igual al de entrenamiento: mel de 128 bandas, escala Slaney, log1p(1000 x))
+def _hz2mel(f):
+    f = np.asarray(f, np.float64)
+    lin = f / (200.0 / 3)
+    return np.where(f >= 1000.0, 15.0 + np.log(np.maximum(f, 1e-9) / 1000.0) / (np.log(6.4) / 27.0), lin)
+
+
+def _mel2hz(m):
+    m = np.asarray(m, np.float64)
+    return np.where(m >= 15.0, 1000.0 * np.exp((np.log(6.4) / 27.0) * (m - 15.0)), (200.0 / 3) * m)
+
+
+def mel_bank(sr=SR_M, n_fft=FFT, n_mels=MELS, fmin=30.0, fmax=11000.0):
+    fr = np.linspace(0, sr / 2, n_fft // 2 + 1)
+    pts = _mel2hz(np.linspace(_hz2mel(fmin), _hz2mel(fmax), n_mels + 2))
+    fb = np.zeros((n_mels, len(fr)))
+    for i in range(n_mels):
+        lo, c, hi = pts[i], pts[i + 1], pts[i + 2]
+        up, dn = (fr - lo) / max(c - lo, 1e-9), (hi - fr) / max(hi - c, 1e-9)
+        fb[i] = np.maximum(0, np.minimum(up, dn)) * (2.0 / (hi - lo))            # normalización Slaney
+    return fb.astype(np.float32)
+
+
+_FB = {}
+
+
+def log_mel(y):
+    """y: mono a 22050 Hz. Devuelve (cuadros, 128) a 50 cuadros por segundo."""
+    if "fb" not in _FB:
+        _FB["fb"] = mel_bank()
+    y = np.asarray(y, np.float32)
+    pad = FFT // 2
+    y = np.pad(y, pad, mode="reflect")
+    n = 1 + (len(y) - FFT) // HOP_M
+    w = np.hanning(FFT + 1)[:-1].astype(np.float32)
+    out = np.empty((n, MELS), np.float32)
+    for s in range(0, n, 2048):
+        e = min(n, s + 2048)
+        idx = (np.arange(s, e) * HOP_M)[:, None] + np.arange(FFT)[None, :]
+        mag = np.abs(np.fft.rfft(y[idx] * w, axis=1)) / np.sqrt((w ** 2).sum())
+        out[s:e] = mag @ _FB["fb"].T
+    return np.log1p(1000.0 * out)
+
+
+def _peaks(logit, k=7):
+    """Picos de la salida del modelo: positivos y máximos en una ventana de k cuadros."""
+    from scipy.ndimage import maximum_filter1d
+    mx = maximum_filter1d(logit, k, mode="nearest")
+    idx = np.where((logit > 0) & (logit >= mx))[0]
+    if len(idx) > 1:                                              # dos picos pegados = uno
+        keep = [idx[0]]
+        for i in idx[1:]:
+            if i - keep[-1] > 1:
+                keep.append(i)
+        idx = np.array(keep)
+    return idx
+
+
+def run_model(y):
+    """Corre el modelo por tramos y devuelve (logits de beat, logits de downbeat) por cuadro, o None."""
+    s = session()
+    if s is None:
+        return None
+    spec = log_mel(y)
+    T = len(spec)
+    names = [o.name for o in s.get_outputs()]
+    inp = s.get_inputs()[0].name
+    beat, down = np.full(T, -10.0, np.float32), np.full(T, -10.0, np.float32)
+    step = CHUNK - 2 * OVER
+    a = 0
+    while True:
+        b = min(T, a + CHUNK)
+        seg = spec[a:b][None]
+        res = s.run(None, {inp: seg})
+        rb, rd = np.asarray(res[0]).reshape(-1)[:b - a], np.asarray(res[1] if len(names) > 1 else res[0]).reshape(-1)[:b - a]
+        lo = 0 if a == 0 else OVER
+        hi = (b - a) if b == T else (b - a) - OVER
+        beat[a + lo:a + hi], down[a + lo:a + hi] = rb[lo:hi], rd[lo:hi]
+        if b >= T:
+            break
+        a += step
+    return beat, down
+
+
+def analyze(y, bpm):
+    """Beats y compases con el modelo. y: mono a 22050 Hz del tema; bpm: el del análisis propio (para descartar resultados absurdos).
+    Devuelve dict(beats, firm, drift, off) o None si no está disponible o el resultado no es creíble."""
+    if not ready():
+        return None
+    try:
+        r = run_model(y)
+        if r is None:
+            raise RuntimeError("sin sesión")
+        beat, down = r
+        bi, di = _peaks(beat), _peaks(down)
+        if len(bi) < 16:
+            return None
+        bt = bi / FPS_M
+        per = float(np.median(np.diff(bt)))
+        if min(abs(60.0 / per * m / bpm - 1) for m in (1.0, 2.0, 0.5)) > 0.12:
+            return None                                           # no coincide con lo que se oye: se descarta
+        from .ritmo import _smooth_pos
+        k = np.arange(len(bt))
+        line = np.polyval(np.polyfit(k, bt, 1), k)
+        drift = float(np.percentile(np.abs(bt - line), 90))
+        firm = drift <= 0.03
+        beats = line if firm else _smooth_pos(bt, 2.0)
+        off = None
+        if len(di):
+            j = np.argmin(np.abs(bt[None, :] - (di / FPS_M)[:, None]), axis=1)
+            cnt = np.bincount(j % 4, minlength=4)
+            off = int(np.argmax(cnt)) if cnt.max() >= 0.5 * len(j) else None
+        _S["fail"] = 0
+        return dict(beats=beats.astype(np.float64), firm=firm, drift=drift, off=off)
+    except Exception:
+        _S["fail"] += 1
+        return None

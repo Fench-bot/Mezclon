@@ -397,6 +397,9 @@ class DJ:
         self.clean = bool(v)
         self._reanalyze()
 
+    def reanalyze_all(self):
+        self._reanalyze()
+
     def _reanalyze(self, only_unhinted=False):
         for e in self.entries:
             if only_unhinted and e.hint:

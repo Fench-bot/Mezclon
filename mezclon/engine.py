@@ -10,6 +10,7 @@ from .analysis import NORM, track_gain
 from .constants import SR
 from .mixing import compat, curves, plan_mix, smooth
 from .profiles import CONF_MIN, MOVES
+from .ritmo import bpm_at, frac_index, period_at, time_of
 
 
 # ---------------------------------------------------------------------------
@@ -141,10 +142,13 @@ class Deck:
         self.zl = np.zeros((SOS_LO.shape[0], 2, 2))
         self.zh = np.zeros((SOS_LP2.shape[0], 2, 2))
 
-    def read(self, n, rates=None, loop=None):
+    def read(self, n, rates=None, loop=None, idx=None):
         a = self.t.audio
         N = len(a)
-        if rates is None:
+        if idx is not None:                  # posiciones dadas (el tema sigue los beats del otro)
+            idx = np.asarray(idx, np.float64)
+            self.pos = float(idx[-1] + (idx[-1] - idx[-2] if n > 1 else self.rate))
+        elif rates is None:
             idx = self.pos + np.arange(n) * self.rate
             self.pos += n * self.rate
         else:
@@ -285,16 +289,16 @@ class Engine:
             if self.cur is None or self.nxt is None or self.trans is not None:
                 return
             a, b = self.cur.t.info, self.nxt.t.info
-            P = a.period
-            ok = compat(a, b, self.plan.limit)
+            ta = self.cur.pos / SR + 0.4
+            ok = compat(a, b, self.plan.limit, ta=ta)
             self.plan.move = "bass_swap" if ok else "free_blend"
             self.plan.pre = 0
             self.plan.beats = 8 if ok else 0
             self.plan.secs = 0.0 if ok else 4.0
-            k = math.ceil((self.cur.pos / SR + 0.4 - a.t0) / P)
+            k = int(math.ceil(float(frac_index(a.beats, ta))))
             if a.conf >= CONF_MIN:
                 k += (a.cue_k - k) % 4
-            self.plan.mix_src = (a.t0 + k * P) * SR
+            self.plan.mix_src = float(time_of(a.beats, k)) * SR
 
     def reset(self):
         with self.lock:
@@ -308,12 +312,14 @@ class Engine:
     def _begin(self):
         A, B, pl = self.cur, self.nxt, self.plan
         rem = (pl.mix_src - A.pos) / A.rate
-        a_eff = A.t.info.bpm * A.rate
-        best = None
+        ia, ib = A.t.info, B.t.info
+        a_eff = bpm_at(ia.beats, pl.mix_src / SR) * A.rate           # tempos en el punto de mezcla (en vivo el tempo se mueve)
+        b_loc = bpm_at(ib.beats, ib.cue)
+        best, mult = None, 1.0
         for m in (1.0, 2.0, 0.5):
-            r = a_eff * m / B.t.info.bpm
+            r = a_eff * m / b_loc
             if best is None or abs(r - 1) < abs(best - 1):
-                best = r
+                best, mult = r, m
         ok = abs(best - 1) <= pl.limit and A.t.info.conf >= CONF_MIN and B.t.info.conf >= CONF_MIN
         move, pre, secs = pl.move, pl.pre, pl.secs
         if MOVES[move]["sync"] and not ok:      # los tempos ya no calzan: mezcla libre en vez de forzar beats
@@ -334,8 +340,13 @@ class Engine:
             T.end = int(0.15 * Pw) if move == "echo_out" else 256
         T.tf = -int(round(rem))
         B.pos = pl.cue_src + T.tf * B.rate
-        T.Psrc = A.t.info.period * SR
+        T.Psrc = period_at(ia.beats, pl.mix_src / SR) * SR
         T.ls = pl.mix_src - pre * T.Psrc
+        T.follow = bool(ok and spec["sync"] and spec["ov"])        # B se pega a los beats de A: acompaña su deriva
+        T.mix_x = float(frac_index(ia.beats, pl.mix_src / SR))
+        T.cue_x = float(frac_index(ib.beats, ib.cue))
+        T.mult = mult
+        T.limit = pl.limit
         T.hz = np.zeros((1, 2, 2))
         T.nz = np.zeros((1, 2, 2))
         T.lz = np.zeros((1, 2, 2))
@@ -366,7 +377,7 @@ class Engine:
                     pl.mix_src = A.pos
                     self._begin()
                 else:
-                    pre_wall = pl.pre * A.t.info.period * SR / A.rate
+                    pre_wall = pl.pre * period_at(A.t.info.beats, pl.mix_src / SR) * SR / A.rate
                     if (pl.mix_src - A.pos) / A.rate <= pre_wall + n:
                         self._begin()
             T = self.trans
@@ -385,6 +396,7 @@ class Engine:
             else:
                 B = self.nxt
                 mv = T.move
+                a_start = A.pos
                 f = T.tf + np.arange(n)
                 if mv in ("brake", "backspin"):
                     tb = (f + T.pre_n) / SR
@@ -395,7 +407,20 @@ class Engine:
                 else:
                     sa = A.read(n)
                 la, ma, ha = A.bands(sa)
-                lb, mb, hb = B.bands(B.read(n))
+                if T.follow and T.ov:
+                    xa = frac_index(A.t.info.beats, (a_start + np.arange(n) * A.rate) / SR)
+                    ib_ = time_of(B.t.info.beats, T.cue_x + T.mult * (xa - T.mix_x)) * SR
+                    d = float(np.median(np.diff(ib_))) if n > 2 else B.rate
+                    if abs(d / max(B.rate, 1e-6) - 1) > max(2 * T.limit, 0.12):
+                        T.follow = False             # se desviaría demasiado: se sigue a velocidad fija
+                        B.rate = d if 0.5 < d < 2 else 1.0
+                        sb = B.read(n)
+                    else:
+                        sb = B.read(n, idx=ib_)
+                        B.rate = float(np.clip(d, 0.5, 2.0))
+                else:
+                    sb = B.read(n)
+                lb, mb, hb = B.bands(sb)
                 if T.ov:
                     p = np.clip(f / max(T.total, 1), 0, 1)
                     ga, gb = curves(mv, p)

@@ -16,7 +16,7 @@ from .media import QUALITIES
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 DEFAULTS = {"smart": True, "repeat": True, "fx": False, "clean": True,
-            "save_dir": library_default() if PORTABLE else os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "net_mode": "auto", "yt_cookies": "", "last_check": 0.0, "norm": True, "norm_level": True, "norm_target": -17.5, "harmonic": True, "auto_rec": False,
+            "save_dir": library_default() if PORTABLE else os.path.join(os.path.expanduser("~"), "Music"), "ask_dir": True, "quality": "light", "auto_update": True, "net_mode": "auto", "yt_cookies": "", "last_check": 0.0, "norm": True, "norm_level": True, "norm_target": -17.5, "harmonic": True, "auto_rec": False, "ai_on": True, "ai_gpu": True,
             "guests_on": False, "lid_mode": True, "guest_max": dict(guests.DEFAULT_MAX_MIN), "eq": [0.0, 0.0, 0.0, 0.0, 0.0],
             "guest_boost": 25, "notify_host": True, "ntfy_on": False, "ntfy_topic": "", "recent_starts": [], "seen_version": "",
             "theme": "dark", "guest_msg": "", "favs": [], "music_root": "", "setup_done": False, "name_required": True, "wrapped_on": True, "lang": ""}
