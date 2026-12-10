@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.20.3 · 10 de diciembre de 2026
+
+- Wrapped editable: ventana «Textos del resumen» antes de generar las imágenes (título, encabezado y despedida del ticket, frase del ritmo), botón «Editar textos» en las tarjetas y tipo de sesión «Escuchando yo solo».
+- Los textos por defecto dependen del momento del día (mañana, tarde, noche) y de la sesión; ya no dice «fiesta» a las 3 de la tarde.
+- Prueba nueva: `test_wrapped_texto.py`.
+
 ## 0.20.2 · 9 de diciembre de 2026
 
 - El Paquete IA ya no se cierra con playlists: el modelo se usa de a una pasada por vez (dos hilos juntos hacían fallar onnxruntime con «access violation»).

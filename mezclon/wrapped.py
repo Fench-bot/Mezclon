@@ -10,7 +10,7 @@ import datetime
 from .i18n import tr
 from .util import read_json, write_json
 from .constants import DATA_DIR
-from .profiles import MOVES, genre_label
+from .profiles import MOVES
 
 LAST_PATH = os.path.join(DATA_DIR, "last_session.json")
 MIN_SECONDS = 30.0            # una sesión más corta que esto no muestra resumen
@@ -79,18 +79,54 @@ class SessionLog:
         return s
 
 
+def daypart(s):
+    """Momento del día en que empezó la sesión: mañana, tarde o noche (para no decir «noche» a las 2 de la tarde)."""
+    try:
+        h = int(str(s.get("start", "21"))[:2])
+    except ValueError:
+        h = 21
+    return "mañana" if 6 <= h < 12 else "tarde" if 12 <= h < 19 else "noche"
+
+
+_TITLES = {"noche": ("Una noche a todo ritmo", "Una noche larga"), "tarde": ("Una tarde a todo ritmo", "Una tarde larga"),
+           "mañana": ("Una mañana a todo ritmo", "Una mañana larga")}
+_TICKET = {"noche": "TICKET DE LA NOCHE", "tarde": "TICKET DE LA TARDE", "mañana": "TICKET DE LA MAÑANA"}
+_RHYTHM = {"noche": "el ritmo de la noche", "tarde": "el ritmo de la tarde", "mañana": "el ritmo de la mañana"}
+PRESETS = ("auto", "solo")                  # auto = fiesta o juntada; solo = escuchando música uno solo (para subir a historias)
+TEXT_KEYS = ("title", "ticket", "thanks", "rhythm")
+TEXT_MAX = {"title": 40, "ticket": 26, "thanks": 26, "rhythm": 30}
+
+
+def default_texts(s, preset="auto"):
+    """Textos que lleva el resumen, en español y sin traducir (el título ya viene de headline)."""
+    if preset == "solo":
+        return dict(title="Mi sesión de música", ticket="TICKET DE LA SESIÓN", thanks="GRACIAS POR ESCUCHAR", rhythm="el ritmo de mi sesión")
+    d = daypart(s)
+    return dict(title=headline(s), ticket=_TICKET[d], thanks="GRACIAS POR LA FIESTA" if d == "noche" else "GRACIAS POR LA JUNTADA", rhythm=_RHYTHM[d])
+
+
+def texts(s):
+    """Textos finales del resumen: los de siempre (traducidos) y, encima, lo que la persona haya escrito."""
+    base = {k: tr(v) for k, v in default_texts(s, s.get("preset", "auto")).items()}
+    for k, v in (s.get("texts") or {}).items():
+        if k in base and isinstance(v, str) and v.strip():
+            base[k] = v.strip()[:TEXT_MAX[k]]
+    return base
+
+
 def headline(s):
     """Título de la sesión según cómo fue (una frase corta, no una lista)."""
     a = s.get("asked") or {}
     h = s["music"] / 3600.0
+    t_fast, t_long = _TITLES[daypart(s)]
     if a.get("approved", 0) >= 5 and s["tracks"] and s["guest_tracks"] / s["tracks"] >= 0.4:
         return "Una fiesta democrática"
     if h >= 4:
         return "Una maratón"
     if s["bpm_avg"] >= 125 and s["tracks"] >= 4:
-        return "Una noche a todo ritmo"
+        return t_fast
     if h >= 1.5:
-        return "Una noche larga"
+        return t_long
     if s["tracks"] >= 3:
         return "Una juntada tranquila"
     return "Una sesión cortita"

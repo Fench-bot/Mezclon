@@ -12,6 +12,12 @@ from .i18n import tr
 from .profiles import MOVES, genre_label
 
 W, H, S = 1080, 1920, 2                       # tamaño final y escala de dibujo
+
+
+def _T(s):
+    """Textos del resumen (los de siempre + lo que la persona haya editado)."""
+    from . import wrapped
+    return wrapped.texts(s)
 INK, PAPER = (13, 14, 32), (245, 239, 228)
 CY, MG, AMBER, VIOLET = (25, 230, 255), (255, 59, 212), (255, 196, 61), (96, 64, 255)
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -174,7 +180,7 @@ def card_cover(s, n, total):
     _vinyl(p, W - 120, 1330, 640, MG, MG)                      # disco gigante que se sale de la tarjeta
     p.header(n, total, PAPER)
     f = disp(250)
-    title = tr(s["title"]).upper()
+    title = _T(s)["title"].upper()
     lines = p.wrap(title, f, W - 2 * MX)
     size = 250
     while (len(lines) > 4 or max(p.width(l, disp(size)) for l in lines) > W - 2 * MX) and size > 120:
@@ -311,7 +317,7 @@ def card_mixes(s, n, total):
         p.arc(cx, cy, r - 10, 180, 360, mix(MG, INK, 0.25), 26)
         p.arc(cx, cy, r - 10, a0, max(a1, a0 + 3), INK, 26)
         p.text(cx, cy - 60, tr("de %d a %d BPM") % (round(s["bpm_min"]), round(s["bpm_max"])), body(54, 800), INK, anchor="mm")
-        p.text(cx, cy - 10, tr("el ritmo de la noche").upper(), body(26, 700), INK, anchor="mm")
+        p.text(cx, cy - 10, _T(s)["rhythm"].upper(), body(26, 700), INK, anchor="mm")
     p.footer(INK)
     return p.finish()
 
@@ -336,7 +342,7 @@ def card_ticket(s, n, total):
     rc.d = ImageDraw.Draw(rc.im)
     x0, x1 = 50, rw - 50
     bot = rc.block(rw / 2 - rc.width("MEZCLÓN", disp(110)) / 2, 56, "MEZCLÓN", disp(110), INK)
-    rc.text(rw / 2, bot + 22, tr("TICKET DE LA NOCHE"), body(28, 800), INK, anchor="ma")
+    rc.text(rw / 2, bot + 22, _T(s)["ticket"].upper(), body(28, 800), INK, anchor="ma")
     rc.text(rw / 2, bot + 66, "%s · %s - %s" % (s["date"], s["start"], s["end"]), body(24, 500), INK, anchor="ma")
     rc.line(x0, 285, x1, 285, INK, 3)
     y = 325
@@ -362,7 +368,7 @@ def card_ticket(s, n, total):
         wb = rnd.choice((4, 4, 8, 12))
         rc.rect(bx, rh - 200, min(x1, bx + wb), rh - 115, fill=INK)
         bx += wb + rnd.choice((6, 10))
-    rc.text(rw / 2, rh - 95, tr("GRACIAS POR LA FIESTA"), body(26, 800), INK, anchor="ma")
+    rc.text(rw / 2, rh - 95, _T(s)["thanks"].upper(), body(26, 800), INK, anchor="ma")
     ticket = rc.im
     # borde de papel dentado abajo
     tooth = Image.new("RGBA", ticket.size, (0, 0, 0, 0))
@@ -383,7 +389,7 @@ def card_ticket(s, n, total):
     c = _u(r + 10)
     sd.ellipse([c - _u(r), c - _u(r), c + _u(r), c + _u(r)], fill=MG + (255,))
     sd.ellipse([c - _u(r - 12), c - _u(r - 12), c + _u(r - 12), c + _u(r - 12)], outline=INK + (255,), width=_u(4))
-    t1 = tr(s["title"]).upper()
+    t1 = _T(s)["title"].upper()
     ln = p.wrap(t1, disp(46), 2 * r - 70)[:3]
     ff = disp(46)
     yy = c - int(len(ln) * _u(26))

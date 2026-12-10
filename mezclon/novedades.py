@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.20.3': ('',
+        'El resumen (Wrapped) ahora se puede editar antes de generar las imágenes, y ya no dice «noche» ni «fiesta» si la sesión fue de día.\n\n- antes de dibujar las tarjetas aparece una ventana para cambiar el título, el encabezado y la despedida del ticket y la frase del ritmo; si dejás un campo vacío se usa el texto de siempre\n- tipo de sesión: «Fiesta o juntada» (automático) o «Escuchando yo solo», pensado para subir tu resumen a historias sin decir «gracias por la fiesta»\n- los textos se ajustan solos al momento del día: mañana, tarde o noche (por ejemplo «Ticket de la tarde» y «Gracias por la juntada»)\n- en la ventana de tarjetas hay un botón «Editar textos» para cambiarlos y volver a generar sin salir\n- Mezclón recuerda el último tipo de sesión que elegiste'),
     '0.20.2': ('',
         'Arreglo del cierre del programa al importar playlists con el Paquete IA instalado.\n\n- el modelo del Paquete IA ahora se usa de a un tema por vez: antes, al analizar dos canciones juntas (pasa con las playlists), el motor se cerraba de golpe\n- si alguna vez el programa se cierra mientras usa el modelo, la próxima vez deja de usar la placa de video (o apaga el Paquete IA si ya iba en CPU) en vez de repetir el problema'),
     '0.20.1': ('',

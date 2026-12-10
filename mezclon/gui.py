@@ -170,6 +170,7 @@ def run_gui():
     dj.save_quality = cfg["quality"]
     dj.engine.meq.set_gains(eq_vals)
     view = {"settings": False, "guests": False}
+    wrp = {"v": cfg.get("wr_preset", "auto") if cfg.get("wr_preset") in wrapped.PRESETS else "auto"}
 
     def persist():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
@@ -180,7 +181,7 @@ def run_gui():
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
                      "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
-                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
+                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -1590,7 +1591,67 @@ def run_gui():
         if summary is not None and wrapv.get():
             root.after(300, lambda: show_wrapped(summary))
 
+    def wr_texts(summ, then):
+        """Antes de dibujar las tarjetas: se pueden cambiar los textos (para una juntada de día, escuchar solo, subir a historias...)."""
+        w = tk.Toplevel(root)
+        w.title(tr("Textos del resumen"))
+        w.configure(bg=BG)
+        w.transient(root)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack()
+        ttk.Label(f, text=tr("Textos del resumen"), font=fh1, foreground=ACC).pack(anchor="w")
+        ttk.Label(f, text=tr("Cambiá lo que dice el resumen antes de generar las imágenes. Si dejás un campo vacío se usa el texto de siempre."),
+                  foreground=DIM, wraplength=420, justify="left").pack(anchor="w", pady=(2, 8))
+        names = {"auto": tr("Fiesta o juntada (automático)"), "solo": tr("Escuchando yo solo")}
+        pv = tk.StringVar(value=names[summ.get("preset", wrp["v"]) if summ.get("preset", wrp["v"]) in names else "auto"])
+        ttk.Label(f, text=tr("Tipo de sesión")).pack(anchor="w")
+        pc = ttk.Combobox(f, textvariable=pv, values=list(names.values()), state="readonly", width=40)
+        pc.pack(anchor="w", pady=(0, 8))
+        labels = {"title": tr("Título (portada y sello)"), "ticket": tr("Encabezado del ticket"),
+                  "thanks": tr("Despedida del ticket"), "rhythm": tr("Frase del ritmo")}
+        vs = {}
+        cur = dict(summ, preset=next((k for k, v in names.items() if v == pv.get()), "auto"))
+        base = wrapped.texts(cur)
+        for k in wrapped.TEXT_KEYS:
+            ttk.Label(f, text=labels[k]).pack(anchor="w")
+            vs[k] = tk.StringVar(value=base[k])
+            e_ = ttk.Entry(f, textvariable=vs[k], width=44)
+            e_.pack(anchor="w", pady=(0, 6))
+            vs[k].trace_add("write", lambda *a, k=k: vs[k].get()[wrapped.TEXT_MAX[k]:] and vs[k].set(vs[k].get()[:wrapped.TEXT_MAX[k]]))
+
+        def key():
+            return next((k for k, v in names.items() if v == pv.get()), "auto")
+
+        def fill(*a):
+            t = wrapped.texts(dict(summ, preset=key(), texts={}))
+            for k in wrapped.TEXT_KEYS:
+                vs[k].set(t[k])
+        pc.bind("<<ComboboxSelected>>", fill)
+
+        def go():
+            k = key()
+            dflt = wrapped.texts(dict(summ, preset=k, texts={}))
+            summ["preset"] = k
+            summ["texts"] = {n: vs[n].get().strip() for n in wrapped.TEXT_KEYS if vs[n].get().strip() and vs[n].get().strip() != dflt[n]}
+            wrp["v"] = k
+            persist()
+            wrapped.save_last(summ)
+            w.destroy()
+            then()
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Button(row, text=tr("Generar tarjetas"), style="Accent.TButton", command=go).pack(side="left")
+        ttk.Button(row, text=tr("Restablecer"), command=fill).pack(side="left", padx=6)
+        ttk.Button(row, text=tr("Cancelar"), command=w.destroy).pack(side="right")
+        w.bind("<Return>", lambda e: go())
+        w.bind("<Escape>", lambda e: w.destroy())
+        w.focus_set()
+
     def show_wrapped(summ):
+        wr_texts(summ, lambda: show_cards(summ))
+
+    def show_cards(summ):
         """Resumen de la sesión: tarjetas para mirar de a una y guardar como imagen."""
         w = tk.Toplevel(root)
         w.title(tr("Resumen de la sesión"))
@@ -1605,7 +1666,7 @@ def run_gui():
             dj.log(tr("No pude dibujar las tarjetas (%s); muestro el resumen en texto") % ex)
             cards = None
         if not cards:
-            lines = [tr(summ["title"]), "", tr("Música: %s") % wrapped.fmt_hm(summ["music"]), tr("Temas: %d") % summ["tracks"],
+            lines = [wrapped.texts(summ)["title"], "", tr("Música: %s") % wrapped.fmt_hm(summ["music"]), tr("Temas: %d") % summ["tracks"],
                      tr("Mezclas: %d") % summ["mixes"]]
             if summ.get("asked"):
                 lines.append(tr("Pedidos: %d") % summ["asked"]["total"])
@@ -1651,6 +1712,7 @@ def run_gui():
         row.pack(fill="x", pady=(10, 0))
         ttk.Button(row, text=tr("Guardar esta tarjeta"), command=lambda: save("one")).pack(side="left")
         ttk.Button(row, text=tr("Guardar todas"), command=lambda: save("all")).pack(side="left", padx=6)
+        ttk.Button(row, text=tr("Editar textos"), command=lambda: wr_texts(summ, lambda: (w.destroy(), show_cards(summ)))).pack(side="left")
         ttk.Button(row, text=tr("Cerrar"), command=w.destroy).pack(side="right")
         w.bind("<Left>", lambda e: show(pos["i"] - 1))
         w.bind("<Right>", lambda e: show(pos["i"] + 1))
