@@ -136,6 +136,52 @@ for _ in range(4):
     assert analyze(song, PROFILES["general"]).ai is False       # nunca rompe el análisis
 assert aipack.session() is None
 
+# 7b) dos temas analizándose a la vez: el modelo se usa de a una pasada (en Windows, dos hilos juntos cerraban el programa)
+fake_model(os.path.join(aipack.PACK_DIR, "beat.onnx"), thr)
+aipack._S["sess"], aipack._S["fail"] = None, 0
+active, peak, res_ = [0], [0], []
+real_run = aipack.session().run
+
+
+class Spy:
+    def __init__(self, s):
+        self.s = s
+
+    def get_inputs(self):
+        return self.s.get_inputs()
+
+    def get_outputs(self):
+        return self.s.get_outputs()
+
+    def run(self, *a, **k):
+        active[0] += 1
+        peak[0] = max(peak[0], active[0])
+        try:
+            return self.s.run(*a, **k)
+        finally:
+            active[0] -= 1
+
+
+aipack._S["sess"] = Spy(aipack.session())
+ths = [threading.Thread(target=lambda: res_.append(aipack.analyze(y22, 124.0))) for _ in range(4)]
+[t.start() for t in ths]
+[t.join() for t in ths]
+assert peak[0] == 1 and len(res_) == 4 and all(r is not None for r in res_), (peak, len(res_))
+assert not os.path.exists(os.path.join(aipack.PACK_DIR, "running.flag"))
+
+# 7c) si el programa se cerró de golpe usando la placa de video, la próxima vez va en CPU; si ya iba en CPU, se apaga el paquete
+aipack._S.pop("checked", None)
+aipack._S["sess"] = None
+open(os.path.join(aipack.PACK_DIR, "running.flag"), "w").write("placa de video")
+assert aipack.ready() and os.path.exists(os.path.join(aipack.PACK_DIR, "nogpu.flag"))
+assert "DmlExecutionProvider" not in aipack.providers(onnxruntime, True) and not os.path.exists(os.path.join(aipack.PACK_DIR, "running.flag"))
+aipack._S.pop("checked", None)
+open(os.path.join(aipack.PACK_DIR, "running.flag"), "w").write("CPU")
+assert not aipack.ready() and aipack.status()[0] == "error"
+os.remove(os.path.join(aipack.PACK_DIR, "off.flag"))
+os.remove(os.path.join(aipack.PACK_DIR, "nogpu.flag"))
+aipack._S["sess"] = None
+
 # 8) quitar el paquete
 aipack.remove()
 assert not aipack.installed() and aipack.status()[0] == "off"

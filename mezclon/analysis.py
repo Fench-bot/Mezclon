@@ -10,7 +10,7 @@ from .constants import ASR, FPS, HOP, NFFT
 from .media import apply_cuts, decode
 from .profiles import CONF_MIN
 from . import aipack
-from .ritmo import SHIFT, build_beats
+from .ritmo import SHIFT, build_beats, grid_beats
 from .forma import analyze_form
 
 
@@ -292,7 +292,10 @@ def analyze(path, prof, clean=True, cuts=None):
     bpm0 = _tempo_estimate(o, lo, hi)
     bpm, phase = _refine(o, bpm0)
     # Motor 2: grilla de beats que acompaña al tema (firme = tempo constante; si no, sale del seguimiento de beats)
-    beats, firm, drift = build_beats(o, bpm, phase, dur)
+    try:
+        beats, firm, drift = build_beats(o, bpm, phase, dur)
+    except Exception:                            # si el seguimiento fino falla con algún audio raro, queda la grilla fija de siempre
+        beats, firm, drift = grid_beats(bpm, phase, dur), True, 0.0
     ai = aipack.analyze(y, bpm)                  # Paquete IA (si está instalado): beats y compases del modelo; si no, queda el análisis propio
     if ai is not None:
         beats, firm, drift = ai["beats"], ai["firm"], ai["drift"]
@@ -353,5 +356,8 @@ def analyze(path, prof, clean=True, cuts=None):
     if len(seg) >= 8:
         seg = (seg - seg.mean(0)) / (seg.std(0) + 1e-6)
     inf.fp = seg.astype(np.float32)
-    inf.form = analyze_form(beats, cue_k, fpb, rms, active_start, play_end)
+    try:
+        inf.form = analyze_form(beats, cue_k, fpb, rms, active_start, play_end)
+    except Exception:
+        inf.form = None
     return inf

@@ -46,15 +46,23 @@ def _smooth_pos(b, sigma=3.0):
     return gaussian_filter1d(pad, sigma)[k:-k]
 
 
-def build_beats(o, bpm, phase, dur):
-    """Devuelve (tiempos de beat en segundos, firme?, deriva máxima en s). `firme` = tempo constante (grilla fija)."""
+def grid_beats(bpm, phase, dur):
+    """Grilla fija de beats (tempo constante)."""
     P_s = 60.0 / bpm
     t0 = phase * HOP / ASR + SHIFT
     k0 = int(np.floor(-t0 / P_s)) if t0 < 0 else 0
     nb = int((dur - t0) / P_s) + 1
     grid = t0 + (np.arange(nb) + k0) * P_s
-    grid = grid[grid >= 0]
-    if len(o) < int(12 * FPS):
+    return grid[grid >= 0]
+
+
+MAX_DP_SECS = 1200          # en videos larguísimos (sets de horas) no se hace el seguimiento fino: alcanza la grilla fija
+
+
+def build_beats(o, bpm, phase, dur):
+    """Devuelve (tiempos de beat en segundos, firme?, deriva máxima en s). `firme` = tempo constante (grilla fija)."""
+    grid = grid_beats(bpm, phase, dur)
+    if dur > MAX_DP_SECS or len(o) < int(12 * FPS):
         return grid, True, 0.0
     fr = dp_beats(o, 60.0 * FPS / bpm)
     if len(fr) < 12:

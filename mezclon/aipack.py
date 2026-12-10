@@ -29,7 +29,20 @@ CFG = {"on": True, "gpu": True}          # Configuración: usar el paquete si es
 SR_M, FFT, HOP_M, MELS, FPS_M = 22050, 1024, 441, 128, 50.0        # lo que espera el modelo (50 cuadros por segundo)
 CHUNK, OVER = 1500, 150                                            # cuadros por pasada y solape (para no armar atención sobre un tema entero)
 MAX_BYTES = 400 * 1024 * 1024
-_S = {"sess": None, "prov": "", "fail": 0, "lock": threading.RLock()}
+_S = {"sess": None, "prov": "", "fail": 0, "lock": threading.RLock(), "run": threading.Lock()}
+FLAG, NOGPU, OFF = "running.flag", "nogpu.flag", "off.flag"      # marcas para detectar si el programa se cerró de golpe usando el modelo
+
+
+def _flag_check():
+    """Si la vez anterior el programa se cerró a la mitad de una pasada del modelo, no se vuelve a probar lo mismo."""
+    try:
+        f = _p(FLAG)
+        if os.path.exists(f):
+            prov = open(f).read().strip()
+            os.remove(f)
+            open(_p(OFF if prov == "CPU" else NOGPU), "w").write(prov)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +86,10 @@ def installed():
 
 def ready():
     """¿Se puede usar ahora? (instalado, activado en Configuración y sin fallas repetidas)."""
-    return bool(CFG["on"]) and _S["fail"] < 3 and installed()
+    if "checked" not in _S:
+        _S["checked"] = True
+        _flag_check()
+    return bool(CFG["on"]) and _S["fail"] < 3 and not os.path.exists(_p(OFF)) and installed()
 
 
 def status():
@@ -82,7 +98,7 @@ def status():
         return "off", tr("No instalado: el DJ usa su análisis propio (funciona igual)")
     if not CFG["on"]:
         return "paused", tr("Instalado pero apagado")
-    if _S["fail"] >= 3:
+    if os.path.exists(_p(OFF)) or _S["fail"] >= 3:
         return "error", tr("Instalado, pero falló varias veces: se usa el análisis propio")
     prov = _S["prov"] or tr("listo")
     return "on", tr("Activo") + " · " + prov
@@ -242,6 +258,7 @@ def install(progress=None, cancel=None):
 def providers(ort, gpu=True):
     """Orden de proveedores: placa de video (si hay y está permitida) y siempre CPU de respaldo."""
     av = list(ort.get_available_providers())
+    gpu = gpu and not os.path.exists(_p(NOGPU))
     pref = [p for p in ("DmlExecutionProvider", "CUDAExecutionProvider") if gpu and p in av]
     return pref + ["CPUExecutionProvider"]
 
@@ -260,12 +277,15 @@ def session():
             return None
         so = ort.SessionOptions()
         so.log_severity_level = 3
+        so.enable_mem_pattern = False                  # lo pide DirectML
+        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         so.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) // 2))        # sin pelear la CPU con el audio que está sonando
         for prov in (providers(ort, CFG["gpu"]), ["CPUExecutionProvider"]):
             try:
                 s = ort.InferenceSession(_p(MODEL_FILE), so, providers=prov)
                 x = np.zeros((1, 200, MELS), np.float32)                              # prueba: si la placa de video falla acá, cae a CPU
-                s.run(None, {s.get_inputs()[0].name: x})
+                with _S["run"]:
+                    s.run(None, {s.get_inputs()[0].name: x})
                 _S["sess"], _S["prov"] = s, _prov_name(prov[0])
                 return s
             except Exception:
@@ -346,7 +366,18 @@ def run_model(y):
     while True:
         b = min(T, a + CHUNK)
         seg = spec[a:b][None]
-        res = s.run(None, {inp: seg})
+        with _S["run"]:                                # una sola pasada a la vez: el motor se cierra de golpe si dos hilos lo usan juntos
+            try:
+                open(_p(FLAG), "w").write(_S["prov"] or "CPU")
+            except OSError:
+                pass
+            try:
+                res = s.run(None, {inp: seg})
+            finally:
+                try:
+                    os.remove(_p(FLAG))
+                except OSError:
+                    pass
         rb, rd = np.asarray(res[0]).reshape(-1)[:b - a], np.asarray(res[1] if len(names) > 1 else res[0]).reshape(-1)[:b - a]
         lo = 0 if a == 0 else OVER
         hi = (b - a) if b == T else (b - a) - OVER

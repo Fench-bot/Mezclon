@@ -2,6 +2,17 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.20.2 · 9 de diciembre de 2026
+
+- El Paquete IA ya no se cierra con playlists: el modelo se usa de a una pasada por vez (dos hilos juntos hacían fallar onnxruntime con «access violation»).
+- Marca de seguridad: si el programa se cerró usando el modelo, se desactiva la placa de video (o el paquete, si ya iba en CPU).
+
+## 0.20.1 · 9 de diciembre de 2026
+
+- El análisis de ritmo nuevo se protege solo: ante cualquier falla se vuelve a la grilla fija y no se cierra el programa.
+- Videos de más de 20 minutos usan grilla fija (sin seguimiento fino).
+- Registro de errores: `crash.log` en la carpeta de datos, incluye cierres bruscos.
+
 ## 0.20.0 · Motor 2 · 9 de diciembre de 2026
 
 El DJ se rehízo de cero: entiende el ritmo y la forma de cada tema para elegir dónde y cómo mezclar. Configuración se recorre con la rueda del mouse.
