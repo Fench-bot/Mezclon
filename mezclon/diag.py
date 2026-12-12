@@ -38,10 +38,6 @@ def info_text(dj=None):
         L.append("onnxruntime: error (%s)" % ex)
     st = aipack.status()
     L.append("Paquete IA: %s · %s" % st)
-    try:
-        L.append("Voces: " + (", ".join("%s%s" % (v["id"], " (instalada)" if v["installed"] else "") for v in aipack.voices()) or "ninguna"))
-    except Exception:
-        pass
     L.append("Banderas de seguridad del paquete: " + (", ".join(f for f in (aipack.FLAG, aipack.NOGPU, aipack.OFF) if os.path.exists(os.path.join(aipack.PACK_DIR, f))) or "ninguna"))
     try:
         L.append("Modo de red: %s · sin internet: %s" % (net.get_mode(), net.offline()))
@@ -50,7 +46,6 @@ def info_text(dj=None):
     if dj is not None:
         try:
             L.append("Lista: %d temas · sonando: %s · motor: %s" % (len(dj.entries), "sí" if dj.playing else "no", dj.engine_label()[1]))
-            L.append("Voz de Mezclón: %s" % ("activa" if dj.speaker.active() else "apagada"))
         except Exception:
             pass
     return "\n".join(L) + "\n"

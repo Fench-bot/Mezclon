@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.23.0': ('Sin voz',
+        'Se quitó la voz de Mezclón: no sonaba como se esperaba. El foco pasa a mezclar mejor.\n\n- sin «Mezclón con voz»: se fueron las voces, su selector, las descargas y las frases; el Paquete IA vuelve a ser solo el modelo de beats y compases\n- siguen la vista previa de la próxima mezcla, el motor a la vista (IA o clásico), el diagnóstico exportable y el instalador\n- el Paquete IA ya instalado sigue funcionando; las voces que hayas bajado quedan sin usar en la carpeta de datos del programa (podés borrar la carpeta voices dentro de .mezclon\\\\ia)'),
     '0.22.0': ('Más voces',
         "Más voces para Mezclón (mujeres y hombres, de Argentina, México, España y en inglés), la descarga de la voz se ve con barra de progreso y Cancelar, y un arreglo de la instalación del Paquete IA.\n\n- selector de voces ordenado por país, con género («Daniela · Argentina · mujer»); al elegir una que no está descargada, «Descargar voz» muestra una barra con los MB bajados y se puede cancelar\n- las voces en inglés dicen frases en inglés («Ladies and gentlemen, it's DJ Mezclón!»); las voces de España pronuncian la c y la z como en castellano; si escribiste tus propias frases se usan esas\n- arreglo: «module 'onnxruntime' has no attribute 'SessionOptions'» al instalar el Paquete IA (se cargaba el motor a medias cuando la pantalla y la instalación lo pedían a la vez)\n- arreglo: elegir una voz sin descargar la borraba del selector\n\nEl inglés se pronuncia con un diccionario propio para las frases de Mezclón; las frases tuyas en inglés pueden sonar aproximadas."),
     '0.21.1': ('',

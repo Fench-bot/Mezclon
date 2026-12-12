@@ -194,7 +194,6 @@ class Transition:
     pass
 
 
-DUCK = 0.3                   # cuánto baja la música cuando habla Mezclón
 
 
 class Limiter:
@@ -268,9 +267,6 @@ class Engine:
         self.last_move = None
         self.rng = np.random.default_rng()
         self.rec = None             # Recorder activo (graba la mezcla final)
-        self.voice = None           # frase hablada en curso: dict(buf, pos); la música baja mientras suena
-        self.duck = 1.0             # ganancia de la música (baja cuando habla Mezclón)
-        self.on_mix = None          # aviso (técnica) cuando empieza una mezcla; lo usa la voz
         self.tele = dict(move="", move_t=0.0, ga=(1, 1, 1), gb=(0, 0, 0), la=(0.0, 0.0), lb=(0.0, 0.0),
                          sync=False, fx="", xf=0.0, ra=1.0, rb=1.0)
 
@@ -289,14 +285,6 @@ class Engine:
             self.plan = plan_mix(self.cur.t.info, td.info, prof, self.cur.pos / SR + 1.5, self.last_move)
             self.nxt = Deck(td, 1 - self.cur.side)
             return True
-
-    def say(self, mono, delay=0.0, gain=1.0):
-        """Mezclón habla: `mono` es la frase (float32 a SR). Empieza después de `delay` s y la música baja mientras suena."""
-        v = np.asarray(mono, np.float32).reshape(-1)
-        if not len(v):
-            return
-        with self.lock:
-            self.voice = dict(buf=v * float(gain), pos=-int(max(0.0, delay) * SR))
 
     def replan(self, prof):
         """Cambia la técnica de la próxima mezcla por otra (mientras no haya empezado). Devuelve la nueva técnica o None."""
@@ -361,7 +349,6 @@ class Engine:
             self.paused, self.pg = False, 1.0
             self.cur = self.nxt = self.plan = self.trans = None
             self.fx_buf = None
-            self.voice, self.duck = None, 1.0
             self.echo.active = False
 
     # -- inicio de una transición
@@ -412,12 +399,6 @@ class Engine:
             self.echo.arm(0.75 * Pw)
         self.last_move = move
         self.trans = T
-        cb = self.on_mix
-        if cb is not None:
-            try:
-                cb(move)
-            except Exception:
-                pass
         self.tele["move"] = MOVES[move]["nombre"]
         self.tele["move_t"] = time.time()
 
@@ -582,13 +563,6 @@ class Engine:
             tele.setdefault("ra", float(self.cur.rate) if self.cur else 1.0)
             tele.setdefault("rb", 1.0)
             self.tele = tele
-        v = self.voice                           # Mezclón habla: la música baja un poco antes, durante y un poco después
-        want = DUCK if (v is not None and v["pos"] < len(v["buf"]) + int(0.3 * SR) and v["pos"] > -int(0.35 * SR)) else 1.0
-        d0 = self.duck
-        d1 = max(want, d0 - n / (0.18 * SR)) if want < d0 else min(want, d0 + n / (0.6 * SR))
-        if d1 != 1.0 or d0 != 1.0:
-            out = out * np.linspace(d0, d1, n, dtype=np.float32)[:, None]
-        self.duck = d1
         tgt = 0.0 if self.paused else 1.0
         step = n / (0.08 * SR)
         pg1 = min(tgt, self.pg + step) if tgt > self.pg else max(tgt, self.pg - step)
@@ -596,15 +570,6 @@ class Engine:
             out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
         self.pg = pg1
         out = self.meq.process(out)
-        if v is not None:                        # la voz va después del ecualizador del master: no se tiñe
-            a = v["pos"]
-            lo, hi = max(a, 0), min(a + n, len(v["buf"]))
-            if hi > lo:
-                seg = v["buf"][lo:hi][:, None]
-                out[lo - a:hi - a] += seg * self.volume
-            v["pos"] = a + n
-            if v["pos"] >= len(v["buf"]):
-                self.voice = None
         res = soft_limit(self.lim.process(out * self.volume)).astype(np.float32)
         rec = self.rec
         if rec is not None:

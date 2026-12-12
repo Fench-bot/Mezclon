@@ -20,7 +20,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--checkpoint", default="final0")
     ap.add_argument("--out", default="ia_pack")
+    ap.add_argument("--solo-manifest", action="store_true", help="no exporta: arma manifest.json con el beat.onnx que ya está en la carpeta de salida")
     a = ap.parse_args()
+    if a.solo_manifest:
+        path = os.path.join(a.out, "beat.onnx")
+        data = open(path, "rb").read()
+        man = {"version": 1, "model": {"url": "https://github.com/Fench-bot/mezclon/releases/download/ia-pack/beat.onnx",
+                                       "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}
+        json.dump(man, open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8"), indent=2)
+        print("manifest.json listo para", path)
+        return
     import torch
     from beat_this.inference import load_model
 
@@ -37,9 +46,10 @@ def main():
 
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "beat.onnx")
+    net.eval()
     x = torch.zeros(1, 500, 128)
     torch.onnx.export(Wrap(net), x, path, input_names=["spec"], output_names=["beat", "downbeat"],
-                      dynamic_axes={"spec": {1: "T"}, "beat": {1: "T"}, "downbeat": {1: "T"}}, opset_version=17)
+                      dynamic_axes={"spec": {1: "T"}, "beat": {1: "T"}, "downbeat": {1: "T"}}, opset_version=17, dynamo=False)
     data = open(path, "rb").read()
     man = {"version": 1, "model": {"url": "https://github.com/Fench-bot/mezclon/releases/download/ia-pack/beat.onnx",
                                    "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}

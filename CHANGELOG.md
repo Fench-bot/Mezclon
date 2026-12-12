@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.23.0 · «Sin voz» · 12 de diciembre de 2026
+
+- Se quitó la voz de Mezclón (código, configuración, descargas, `tools/build_voice_pack.py` y sus pruebas). Sigue lo demás de la 0.21: vista previa, motor visible, diagnóstico e instalador.
+- `tools/build_ia_pack.py --solo-manifest` arma el manifest con un `beat.onnx` ya exportado (sin volver a exportar el modelo).
+- `test_voz.py` pasa a `test_preview.py` (vista previa y diagnóstico).
+
 ## 0.22.0 · «Más voces» · 12 de diciembre de 2026
 
 - Catálogo de voces por país y género (AR, MX, ES, EN-US, EN-GB) en `tools/build_voice_pack.py`; el manifest lleva `lang` y `gender`.

@@ -24,7 +24,6 @@ from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_gen
 from . import aipack
 from .recorder import Recorder
 from .remote import Remote
-from .voz import Speaker
 from .stats import new_stats
 from .wrapped import SessionLog, has_summary, save_last
 from .util import fmt
@@ -58,7 +57,6 @@ class DJ:
         self.engine = Engine()
         self.output = Output(self.engine)
         self.logbuf = deque(maxlen=80)                      # últimos mensajes (para «Exportar diagnóstico»)
-        self.speaker = Speaker(self.engine, self.log)       # voz de Mezclón (beta, apagada por defecto)
         self.preview_dev = ""                              # salida de auriculares para previsualizar mezclas
         self.pool = ThreadPoolExecutor(max_workers=2, initializer=lower_thread_priority)    # análisis (CPU)
         self.alerts = []                  # avisos pendientes para mostrar en pantalla: (título, texto)
@@ -669,7 +667,6 @@ class DJ:
                             self.rec.add_track(en.title)
                 if not self.playing:
                     continue
-                self.speaker.prepare()
                 if cur is None:
                     e = self.pick(None)
                     td = self._safe_load(e) if e else None

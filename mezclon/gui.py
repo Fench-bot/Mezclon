@@ -2,7 +2,6 @@
 import os
 import sys
 import math
-import random
 import time
 import threading
 import re
@@ -32,7 +31,7 @@ from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updat
 from .util import fmt
 from . import wrapped
 from . import aipack
-from . import diag, salida, voz
+from . import diag, salida
 from . import library
 from . import net
 from . import i18n
@@ -171,10 +170,6 @@ def run_gui():
     eq_vals = list(cfg["eq"])
     dj.save_quality = cfg["quality"]
     dj.preview_dev = cfg["preview_dev"]
-    sp_ = dj.speaker
-    sp_.on, sp_.voice_id, sp_.every, sp_.volume = bool(cfg["voice_on"]), cfg["voice_id"], int(cfg["voice_every"]), float(cfg["voice_vol"])
-    sp_.phrases = voz.parse_phrases(cfg["voice_phrases"])
-    vph = {"v": cfg["voice_phrases"]}
     pplayer = salida.Player()
     dj.engine.meq.set_gains(eq_vals)
     view = {"settings": False, "guests": False}
@@ -189,8 +184,7 @@ def run_gui():
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
                      "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
-                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "preview_dev": dj.preview_dev, "voice_on": dj.speaker.on,
-                     "voice_id": dj.speaker.voice_id, "voice_every": dj.speaker.every, "voice_vol": dj.speaker.volume, "voice_phrases": vph["v"], "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
+                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "preview_dev": dj.preview_dev, "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -636,10 +630,9 @@ def run_gui():
 
     def ai_work():
         try:
-            note = aipack.install(ai_prog, ai_job["cancel"])
-            ai_job["msg"] = tr("Listo: el Paquete IA quedó instalado.") + ((" " + note) if note else "")
+            aipack.install(ai_prog, ai_job["cancel"])
+            ai_job["msg"] = tr("Listo: el Paquete IA quedó instalado.")
             dj.reanalyze_all()
-            root.after(0, voice_refresh)
         except Exception as ex:
             ai_job["msg"] = tr("No se pudo instalar") + ": " + str(ex)
         ai_job["busy"] = False
@@ -651,12 +644,8 @@ def run_gui():
             return
         if aipack.installed():
             aipack.remove(); ai_job["msg"] = ""
-            dj.speaker.on, dj.speaker.voice_id = False, ""
-            voicev.set(False)
-            persist()
             dj.reanalyze_all()
             ai_refresh()
-            voice_refresh()
             return
         ai_job.update(busy=True, msg=tr("Descargando…"))
         ai_job["cancel"] = threading.Event()
@@ -677,170 +666,6 @@ def run_gui():
     option(aif, tr("Usar el Paquete IA si está instalado"), aiv, tr("Apagado = el DJ usa solo su análisis propio."), on_ai_opts)
     option(aif, tr("Permitir la placa de video"), aigv,
            tr("Si la PC tiene una compatible la usa sola; el modelo es chico. Si falla o no alcanza, sigue con la CPU sin avisar."), on_ai_opts)
-    # ---------- Mezclón con voz (beta): las voces se bajan con el Paquete IA
-    ttk.Label(aif, text=tr("Mezclón con voz (beta)"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 2))
-    ttk.Label(aif, text=tr("Mezclón habla como un DJ en vivo por encima de la mezcla (la música baja un momento). Función beta, apagada por defecto. "
-                           "Las voces son modelos que se bajan una vez con el Paquete IA y después funcionan sin internet."),
-              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 4))
-    voicev = tk.BooleanVar(value=dj.speaker.on)
-    vlist = []
-    vmsg = ttk.Label(aif, text="", foreground=DESC, wraplength=380, justify="left")
-    vbox = ttk.Combobox(aif, state="readonly", width=44)
-
-    def on_voice():
-        sp = dj.speaker
-        if voicev.get() and not (sp.voice_id and aipack.voice_paths(sp.voice_id)):
-            voicev.set(False)
-            sp.on = False
-            persist()
-            messagebox.showinfo(tr("Mezclón con voz"), tr("Primero descargá y elegí una voz de la lista."), parent=root)
-            return
-        sp.on = voicev.get()
-        persist()
-    option(aif, tr("Activar la voz de Mezclón (beta)"), voicev, tr("Cada tanto dice una frase mientras se mezcla un tema con otro."), on_voice)
-    vbox.pack(anchor="w", pady=(0, 4))
-    vmsg.pack(anchor="w", pady=(0, 4))
-    vjob = {"busy": False, "sel": "", "msg": "", "cancel": threading.Event(), "name": "", "pct": 0.0}
-    vbar = ttk.Progressbar(aif, length=300, mode="determinate", maximum=100)
-
-    CTRY = {"es-AR": "Argentina", "es-MX": "México", "es-ES": "España", "en-US": "English (US)", "en-GB": "English (UK)"}
-    ORDER = list(CTRY)
-
-    def vlabel(v):
-        g = {"f": tr("mujer"), "m": tr("hombre")}.get(v.get("gender"), "")
-        return " · ".join(x for x in (v["name"], tr(CTRY.get(v.get("lang"), v.get("lang", ""))), g) if x)
-
-    def voice_refresh():
-        vs = sorted(aipack.voices(), key=lambda v: (ORDER.index(v["lang"]) if v["lang"] in ORDER else 99, v["gender"], v["name"]))
-        vlist[:] = vs
-        vbox["values"] = [("✓ " if v["installed"] else "⬇ ") + vlabel(v) for v in vs]
-        want = vjob.get("sel") or dj.speaker.voice_id
-        cur = next((i for i, v in enumerate(vs) if v["id"] == want), -1)
-        if cur >= 0:
-            vbox.current(cur)
-        else:
-            vbox.set("")
-        if vjob["msg"]:
-            vmsg.config(text=vjob["msg"])
-        elif not aipack.installed():
-            vmsg.config(text=tr("Instalá el Paquete IA para ver las voces disponibles."))
-        elif not vs:
-            vmsg.config(text=tr("El paquete todavía no trae voces."))
-        else:
-            vmsg.config(text=tr("✓ = descargada · ⬇ = se descarga al elegirla."))
-        i = vbox.current()
-        if vjob["busy"]:
-            vbtn.config(text=tr("Cancelar"), state="normal")
-            vbox.config(state="disabled")
-            if not vbar.winfo_ismapped():
-                vbar.pack(anchor="w", pady=(0, 4), before=vrow)
-        else:
-            vbox.config(state="readonly")
-            vbar.pack_forget()
-            vbtn.config(text=tr("Descargar voz") if (i >= 0 and not vlist[i]["installed"]) else tr("Quitar voz"),
-                        state="normal" if i >= 0 else "disabled")
-
-    def vprog(a, b):
-        mb = lambda x: "%.0f" % (x / 1e6)
-        vjob["msg"] = tr("Bajando %s…") % vjob.get("name", "") + " " + tr("%s de %s MB") % (mb(a), mb(b))
-        vjob["pct"] = 100.0 * a / max(b, 1)
-        root.after(0, lambda: vbar.config(value=vjob["pct"]))
-        root.after(0, voice_refresh)
-
-    def on_vsel(ev=None):
-        i = vbox.current()
-        if i < 0:
-            return
-        v = vlist[i]
-        vjob["sel"] = v["id"]
-        if v["installed"]:
-            dj.speaker.voice_id = v["id"]
-            dj.speaker._fails = 0
-            persist()
-        voice_refresh()
-
-    def vwork(v):
-        try:
-            aipack.install_voice(v["id"], vprog, vjob["cancel"])
-            vjob["msg"] = tr("Listo: la voz quedó instalada.")
-            dj.speaker.voice_id = v["id"]
-            dj.speaker._fails = 0
-            persist()
-        except Exception as ex:
-            vjob["msg"] = tr("No se pudo bajar la voz") + ": " + str(ex)
-        vjob["busy"] = False
-        root.after(0, voice_refresh)
-
-    def on_vbtn():
-        if vjob["busy"]:
-            vjob["cancel"].set()
-            return
-        i = vbox.current()
-        if i < 0:
-            return
-        v = vlist[i]
-        if v["installed"]:
-            aipack.remove_voice(v["id"])
-            if dj.speaker.voice_id == v["id"]:
-                dj.speaker.voice_id, dj.speaker.on = "", False
-                voicev.set(False)
-                persist()
-            vjob["msg"] = ""
-            voice_refresh()
-            return
-        vjob["cancel"].clear()
-        vjob.update(busy=True, name=v["name"], pct=0.0, msg=tr("Bajando %s…") % v["name"])
-        vbar.config(value=0)
-        voice_refresh()
-        threading.Thread(target=vwork, args=(v,), daemon=True).start()
-
-    def on_vtest():
-        i = vbox.current()
-        if i < 0 or not vlist[i]["installed"]:
-            vmsg.config(text=tr("Elegí una voz descargada para probarla."))
-            return
-        dj.speaker.voice_id = vlist[i]["id"]
-        vmsg.config(text=tr("Armando la frase…"))
-
-        def work():
-            try:
-                y = dj.speaker.test(random.choice(dj.speaker.phrases))
-                why = pplayer.play(y * dj.speaker.volume, dj.preview_dev, allow_default=True)
-                res = why or tr("Sonando la prueba de la voz.")
-            except Exception as ex:
-                res = tr("No pude probar la voz") + ": " + str(ex)
-            root.after(0, lambda: vmsg.config(text=res))
-        threading.Thread(target=work, daemon=True).start()
-    vbox.bind("<<ComboboxSelected>>", on_vsel)
-    vrow = ttk.Frame(aif)
-    vrow.pack(anchor="w", pady=(0, 6))
-    vbtn = ttk.Button(vrow, text=tr("Descargar voz"), command=on_vbtn)
-    vbtn.pack(side="left")
-    ttk.Button(vrow, text=tr("▶ Probar voz"), command=on_vtest).pack(side="left", padx=6)
-    ttk.Label(aif, text=tr("Cada cuántas mezclas habla")).pack(anchor="w")
-    every_vals = (2, 3, 4, 6, 8)
-    ebox = ttk.Combobox(aif, state="readonly", width=24, values=[tr("Cada %d mezclas") % n for n in every_vals])
-    ebox.current(min(range(len(every_vals)), key=lambda k: abs(every_vals[k] - dj.speaker.every)))
-    ebox.pack(anchor="w", pady=(0, 6))
-    ebox.bind("<<ComboboxSelected>>", lambda e: (setattr(dj.speaker, "every", every_vals[ebox.current()]), persist()))
-    ttk.Label(aif, text=tr("Volumen de la voz")).pack(anchor="w")
-    vvol = ttk.Scale(aif, from_=0.4, to=1.0, value=dj.speaker.volume, length=180,
-                     command=lambda v_: setattr(dj.speaker, "volume", float(v_)))
-    vvol.pack(anchor="w", pady=(0, 6))
-    vvol.bind("<ButtonRelease-1>", lambda e: persist())
-    ttk.Label(aif, text=tr("Tus frases (una por línea; vacío = las de siempre). Tip: escribí «D, D, D, DJ Mezclón» para el efecto de DJ.")
-              , foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
-    ptxt = tk.Text(aif, height=4, width=46, bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat", wrap="word")
-    ptxt.pack(anchor="w", pady=(2, 6))
-    ptxt.insert("1.0", vph["v"])
-
-    def save_phrases(ev=None):
-        vph["v"] = ptxt.get("1.0", "end").strip()
-        dj.speaker.phrases = voz.parse_phrases(vph["v"])
-        dj.speaker.ready = None
-        persist()
-    ptxt.bind("<FocusOut>", save_phrases)
-    voice_refresh()
     ai_refresh()
 
     sf = section(cols, 1, tr("Pantalla y valores"))

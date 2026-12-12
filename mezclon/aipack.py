@@ -268,13 +268,12 @@ def _ensure_runtime(progress=None, cancel=None, done=0):
 
 
 def install(progress=None, cancel=None):
-    """Baja el modelo, el motor de ejecución (onnxruntime) y la voz por defecto, y los deja listos.
-    Lanza RuntimeError con un mensaje claro si algo falla. Si solo falla la voz, el Paquete IA queda instalado y se avisa en el resultado."""
+    """Baja el modelo y el motor de ejecución (onnxruntime), y los deja listos.
+    Lanza RuntimeError con un mensaje claro si algo falla."""
     from . import net
     if net.offline():
         raise RuntimeError(tr("Sin internet: el Paquete IA se baja una sola vez, con conexión"))
     os.makedirs(PACK_DIR, exist_ok=True)
-    note = ""
     try:
         man = _fetch_manifest()
         model = man["model"]
@@ -290,80 +289,7 @@ def install(progress=None, cancel=None):
     except Exception:
         remove()
         raise
-    dv = man.get("default_voice")
-    if dv and any(v.get("id") == dv for v in man.get("voices", [])):
-        try:
-            install_voice(dv, progress, cancel, _man=man)
-        except Exception as ex:
-            note = tr("La voz no se pudo bajar") + ": " + str(ex)
-    return note
-
-
-# ---------------------------------------------------------------------------
-# Voces de Mezclón (Piper, ONNX): se bajan por separado y viven en la carpeta del paquete
-# ---------------------------------------------------------------------------
-VOICE_ID = __import__("re").compile(r"^[A-Za-z0-9_.-]{1,60}$")
-
-
-def _vdir():
-    return _p("voices")
-
-
-def voices():
-    """Voces que ofrece el paquete (según su manifest): lista de dict(id, name, desc, installed)."""
-    m = manifest() or {}
-    out = []
-    for v in m.get("voices", []):
-        vid = str(v.get("id", ""))
-        if not VOICE_ID.match(vid):
-            continue
-        out.append(dict(id=vid, name=str(v.get("name") or vid), desc=str(v.get("desc") or ""), lang=str(v.get("lang") or "es-AR"),
-                        gender=str(v.get("gender") or ""), size=int((v.get("onnx") or {}).get("size") or 0), installed=voice_paths(vid) is not None))
-    return out
-
-
-def voice_info(vid):
-    return next((v for v in voices() if v["id"] == vid), None)
-
-
-def voice_paths(vid):
-    """(onnx, json) de una voz instalada, o None."""
-    if not VOICE_ID.match(str(vid or "")):
-        return None
-    o, j = os.path.join(_vdir(), vid + ".onnx"), os.path.join(_vdir(), vid + ".onnx.json")
-    return (o, j) if os.path.isfile(o) and os.path.isfile(j) else None
-
-
-def install_voice(vid, progress=None, cancel=None, _man=None):
-    """Baja una voz del manifest (modelo + configuración, cada uno con su firma). Si falta el motor de ejecución, lo baja también."""
-    from . import net
-    if net.offline():
-        raise RuntimeError(tr("Sin internet: el Paquete IA se baja una sola vez, con conexión"))
-    if not VOICE_ID.match(str(vid or "")):
-        raise RuntimeError("voz")
-    os.makedirs(_vdir(), exist_ok=True)
-    man = _man or _fetch_manifest()
-    v = next((x for x in man.get("voices", []) if x.get("id") == vid), None)
-    if v is None:
-        raise RuntimeError(tr("Esa voz no está disponible"))
-    total = int(v["onnx"].get("size") or 0) + int(v["config"].get("size") or 0)
-    done = _download(_check_url(v["config"]["url"]), os.path.join(_vdir(), vid + ".onnx.json"), str(v["config"]["sha256"]), progress, cancel, 0, total)
-    try:
-        _download(_check_url(v["onnx"]["url"]), os.path.join(_vdir(), vid + ".onnx"), str(v["onnx"]["sha256"]), progress, cancel, done, total)
-        _ensure_runtime(progress, cancel, total)
-    except Exception:
-        remove_voice(vid)
-        raise
-    if _man is None:
-        write_json(_p("manifest.json"), man)
-
-
-def remove_voice(vid):
-    for ext in (".onnx", ".onnx.json"):
-        try:
-            os.remove(os.path.join(_vdir(), str(vid) + ext))
-        except OSError:
-            pass
+    return ""
 
 
 # ---------------------------------------------------------------------------
