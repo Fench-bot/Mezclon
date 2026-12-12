@@ -216,7 +216,12 @@ def _check_url(url):
 
 def _fetch_manifest():
     with _get(MANIFEST_URL) as r:
-        return json.loads(r.read(1 << 20).decode("utf-8"))
+        raw = r.read(1 << 20)
+    try:
+        txt = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        txt = raw.decode("cp1252", "replace")                         # manifest guardado en Windows con la codificación de la PC
+    return json.loads(txt)
 
 
 def _ensure_runtime(progress=None, cancel=None, done=0):

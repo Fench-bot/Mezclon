@@ -43,7 +43,7 @@ def main():
     data = open(path, "rb").read()
     man = {"version": 1, "model": {"url": "https://github.com/Fench-bot/mezclon/releases/download/ia-pack/beat.onnx",
                                    "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}
-    json.dump(man, open(os.path.join(a.out, "manifest.json"), "w"), indent=2)
+    json.dump(man, open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8"), indent=2)
     print("Listo:", path, "%.1f MB" % (len(data) / 1e6))
 
 

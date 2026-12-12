@@ -2,6 +2,10 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.21.1 · 12 de diciembre de 2026
+
+- Arreglo: el manifest del Paquete IA guardado en cp1252 (tildes) hacía fallar la instalación con «utf-8 codec can't decode byte 0xe1». Se lee igual y las herramientas lo escriben en UTF-8.
+
 ## 0.21.0 · «Mezclón al micrófono» · 12 de diciembre de 2026
 
 - Vista previa de la próxima mezcla por auriculares o segunda salida; «Cambiar técnica».

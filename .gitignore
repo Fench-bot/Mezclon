@@ -18,3 +18,10 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+tools/ia_pack/
+ia_pack/
+*.onnx
+dist/
+build/
+.venv/

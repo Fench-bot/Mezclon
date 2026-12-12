@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "model": {
-    "url": "https://github.com/Fench-bot/mezclon/releases/download/ia-pack/beat.onnx",
-    "sha256": "b40e67ec9908847af9095a03673295bb94ad64cc826659d4e367041631785e24",
-    "size": 83106043
-  }
-}

@@ -41,7 +41,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     mp = os.path.join(a.out, "manifest.json")
-    man = json.load(open(mp)) if os.path.isfile(mp) else {"version": 1}
+    man = json.load(open(mp, encoding="utf-8-sig")) if os.path.isfile(mp) else {"version": 1}
     out = []
     for vid, name, desc, path in VOICES:
         try:
@@ -55,7 +55,7 @@ def main():
     man["voices"] = out
     if any(v["id"] == a.default for v in out):
         man["default_voice"] = a.default
-    json.dump(man, open(mp, "w"), indent=2, ensure_ascii=False)
+    json.dump(man, open(mp, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     print("manifest.json listo con", len(out), "voces")
 
 
