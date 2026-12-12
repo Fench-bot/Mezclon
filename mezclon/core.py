@@ -97,7 +97,6 @@ class DJ:
         self.guest_msg = ""           # mensaje que ven los invitados
         self.name_required = True     # ¿los invitados tienen que poner su nombre?
         self.sess = None              # registro de la sesión en curso (para el resumen al detener)
-        self.last_summary = None      # resumen de la última sesión que terminó
         self._move_t = 0.0
         self.panic_on = False         # pausa de emergencia puesta
         self._panic_vol = None
@@ -316,11 +315,6 @@ class DJ:
             self.entries.remove(e)
         except ValueError:
             pass
-
-    def _in_use(self, e):
-        eng = self.engine
-        return (e is self.now or (eng.cur is not None and eng.cur.t.entry is e)
-                or (eng.nxt is not None and eng.nxt.t.entry is e))
 
     def _audio_dup(self, e):
         for o in list(self.entries):
@@ -1085,7 +1079,6 @@ class DJ:
                 self.log(tr("No pude armar el resumen de la sesión: %s") % ex)
         self.sess = None
         if has_summary(summary):
-            self.last_summary = summary
             save_last(summary)
         else:
             summary = None

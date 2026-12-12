@@ -2,6 +2,13 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.24.0 · «Tutorial» · 12 de diciembre de 2026
+
+- Tutorial interactivo (`mezclon/tutorial.py`): oscurece la ventana, deja libre lo que hay que tocar y muestra un mensaje al lado. Completo en la primera apertura; al actualizar se ofrece el recorrido de lo nuevo desde la ventana de novedades; «Ver tutorial» en Acerca de.
+- Cartelito «Cargando…» al arrancar.
+- Limpieza: se quitaron `LOUD_TARGET`, `DJ._in_use`, `last_summary`, `VIOLET`, `paused_s` y un import sin uso.
+- Prueba nueva: `test_tutorial.py` (necesita pantalla; se omite si no hay).
+
 ## 0.23.0 · «Sin voz» · 12 de diciembre de 2026
 
 - Se quitó la voz de Mezclón (código, configuración, descargas, `tools/build_voice_pack.py` y sus pruebas). Sigue lo demás de la 0.21: vista previa, motor visible, diagnóstico e instalador.

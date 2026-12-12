@@ -1,7 +1,5 @@
 """Control remoto desde el celular y estado de la notebook (batería, internet)."""
 import os
-import time
-import threading
 import re
 
 import numpy as np

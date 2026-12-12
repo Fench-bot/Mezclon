@@ -11,7 +11,7 @@ from scipy import signal
 
 from .i18n import tr
 from . import guests
-from . import novedades
+from . import novedades, tutorial
 from .analysis import NORM
 from .config import CONFIG_PATH, DEFAULTS, load_config, save_config
 from .constants import APP_NAME, DATA_DIR, SR
@@ -43,7 +43,7 @@ LOUD_STEPS = [(-20.0, "Bajo"), (-17.5, "Normal"), (-15.0, "Alto")]       # sonor
 
 def run_gui():
     import tkinter as tk
-    from tkinter import ttk, filedialog, simpledialog, messagebox
+    from tkinter import ttk, filedialog, messagebox
 
     _c0 = load_config()
     i18n.set_lang(_c0["lang"] or i18n.system_lang())
@@ -106,10 +106,12 @@ def run_gui():
     cfg = load_config()
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
-    ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()).pack(side="left", padx=2)
-    ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()).pack(side="left", padx=2)
-    ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()).pack(side="left", padx=2)
-    ttk.Button(top, text=tr("🎵 Mi música"), command=lambda: load_library()).pack(side="left", padx=2)
+    addbtns = [ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()),
+               ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()),
+               ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()),
+               ttk.Button(top, text=tr("🎵 Mi música"), command=lambda: load_library())]
+    for b_ in addbtns:
+        b_.pack(side="left", padx=2)
 
     cfgbtn = ttk.Button(top, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
     cfgbtn.pack(side="right", padx=(10, 2))
@@ -253,12 +255,16 @@ def run_gui():
     root.after(600, engine_refresh)
     ctl = ttk.Frame(root, padding=8)
     ctl.pack(fill="x", side="bottom")
-    ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play).pack(side="left", padx=2)
+    playbtn = ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play)
+    playbtn.pack(side="left", padx=2)
     pbtn = ttk.Button(ctl, text=tr("⏸ Pausar"), command=lambda: dj.pause())
     pbtn.pack(side="left", padx=2)
-    ttk.Button(ctl, text=tr("■ Detener"), command=lambda: on_stop()).pack(side="left", padx=2)
-    ttk.Button(ctl, text=tr("⏭ Mezclar ya"), command=dj.engine.skip).pack(side="left", padx=2)
-    ttk.Button(ctl, text=tr("🎧 Vista previa"), width=14, command=lambda: show_preview()).pack(side="left", padx=2)
+    stopbtn = ttk.Button(ctl, text=tr("■ Detener"), command=lambda: on_stop())
+    stopbtn.pack(side="left", padx=2)
+    skipbtn = ttk.Button(ctl, text=tr("⏭ Mezclar ya"), command=dj.engine.skip)
+    skipbtn.pack(side="left", padx=2)
+    prevbtn = ttk.Button(ctl, text=tr("🎧 Vista previa"), width=14, command=lambda: show_preview())
+    prevbtn.pack(side="left", padx=2)
     recbtn = ttk.Button(ctl, text=tr("● Grabar"), width=10, command=lambda: toggle_rec())
     recbtn.pack(side="left", padx=(10, 2))
     partybtn = ttk.Button(ctl, text=tr("🔒 Modo fiesta"), width=13, command=lambda: party_click())
@@ -1176,7 +1182,7 @@ def run_gui():
 
     notes_win = {"w": None}
 
-    def show_notes(vers):
+    def show_notes(vers, prev=None):
         """Ventana con las novedades de las versiones `vers` (la más nueva primero)."""
         if not vers or notes_win["w"] is not None:
             return
@@ -1196,7 +1202,11 @@ def run_gui():
         head.pack(fill="x", padx=20, pady=(16, 4))
         tk.Label(head, text=tr("¡Mezclón se actualizó!"), fg=TXT, bg=BG, font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
         tk.Label(head, text=tr("Esto es lo nuevo"), fg=ACC, bg=BG).pack(anchor="w")
-        ttk.Button(w, text=tr("Entendido"), style="Accent.TButton", command=close).pack(side="bottom", pady=12)
+        brow = ttk.Frame(w)
+        brow.pack(side="bottom", pady=12)
+        ttk.Button(brow, text=tr("Entendido"), style="Accent.TButton", command=close).pack(side="left", padx=4)
+        if news_steps_exist(prev):
+            ttk.Button(brow, text=tr("Ver lo nuevo paso a paso"), command=lambda: (close(), root.after(300, lambda: start_tour(prev)))).pack(side="left", padx=4)
         box = tk.Frame(w, bg=PANEL)
         box.pack(fill="both", expand=True, padx=20, pady=(6, 0))
         sbn = ttk.Scrollbar(box, orient="vertical")
@@ -1223,6 +1233,62 @@ def run_gui():
         w.update_idletasks()
         w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - 600) // 2, root.winfo_rooty() + 40))
 
+    # ---------- tutorial en pantalla (primera vez y novedades)
+    tour = {"t": None}
+
+    def tour_steps():
+        """(desde qué versión existe, paso) en el orden del recorrido; «desde» vacío = desde siempre."""
+        cfg_open = lambda: [cfgbtn] if view["settings"] else []
+        return [
+            ("", "welcome", dict(target=None, title=tr("¡Bienvenido a Mezclón!"),
+                                 text=tr("Es un DJ que mezcla tus canciones solo. Ya viene listo para usar: no hace falta configurar nada. Te muestro lo básico en un minuto."))),
+            ("", "add", dict(target=addbtns, title=tr("1. Sumá música"),
+                             text=tr("Arrastrá archivos a la ventana o usá estos botones: archivos sueltos, una carpeta entera, un link o playlist de YouTube, o «Mi música»."))),
+            ("", "genre", dict(target=genre, title=tr("2. El género"),
+                               text=tr("«Automático» funciona bien: Mezclón se da cuenta por la carpeta. Si querés, elegí un género para ajustar cómo mezcla."))),
+            ("", "list", dict(target=tree, title=tr("3. Tu lista"),
+                              text=tr("Acá van los temas. Mezclón los analiza solo (ritmo, tono y energía) y decide cuál sigue y cómo mezclarlo."))),
+            ("", "play", dict(target=[playbtn, pbtn, stopbtn], title=tr("4. ¡A mezclar!"),
+                              text=tr("Apretá Iniciar y empieza la mezcla. Pausar y Detener la frenan; Detener además muestra el resumen de la sesión."))),
+            ("", "skip", dict(target=skipbtn, title=tr("Mezclar ya"), text=tr("¿Querés pasar al próximo tema ahora mismo? Este botón hace la transición cuando vos digas."))),
+            ("0.21.0", "preview", dict(target=prevbtn, title=tr("Vista previa"),
+                                       text=tr("Escuchá cómo va a sonar la próxima mezcla por unos auriculares (u otra salida de audio) sin que la oiga la fiesta. El dispositivo se elige en Configuración."))),
+            ("", "party", dict(target=[recbtn, partybtn], title=tr("Grabar y Modo fiesta"),
+                               text=tr("Grabar guarda la mezcla en un mp3. Modo fiesta bloquea los controles para que nadie toque nada; se sale manteniendo apretado 3 segundos."))),
+            ("", "guests", dict(target=guestbtn, title=tr("Invitados"), text=tr("Tus invitados escanean un QR y piden temas desde su celular."))),
+            ("0.21.0", "engine", dict(target=engl, title=tr("El motor"),
+                                      text=tr("Acá ves qué motor está usando: Mezclón IA (si instalaste el Paquete IA opcional) o el clásico. Los dos mezclan bien."))),
+            ("", "cfg", dict(target=cfgbtn, click=True, pre=lambda: show_settings(False), title=tr("Configuración"),
+                             text=tr("Está todo ajustable, pero no hace falta cambiar nada. Tocá el botón para espiar."))),
+            ("", "tabs", dict(target=lambda: [tabs] if view["settings"] else [], title=tr("Todo en pestañas"),
+                              text=tr("General, Guardado e internet, Ecualizador, Invitados, Pedidos y Mi música. Entrá cuando quieras."))),
+            ("", "back", dict(target=cfg_open, click=True, title=tr("Volvamos"), text=tr("Tocá «Volver» para regresar a la mesa."))),
+            ("0.21.0", "about", dict(target=aboutl, pre=lambda: show_settings(False), title=tr("Ayuda y diagnóstico"),
+                                     text=tr("En «Acerca de» están la versión, la licencia, «Exportar diagnóstico» si algo falla y «Ver tutorial» para repetir este recorrido."))),
+            ("", "end", dict(target=None, title=tr("¡Listo!"), text=tr("Sumá tus canciones y apretá Iniciar. Si querés repetir esto: Acerca de → Ver tutorial."))),
+        ]
+
+    def start_tour(prev=None, after=None):
+        """prev=None: recorrido completo; prev='0.20.3': solo lo que apareció después de esa versión."""
+        if tour["t"] is not None and tour["t"].active or party["on"]:
+            return
+        steps = []
+        for since, key, st in tour_steps():
+            if prev is None or (since and ver_tuple(prev) < ver_tuple(since)):
+                steps.append(st)
+        if not steps:
+            return
+        show_settings(False)
+        show_guests(False)
+        colors = dict(bg=BG, panel=PANEL, txt=TXT, dim=DIM, acc=ACC)
+        labels = dict(next=tr("Siguiente ▸"), skip=tr("Saltar tutorial"), done=tr("Terminar"), of=tr("de"), tap=tr("👆 Tocá lo marcado"))
+        done = lambda finished: (show_settings(False), after() if after else None)
+        tour["t"] = tutorial.Tour(root, steps, colors, labels, done)
+        tour["t"].start()
+
+    def news_steps_exist(prev):
+        return bool(prev) and any(since and ver_tuple(prev) < ver_tuple(since) <= ver_tuple(__version__) for since, _k, _s in tour_steps())
+
     def maybe_show_notes():
         """Tras actualizar (o al abrir una versión nueva): novedades de esta versión y de las que se saltó."""
         cur = __version__
@@ -1238,7 +1304,7 @@ def run_gui():
                       key=ver_tuple, reverse=True)
         seen["v"] = cur
         persist()
-        show_notes(vers)
+        show_notes(vers, prev)
 
     ttk.Button(sf, text=tr("Buscar ahora"), command=lambda: start_updates(True)).pack(anchor="w", pady=(4, 8))
     show_versions()
@@ -2025,6 +2091,7 @@ def run_gui():
                     pass
             threading.Thread(target=work, daemon=True).start()
         ttk.Button(bt, text=tr("Verificar esta copia"), command=verify).pack(side="left", padx=4)
+        ttk.Button(bt, text=tr("Ver tutorial"), command=lambda: (w.destroy(), root.after(300, start_tour))).pack(side="left", padx=4)
 
         def open_site():
             import webbrowser
@@ -2512,8 +2579,8 @@ def run_gui():
     root.after(300, maybe_show_notes)
     if library.PORTABLE and library.resolve_root(lib["root"]):         # desde un pendrive con su carpeta de música al lado: nada que preguntar
         lib["done"] = True
-    elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: se ofrece armar la carpeta de música
-        root.after(900, lambda: setup_library(True))
+    elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: tutorial y después se ofrece armar la carpeta de música
+        root.after(900, lambda: start_tour(None, lambda: root.after(300, lambda: setup_library(True))))
     if updv.get() and net.get_mode() not in ("saver", "offline"):                       # al abrir: librerías y programa, todo junto
         root.after(800, lambda: start_updates(False))
     root.mainloop()

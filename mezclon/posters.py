@@ -19,7 +19,7 @@ def _T(s):
     from . import wrapped
     return wrapped.texts(s)
 INK, PAPER = (13, 14, 32), (245, 239, 228)
-CY, MG, AMBER, VIOLET = (25, 230, 255), (255, 59, 212), (255, 196, 61), (96, 64, 255)
+CY, MG, AMBER = (25, 230, 255), (255, 59, 212), (255, 196, 61)
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 MX = 84                                       # margen lateral
 _cache = {}

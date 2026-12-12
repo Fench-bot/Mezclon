@@ -23,7 +23,6 @@ class SessionLog:
         self.by_id = {}
         self.moves = {}               # técnica de mezcla -> veces
         self.skips = 0
-        self.paused_s = 0.0
 
     def track(self, entry, genre, bpm):
         d = dict(title=entry.title, who=entry.who if entry.guest else "", guest=bool(entry.guest),

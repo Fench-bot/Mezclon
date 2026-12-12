@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.24.0': ('Tutorial',
+        'Un tutorial en pantalla que te guía por el programa, y una limpieza interna.\n\n- tutorial: la pantalla se oscurece y te marca dónde tocar, con un mensaje al lado. Se ofrece solo la primera vez que abrís Mezclón, y al actualizar podés ver solo lo nuevo; también se repite desde Acerca de → Ver tutorial\n- arranque: aparece un cartelito «Cargando…» mientras se cargan las librerías\n- limpieza: se sacó código y valores que nada usaba'),
     '0.23.0': ('Sin voz',
         'Se quitó la voz de Mezclón: no sonaba como se esperaba. El foco pasa a mezclar mejor.\n\n- sin «Mezclón con voz»: se fueron las voces, su selector, las descargas y las frases; el Paquete IA vuelve a ser solo el modelo de beats y compases\n- siguen la vista previa de la próxima mezcla, el motor a la vista (IA o clásico), el diagnóstico exportable y el instalador\n- el Paquete IA ya instalado sigue funcionando; las voces que hayas bajado quedan sin usar en la carpeta de datos del programa (podés borrar la carpeta voices dentro de .mezclon\\\\ia)'),
     '0.22.0': ('Más voces',

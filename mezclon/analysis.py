@@ -132,7 +132,6 @@ def _song_span(o, rms, grid, med, dur):
 
 NORM = {"on": True, "level": True, "target": -17.5}   # volumen entre temas (Configuración > General): activado, nivelar dentro del tema y sonoridad objetivo (escala aprox. de LUFS)
 
-LOUD_TARGET = -17.5              # sonoridad objetivo por defecto
 LEVEL_STRENGTH, LEVEL_MAX_DB = 0.5, 2.5      # nivelación dentro del tema: corrige la mitad de la diferencia, hasta 2,5 dB
 GAIN_MIN, GAIN_MAX, PEAK_MAX = 0.25, 4.0, 3.0
 
