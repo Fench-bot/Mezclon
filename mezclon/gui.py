@@ -2,6 +2,7 @@
 import os
 import sys
 import math
+import random
 import time
 import threading
 import re
@@ -31,6 +32,7 @@ from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updat
 from .util import fmt
 from . import wrapped
 from . import aipack
+from . import diag, salida, voz
 from . import library
 from . import net
 from . import i18n
@@ -168,6 +170,12 @@ def run_gui():
     dj.smart, dj.repeat, dj.engine.fx_on, dj.clean = cfg["smart"], cfg["repeat"], cfg["fx"], cfg["clean"]
     eq_vals = list(cfg["eq"])
     dj.save_quality = cfg["quality"]
+    dj.preview_dev = cfg["preview_dev"]
+    sp_ = dj.speaker
+    sp_.on, sp_.voice_id, sp_.every, sp_.volume = bool(cfg["voice_on"]), cfg["voice_id"], int(cfg["voice_every"]), float(cfg["voice_vol"])
+    sp_.phrases = voz.parse_phrases(cfg["voice_phrases"])
+    vph = {"v": cfg["voice_phrases"]}
+    pplayer = salida.Player()
     dj.engine.meq.set_gains(eq_vals)
     view = {"settings": False, "guests": False}
     wrp = {"v": cfg.get("wr_preset", "auto") if cfg.get("wr_preset") in wrapped.PRESETS else "auto"}
@@ -181,7 +189,8 @@ def run_gui():
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
                      "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
-                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
+                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "preview_dev": dj.preview_dev, "voice_on": dj.speaker.on,
+                     "voice_id": dj.speaker.voice_id, "voice_every": dj.speaker.every, "voice_vol": dj.speaker.volume, "voice_phrases": vph["v"], "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400]})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -203,6 +212,8 @@ def run_gui():
     aboutl.bind("<Button-1>", lambda e: show_about())
     offl = tk.Label(sbar, text="", fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     offl.pack(side="right")
+    engl = tk.Label(sbar, text="", fg=DIM, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    engl.pack(side="right")
     numl = tk.Label(sbar, text=tr("📊 Mis números  "), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     numl.pack(side="right")
     numl.bind("<Button-1>", lambda e: show_numbers())
@@ -230,6 +241,22 @@ def run_gui():
             pass
     offl.bind("<Button-1>", offline_click)
     root.after(800, offline_refresh)
+
+    def engine_refresh():
+        try:
+            key, txt = dj.engine_label()
+            engl.config(text=("🧠 " if key == "ia" else "⚙ ") + txt + "  ", fg=ACC if key == "ia" else DIM)
+        except Exception:
+            pass
+        root.after(1500, engine_refresh)
+
+    def engine_click(ev=None):
+        st, txt = aipack.status()
+        messagebox.showinfo(tr("Motor de mezcla"), tr("Mezclón IA: analiza los temas con el modelo del Paquete IA (beats y compases más precisos).\n"
+                                                      "Mezclón clásico: el análisis propio de siempre, que mezcla igual de bien en casi todos los casos.\n\n"
+                                                      "Paquete IA: %s") % txt, parent=root)
+    engl.bind("<Button-1>", engine_click)
+    root.after(600, engine_refresh)
     ctl = ttk.Frame(root, padding=8)
     ctl.pack(fill="x", side="bottom")
     ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play).pack(side="left", padx=2)
@@ -237,12 +264,13 @@ def run_gui():
     pbtn.pack(side="left", padx=2)
     ttk.Button(ctl, text=tr("■ Detener"), command=lambda: on_stop()).pack(side="left", padx=2)
     ttk.Button(ctl, text=tr("⏭ Mezclar ya"), command=dj.engine.skip).pack(side="left", padx=2)
-    recbtn = ttk.Button(ctl, text=tr("● Grabar"), width=11, command=lambda: toggle_rec())
-    recbtn.pack(side="left", padx=(14, 2))
-    partybtn = ttk.Button(ctl, text=tr("🔒 Modo fiesta"), width=14, command=lambda: party_click())
+    ttk.Button(ctl, text=tr("🎧 Vista previa"), width=14, command=lambda: show_preview()).pack(side="left", padx=2)
+    recbtn = ttk.Button(ctl, text=tr("● Grabar"), width=10, command=lambda: toggle_rec())
+    recbtn.pack(side="left", padx=(10, 2))
+    partybtn = ttk.Button(ctl, text=tr("🔒 Modo fiesta"), width=13, command=lambda: party_click())
     partybtn.pack(side="left", padx=2)
     ttk.Label(ctl, text=tr("Volumen")).pack(side="right")
-    vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=100,
+    vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=80,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
     vol.pack(side="right", padx=6)
 
@@ -558,6 +586,29 @@ def run_gui():
     option(mixf, tr("Efectos de DJ (riser e impacto)"), fxv, tr("Agrega efectos de sonido en algunas transiciones. Apagado = mezclas más limpias."), on_fx)
     option(mixf, tr("Limpiar videoclips"), cleanv, tr("Recorta diálogos, aplausos y partes que no son la canción. Al cambiarlo se vuelven a analizar las canciones."), on_clean)
 
+    # ---------- Auriculares (vista previa)
+    ttk.Label(mixf, text=tr("Auriculares (vista previa)"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 2))
+    ttk.Label(mixf, text=tr("La vista previa de la próxima mezcla suena solo por esta salida de audio, sin pasar por los parlantes de la fiesta."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 4))
+    none_lbl = tr("(ninguno)")
+    devbox = ttk.Combobox(mixf, state="readonly", width=44)
+    devbox.pack(anchor="w", pady=(0, 6))
+
+    def dev_refresh():
+        devs = salida.output_devices()
+        if dj.preview_dev and dj.preview_dev not in devs:
+            devs.append(dj.preview_dev)
+        devbox["values"] = [none_lbl] + devs
+        devbox.current(([none_lbl] + devs).index(dj.preview_dev) if dj.preview_dev else 0)
+
+    def on_dev(ev=None):
+        v = devbox.get()
+        dj.preview_dev = "" if v == none_lbl else v
+        persist()
+    devbox.bind("<<ComboboxSelected>>", on_dev)
+    ttk.Button(mixf, text=tr("Actualizar lista"), command=dev_refresh).pack(anchor="w", pady=(0, 6))
+    dev_refresh()
+
     # ---------- Paquete IA (opcional)
     ttk.Label(mixf, text=tr("Paquete IA (opcional)"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 4))
     aif = ttk.Frame(mixf)
@@ -585,9 +636,10 @@ def run_gui():
 
     def ai_work():
         try:
-            aipack.install(ai_prog, ai_job["cancel"])
-            ai_job["msg"] = tr("Listo: el Paquete IA quedó instalado.")
+            note = aipack.install(ai_prog, ai_job["cancel"])
+            ai_job["msg"] = tr("Listo: el Paquete IA quedó instalado.") + ((" " + note) if note else "")
             dj.reanalyze_all()
+            root.after(0, voice_refresh)
         except Exception as ex:
             ai_job["msg"] = tr("No se pudo instalar") + ": " + str(ex)
         ai_job["busy"] = False
@@ -599,8 +651,12 @@ def run_gui():
             return
         if aipack.installed():
             aipack.remove(); ai_job["msg"] = ""
+            dj.speaker.on, dj.speaker.voice_id = False, ""
+            voicev.set(False)
+            persist()
             dj.reanalyze_all()
             ai_refresh()
+            voice_refresh()
             return
         ai_job.update(busy=True, msg=tr("Descargando…"))
         ai_job["cancel"] = threading.Event()
@@ -621,6 +677,144 @@ def run_gui():
     option(aif, tr("Usar el Paquete IA si está instalado"), aiv, tr("Apagado = el DJ usa solo su análisis propio."), on_ai_opts)
     option(aif, tr("Permitir la placa de video"), aigv,
            tr("Si la PC tiene una compatible la usa sola; el modelo es chico. Si falla o no alcanza, sigue con la CPU sin avisar."), on_ai_opts)
+    # ---------- Mezclón con voz (beta): las voces se bajan con el Paquete IA
+    ttk.Label(aif, text=tr("Mezclón con voz (beta)"), font=fh2, foreground=ACC).pack(anchor="w", pady=(10, 2))
+    ttk.Label(aif, text=tr("Mezclón habla como un DJ en vivo por encima de la mezcla (la música baja un momento). Función beta, apagada por defecto. "
+                           "Las voces son modelos que se bajan una vez con el Paquete IA y después funcionan sin internet."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", pady=(0, 4))
+    voicev = tk.BooleanVar(value=dj.speaker.on)
+    vlist = []
+    vmsg = ttk.Label(aif, text="", foreground=DESC, wraplength=380, justify="left")
+    vbox = ttk.Combobox(aif, state="readonly", width=44)
+
+    def on_voice():
+        sp = dj.speaker
+        if voicev.get() and not (sp.voice_id and aipack.voice_paths(sp.voice_id)):
+            voicev.set(False)
+            sp.on = False
+            persist()
+            messagebox.showinfo(tr("Mezclón con voz"), tr("Primero descargá y elegí una voz de la lista."), parent=root)
+            return
+        sp.on = voicev.get()
+        persist()
+    option(aif, tr("Activar la voz de Mezclón (beta)"), voicev, tr("Cada tanto dice una frase mientras se mezcla un tema con otro."), on_voice)
+    vbox.pack(anchor="w", pady=(0, 4))
+    vmsg.pack(anchor="w", pady=(0, 4))
+    vjob = {"busy": False, "msg": ""}
+
+    def voice_refresh():
+        vs = aipack.voices()
+        vlist[:] = vs
+        vbox["values"] = [("✓ " if v["installed"] else "⬇ ") + v["name"] for v in vs]
+        cur = next((i for i, v in enumerate(vs) if v["id"] == dj.speaker.voice_id), -1)
+        if cur >= 0:
+            vbox.current(cur)
+        else:
+            vbox.set("")
+        if vjob["msg"]:
+            vmsg.config(text=vjob["msg"])
+        elif not aipack.installed():
+            vmsg.config(text=tr("Instalá el Paquete IA para ver las voces disponibles."))
+        elif not vs:
+            vmsg.config(text=tr("El paquete todavía no trae voces."))
+        else:
+            vmsg.config(text=tr("✓ = descargada · ⬇ = se descarga al elegirla."))
+        i = vbox.current()
+        vbtn.config(text=tr("Descargar voz") if (i >= 0 and not vlist[i]["installed"]) else tr("Quitar voz"),
+                    state="normal" if i >= 0 else "disabled")
+
+    def vprog(a, b):
+        vjob["msg"] = tr("Descargando…") + " %d%%" % int(100 * a / max(b, 1))
+        root.after(0, voice_refresh)
+
+    def on_vsel(ev=None):
+        i = vbox.current()
+        if i < 0:
+            return
+        v = vlist[i]
+        if v["installed"]:
+            dj.speaker.voice_id = v["id"]
+            dj.speaker._fails = 0
+            persist()
+        voice_refresh()
+
+    def vwork(v):
+        try:
+            aipack.install_voice(v["id"], vprog)
+            vjob["msg"] = tr("Listo: la voz quedó instalada.")
+            dj.speaker.voice_id = v["id"]
+            dj.speaker._fails = 0
+            persist()
+        except Exception as ex:
+            vjob["msg"] = tr("No se pudo bajar la voz") + ": " + str(ex)
+        vjob["busy"] = False
+        root.after(0, voice_refresh)
+
+    def on_vbtn():
+        i = vbox.current()
+        if i < 0 or vjob["busy"]:
+            return
+        v = vlist[i]
+        if v["installed"]:
+            aipack.remove_voice(v["id"])
+            if dj.speaker.voice_id == v["id"]:
+                dj.speaker.voice_id, dj.speaker.on = "", False
+                voicev.set(False)
+                persist()
+            vjob["msg"] = ""
+            voice_refresh()
+            return
+        vjob.update(busy=True, msg=tr("Descargando…"))
+        voice_refresh()
+        threading.Thread(target=vwork, args=(v,), daemon=True).start()
+
+    def on_vtest():
+        i = vbox.current()
+        if i < 0 or not vlist[i]["installed"]:
+            vmsg.config(text=tr("Elegí una voz descargada para probarla."))
+            return
+        dj.speaker.voice_id = vlist[i]["id"]
+        vmsg.config(text=tr("Armando la frase…"))
+
+        def work():
+            try:
+                y = dj.speaker.test(random.choice(dj.speaker.phrases))
+                why = pplayer.play(y * dj.speaker.volume, dj.preview_dev, allow_default=True)
+                res = why or tr("Sonando la prueba de la voz.")
+            except Exception as ex:
+                res = tr("No pude probar la voz") + ": " + str(ex)
+            root.after(0, lambda: vmsg.config(text=res))
+        threading.Thread(target=work, daemon=True).start()
+    vbox.bind("<<ComboboxSelected>>", on_vsel)
+    vrow = ttk.Frame(aif)
+    vrow.pack(anchor="w", pady=(0, 6))
+    vbtn = ttk.Button(vrow, text=tr("Descargar voz"), command=on_vbtn)
+    vbtn.pack(side="left")
+    ttk.Button(vrow, text=tr("▶ Probar voz"), command=on_vtest).pack(side="left", padx=6)
+    ttk.Label(aif, text=tr("Cada cuántas mezclas habla")).pack(anchor="w")
+    every_vals = (2, 3, 4, 6, 8)
+    ebox = ttk.Combobox(aif, state="readonly", width=24, values=[tr("Cada %d mezclas") % n for n in every_vals])
+    ebox.current(min(range(len(every_vals)), key=lambda k: abs(every_vals[k] - dj.speaker.every)))
+    ebox.pack(anchor="w", pady=(0, 6))
+    ebox.bind("<<ComboboxSelected>>", lambda e: (setattr(dj.speaker, "every", every_vals[ebox.current()]), persist()))
+    ttk.Label(aif, text=tr("Volumen de la voz")).pack(anchor="w")
+    vvol = ttk.Scale(aif, from_=0.4, to=1.0, value=dj.speaker.volume, length=180,
+                     command=lambda v_: setattr(dj.speaker, "volume", float(v_)))
+    vvol.pack(anchor="w", pady=(0, 6))
+    vvol.bind("<ButtonRelease-1>", lambda e: persist())
+    ttk.Label(aif, text=tr("Tus frases (una por línea; vacío = las de siempre). Tip: escribí «D, D, D, DJ Mezclón» para el efecto de DJ.")
+              , foreground=DESC, wraplength=380, justify="left").pack(anchor="w")
+    ptxt = tk.Text(aif, height=4, width=46, bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat", wrap="word")
+    ptxt.pack(anchor="w", pady=(2, 6))
+    ptxt.insert("1.0", vph["v"])
+
+    def save_phrases(ev=None):
+        vph["v"] = ptxt.get("1.0", "end").strip()
+        dj.speaker.phrases = voz.parse_phrases(vph["v"])
+        dj.speaker.ready = None
+        persist()
+    ptxt.bind("<FocusOut>", save_phrases)
+    voice_refresh()
     ai_refresh()
 
     sf = section(cols, 1, tr("Pantalla y valores"))
@@ -1591,6 +1785,87 @@ def run_gui():
         if summary is not None and wrapv.get():
             root.after(300, lambda: show_wrapped(summary))
 
+    pv_win = {"w": None}
+
+    def show_preview():
+        """Vista previa de la próxima transición: se arma sin sonar y se escucha por los auriculares (otra salida de audio)."""
+        if party["on"]:
+            return
+        if pv_win["w"] is not None:
+            try:
+                pv_win["w"].lift()
+                return
+            except Exception:
+                pv_win["w"] = None
+        w = tk.Toplevel(root)
+        pv_win["w"] = w
+        w.title(tr("Vista previa de la próxima mezcla"))
+        w.configure(bg=BG)
+        w.transient(root)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack()
+        ttk.Label(f, text=tr("Vista previa de la próxima mezcla"), font=fh1, foreground=ACC).pack(anchor="w")
+        dev = dj.preview_dev
+        ttk.Label(f, text=(tr("Sale por: %s") % dev) if dev else tr("Elegí unos auriculares en Configuración (Auriculares) para escuchar la vista previa sin que la oiga la fiesta."),
+                  foreground=DIM, wraplength=400, justify="left").pack(anchor="w", pady=(2, 8))
+        info = ttk.Label(f, text="", wraplength=400, justify="left")
+        info.pack(anchor="w", pady=(0, 8))
+        st = {"audio": None, "busy": False}
+
+        def build(autoplay=True):
+            if st["busy"]:
+                return
+            st["busy"] = True
+            pplayer.stop()
+            info.config(text=tr("Armando la vista previa…"))
+
+            def work():
+                a, mv, why = dj.preview_next()
+                def done():
+                    st["busy"] = False
+                    if not w.winfo_exists():
+                        return
+                    st["audio"] = a
+                    if a is None:
+                        info.config(text=why)
+                        return
+                    info.config(text=tr("Técnica: %s · %d s") % (mv, round(len(a) / SR)))
+                    if autoplay:
+                        play()
+                root.after(0, done)
+            threading.Thread(target=work, daemon=True).start()
+
+        def play():
+            if st["audio"] is None:
+                build(True)
+                return
+            why = pplayer.play(st["audio"], dj.preview_dev)
+            if why:
+                info.config(text=why)
+
+        def change():
+            mv = dj.change_next_move()
+            if mv is None:
+                info.config(text=tr("Todavía no hay un tema siguiente listo (o ya está mezclando)"))
+                return
+            build(True)
+
+        def close():
+            pplayer.stop()
+            pv_win["w"] = None
+            w.destroy()
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        ttk.Button(row, text=tr("▶ Escuchar"), style="Accent.TButton", command=lambda: build(True)).pack(side="left")
+        ttk.Button(row, text=tr("■ Parar"), command=pplayer.stop).pack(side="left", padx=6)
+        ttk.Button(row, text=tr("⟳ Cambiar técnica"), command=change).pack(side="left")
+        ttk.Button(row, text=tr("Cerrar"), command=close).pack(side="right")
+        w.protocol("WM_DELETE_WINDOW", close)
+        w.bind("<Escape>", lambda e: close())
+        build(False)
+        w.focus_set()
+
     def wr_texts(summ, then):
         """Antes de dibujar las tarjetas: se pueden cambiar los textos (para una juntada de día, escuchar solo, subir a historias...)."""
         w = tk.Toplevel(root)
@@ -1904,6 +2179,18 @@ def run_gui():
             import webbrowser
             webbrowser.open("https://github.com/" + GITHUB_REPO)
         ttk.Button(bt, text=tr("Página del proyecto"), command=open_site).pack(side="left", padx=4)
+
+        def export_diag():
+            path = filedialog.asksaveasfilename(parent=w, defaultextension=".zip", initialfile="Mezclon-diagnostico-%s.zip" % time.strftime("%Y%m%d-%H%M"),
+                                                filetypes=[(tr("Archivo zip"), "*.zip")])
+            if not path:
+                return
+            try:
+                diag.export(path, dj)
+                messagebox.showinfo(tr("Diagnóstico"), tr("Listo: guardé el diagnóstico en %s. No incluye cookies, carpetas personales ni el mensaje a invitados.") % path, parent=w)
+            except Exception as ex:
+                messagebox.showerror(tr("Diagnóstico"), tr("No pude guardar el diagnóstico: %s") % ex, parent=w)
+        ttk.Button(bt, text=tr("Exportar diagnóstico"), command=export_diag).pack(side="left", padx=4)
         ttk.Button(bt, text=tr("Cerrar"), style="Accent.TButton", command=w.destroy).pack(side="left", padx=4)
         w.update_idletasks()
         w.geometry("+%d+%d" % (root.winfo_rootx() + (root.winfo_width() - w.winfo_width()) // 2,

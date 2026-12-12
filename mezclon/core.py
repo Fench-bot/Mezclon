@@ -5,6 +5,7 @@ import unicodedata
 import time
 import random
 import threading
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 
@@ -20,8 +21,10 @@ from .power import lower_thread_priority
 from .media import Cancelled, PlaylistError, apply_cuts, cached_download, decode, download_youtube, expand_playlist, human, playlist_kind, safe_name, save_track, sponsorblock_cuts
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
+from . import aipack
 from .recorder import Recorder
 from .remote import Remote
+from .voz import Speaker
 from .stats import new_stats
 from .wrapped import SessionLog, has_summary, save_last
 from .util import fmt
@@ -54,6 +57,9 @@ class DJ:
         self.entries = []
         self.engine = Engine()
         self.output = Output(self.engine)
+        self.logbuf = deque(maxlen=80)                      # últimos mensajes (para «Exportar diagnóstico»)
+        self.speaker = Speaker(self.engine, self.log)       # voz de Mezclón (beta, apagada por defecto)
+        self.preview_dev = ""                              # salida de auriculares para previsualizar mezclas
         self.pool = ThreadPoolExecutor(max_workers=2, initializer=lower_thread_priority)    # análisis (CPU)
         self.alerts = []                  # avisos pendientes para mostrar en pantalla: (título, texto)
         self._dl = []                     # bajadas de YouTube esperando turno; se bajan de a una cuando la conexión es lenta
@@ -112,6 +118,7 @@ class DJ:
     def log(self, m):
         self.message = m
         self.message_t = time.time()
+        self.logbuf.append(time.strftime("%H:%M:%S ") + str(m))
 
     def alert(self, title, text):
         """Aviso que la pantalla muestra en una ventana (los mensajes de la barra de estado duran pocos segundos y se pisan)."""
@@ -662,6 +669,7 @@ class DJ:
                             self.rec.add_track(en.title)
                 if not self.playing:
                     continue
+                self.speaker.prepare()
                 if cur is None:
                     e = self.pick(None)
                     td = self._safe_load(e) if e else None
@@ -676,6 +684,35 @@ class DJ:
                         eng.skip()
             except Exception as ex:
                 self.log(tr("Error: %s") % ex)
+
+    def engine_label(self):
+        """Qué motor de mezcla se está usando: (clave, texto). «ia» si el tema que suena se analizó con el Paquete IA; si no, «clasico»."""
+        cur = self.engine.cur
+        info = cur.t.info if (self.playing and cur is not None) else None
+        if info is not None:
+            use = bool(getattr(info, "ai", False))
+        else:
+            use = aipack.ready()
+        return ("ia", tr("Motor: Mezclón IA")) if use else ("clasico", tr("Motor: Mezclón clásico"))
+
+    def preview_next(self):
+        """Renderiza cómo va a sonar la próxima mezcla. Devuelve (audio, técnica, None) o (None, None, motivo)."""
+        if not self.playing or self.engine.cur is None:
+            return None, None, tr("Iniciá la mezcla para previsualizar la próxima transición")
+        if self.engine.nxt is None or self.engine.trans is not None:
+            return None, None, tr("Todavía no hay un tema siguiente listo (o ya está mezclando)")
+        r = self.engine.preview()
+        if r is None:
+            return None, None, tr("No se pudo armar la previsualización")
+        return r[0], r[1], None
+
+    def change_next_move(self):
+        """«Cambiar técnica»: elige otra técnica para la próxima mezcla. Devuelve su nombre o None."""
+        eng = self.engine
+        e = eng.nxt.t.entry if eng.nxt is not None else None
+        if e is None:
+            return None
+        return eng.replan(PROFILES[self.entry_genre(e)])
 
     def _count_time(self, ce):
         """Contador de minutos: suma el tiempo que de verdad suena música (no pausa, no silencio)."""

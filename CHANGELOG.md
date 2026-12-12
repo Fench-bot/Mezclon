@@ -2,6 +2,16 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.21.0 · «Mezclón al micrófono» · 12 de diciembre de 2026
+
+- Vista previa de la próxima mezcla por auriculares o segunda salida; «Cambiar técnica».
+- La pantalla principal indica si usa el motor Mezclón IA o el clásico.
+- Mezclón con voz (beta, apagada por defecto): voces Piper ONNX que se bajan con el Paquete IA, selector con prueba, frases propias, la música baja mientras habla.
+- Exportar diagnóstico (zip sin datos privados) y `crash.log`.
+- Instalador con Inno Setup (`installer/`), herramienta `tools/build_voice_pack.py`.
+- Arreglo: la vista previa arrancaba desde el principio del tema si la mezcla quedaba lejos.
+- Prueba nueva: `test_voz.py`.
+
 ## 0.20.3 · 10 de diciembre de 2026
 
 - Wrapped editable: ventana «Textos del resumen» antes de generar las imágenes (título, encabezado y despedida del ticket, frase del ritmo), botón «Editar textos» en las tarjetas y tipo de sesión «Escuchando yo solo».
