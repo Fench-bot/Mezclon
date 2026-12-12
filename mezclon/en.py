@@ -661,6 +661,12 @@ EN = {
     'Esa voz no está descargada': "That voice isn't downloaded",
     'Todavía no hay un tema siguiente listo (o ya está mezclando)': 'No next song is ready yet (or it is already mixing)',
     'Archivo zip': 'Zip file',
+    'mujer': 'female',
+    'hombre': 'male',
+    'Bajando %s…': 'Downloading %s…',
+    '%s de %s MB': '%s of %s MB',
+    'México': 'Mexico',
+    'España': 'Spain',
 }
 
 # Páginas del celular (invitados y administrador): frases del HTML/JS -> inglés. Las cortas se reemplazan solo

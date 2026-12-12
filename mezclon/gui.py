@@ -700,13 +700,22 @@ def run_gui():
     option(aif, tr("Activar la voz de Mezclón (beta)"), voicev, tr("Cada tanto dice una frase mientras se mezcla un tema con otro."), on_voice)
     vbox.pack(anchor="w", pady=(0, 4))
     vmsg.pack(anchor="w", pady=(0, 4))
-    vjob = {"busy": False, "msg": ""}
+    vjob = {"busy": False, "sel": "", "msg": "", "cancel": threading.Event(), "name": "", "pct": 0.0}
+    vbar = ttk.Progressbar(aif, length=300, mode="determinate", maximum=100)
+
+    CTRY = {"es-AR": "Argentina", "es-MX": "México", "es-ES": "España", "en-US": "English (US)", "en-GB": "English (UK)"}
+    ORDER = list(CTRY)
+
+    def vlabel(v):
+        g = {"f": tr("mujer"), "m": tr("hombre")}.get(v.get("gender"), "")
+        return " · ".join(x for x in (v["name"], tr(CTRY.get(v.get("lang"), v.get("lang", ""))), g) if x)
 
     def voice_refresh():
-        vs = aipack.voices()
+        vs = sorted(aipack.voices(), key=lambda v: (ORDER.index(v["lang"]) if v["lang"] in ORDER else 99, v["gender"], v["name"]))
         vlist[:] = vs
-        vbox["values"] = [("✓ " if v["installed"] else "⬇ ") + v["name"] for v in vs]
-        cur = next((i for i, v in enumerate(vs) if v["id"] == dj.speaker.voice_id), -1)
+        vbox["values"] = [("✓ " if v["installed"] else "⬇ ") + vlabel(v) for v in vs]
+        want = vjob.get("sel") or dj.speaker.voice_id
+        cur = next((i for i, v in enumerate(vs) if v["id"] == want), -1)
         if cur >= 0:
             vbox.current(cur)
         else:
@@ -720,11 +729,22 @@ def run_gui():
         else:
             vmsg.config(text=tr("✓ = descargada · ⬇ = se descarga al elegirla."))
         i = vbox.current()
-        vbtn.config(text=tr("Descargar voz") if (i >= 0 and not vlist[i]["installed"]) else tr("Quitar voz"),
-                    state="normal" if i >= 0 else "disabled")
+        if vjob["busy"]:
+            vbtn.config(text=tr("Cancelar"), state="normal")
+            vbox.config(state="disabled")
+            if not vbar.winfo_ismapped():
+                vbar.pack(anchor="w", pady=(0, 4), before=vrow)
+        else:
+            vbox.config(state="readonly")
+            vbar.pack_forget()
+            vbtn.config(text=tr("Descargar voz") if (i >= 0 and not vlist[i]["installed"]) else tr("Quitar voz"),
+                        state="normal" if i >= 0 else "disabled")
 
     def vprog(a, b):
-        vjob["msg"] = tr("Descargando…") + " %d%%" % int(100 * a / max(b, 1))
+        mb = lambda x: "%.0f" % (x / 1e6)
+        vjob["msg"] = tr("Bajando %s…") % vjob.get("name", "") + " " + tr("%s de %s MB") % (mb(a), mb(b))
+        vjob["pct"] = 100.0 * a / max(b, 1)
+        root.after(0, lambda: vbar.config(value=vjob["pct"]))
         root.after(0, voice_refresh)
 
     def on_vsel(ev=None):
@@ -732,6 +752,7 @@ def run_gui():
         if i < 0:
             return
         v = vlist[i]
+        vjob["sel"] = v["id"]
         if v["installed"]:
             dj.speaker.voice_id = v["id"]
             dj.speaker._fails = 0
@@ -740,7 +761,7 @@ def run_gui():
 
     def vwork(v):
         try:
-            aipack.install_voice(v["id"], vprog)
+            aipack.install_voice(v["id"], vprog, vjob["cancel"])
             vjob["msg"] = tr("Listo: la voz quedó instalada.")
             dj.speaker.voice_id = v["id"]
             dj.speaker._fails = 0
@@ -751,8 +772,11 @@ def run_gui():
         root.after(0, voice_refresh)
 
     def on_vbtn():
+        if vjob["busy"]:
+            vjob["cancel"].set()
+            return
         i = vbox.current()
-        if i < 0 or vjob["busy"]:
+        if i < 0:
             return
         v = vlist[i]
         if v["installed"]:
@@ -764,7 +788,9 @@ def run_gui():
             vjob["msg"] = ""
             voice_refresh()
             return
-        vjob.update(busy=True, msg=tr("Descargando…"))
+        vjob["cancel"].clear()
+        vjob.update(busy=True, name=v["name"], pct=0.0, msg=tr("Bajando %s…") % v["name"])
+        vbar.config(value=0)
         voice_refresh()
         threading.Thread(target=vwork, args=(v,), daemon=True).start()
 

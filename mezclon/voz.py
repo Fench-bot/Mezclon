@@ -28,6 +28,14 @@ DEFAULT_PHRASES = (
     "Mezclón en la casa. ¡Vamos con todo!",
     "¡Y seguimos! Acá manda Mezclón.",
 )
+DEFAULT_PHRASES_EN = (
+    "D, D, D, DJ Mezclón!",
+    "Ladies and gentlemen, it's DJ Mezclón!",
+    "This is Mezclón. Keep the music going!",
+    "The floor is yours!",
+    "Mezclón is in the house!",
+    "Here we go!",
+)
 MAX_PHRASE = 140
 
 
@@ -123,13 +131,13 @@ def _nucleus_ph(s, a, b, stressed):
     return "".join(out)
 
 
-def word_phonemes(w):
-    """Fonemas de una palabra (con ˈ antes de la vocal tónica)."""
+def word_phonemes(w, accent="ar"):
+    """Fonemas de una palabra (con ˈ antes de la vocal tónica). accent: ar/mx (seseo) o es (distingue c/z de s)."""
     low = w.lower()
     if low in SPECIAL:
         return SPECIAL[low]
     if len(low) == 1 and low in LETTERS:                  # letra suelta: se deletrea («D» = «de»)
-        return " ".join(word_phonemes(x) for x in LETTERS[low].split())
+        return " ".join(word_phonemes(x, accent) for x in LETTERS[low].split())
     s, acc, dier = _strip(w)
     nuc = _nuclei(s, acc, dier)
     st = _stress(s, acc, nuc)
@@ -162,7 +170,7 @@ def word_phonemes(w):
                 out.append("ks")
                 i += 2
                 continue
-            out.append("s" if nxt() in ("e", "i") else "k")
+            out.append(("θ" if accent == "es" else "s") if nxt() in ("e", "i") else "k")
         elif c == "q":
             out.append("k")
         elif c == "g":
@@ -194,7 +202,7 @@ def word_phonemes(w):
         elif c == "y":
             out.append("i" if (i == n - 1 and n > 1 and prev() in VOW) else "ʝ")
         elif c == "z":
-            out.append("s")
+            out.append("θ" if accent == "es" else "s")
         elif c == "x":
             out.append("ks")
         elif c in "fkmpstw":
@@ -203,11 +211,34 @@ def word_phonemes(w):
     return "".join(out)
 
 
-def text_to_phonemes(text):
-    """Texto -> cadena de fonemas con espacios y puntuación (¡¿ se descartan)."""
+EN_WORDS = {
+    "d": "dˈiː", "dj": "dˈiː dʒˈeɪ", "mezclón": "mˈɛskloʊn", "mezclon": "mˈɛskloʊn", "ladies": "lˈeɪdiz", "and": "ænd", "gentlemen": "dʒˈɛntəlmən",
+    "it's": "ɪts", "its": "ɪts", "this": "ðˈɪs", "is": "ˈɪz", "keep": "kˈiːp", "the": "ðə", "music": "mjˈuːzɪk", "going": "ɡˈoʊɪŋ", "floor": "flˈɔːɹ",
+    "yours": "jˈɔːɹz", "in": "ɪn", "house": "hˈaʊs", "here": "hˈɪɹ", "we": "wˈiː", "go": "ɡˈoʊ", "let's": "lˈɛts", "party": "pˈɑːɹɾi", "hands": "hˈændz",
+    "up": "ˈʌp", "all": "ˈɔːl", "night": "nˈaɪt", "long": "lˈɔŋ", "on": "ˈɒn", "to": "tə", "a": "ə", "you": "jˈuː", "are": "ɑːɹ", "ready": "ɹˈɛdi",
+    "next": "nˈɛkst", "one": "wˈʌn", "is": "ˈɪz", "your": "jˈɔːɹ", "turn": "tˈɜːn", "it": "ɪt", "my": "mˈaɪ", "name": "nˈeɪm", "dance": "dˈæns",
+    "tonight": "tənˈaɪt", "make": "mˈeɪk", "some": "sˈʌm", "noise": "nˈɔɪz", "now": "nˈaʊ", "yeah": "jˈɛə", "hey": "hˈeɪ", "come": "kˈʌm",
+}
+EN_LET = {"a": "æ", "b": "b", "c": "k", "d": "d", "e": "ɛ", "f": "f", "g": "ɡ", "h": "h", "i": "ɪ", "j": "dʒ", "k": "k", "l": "l", "m": "m", "n": "n",
+          "o": "ɑː", "p": "p", "q": "k", "r": "ɹ", "s": "s", "t": "t", "u": "ʌ", "v": "v", "w": "w", "x": "ks", "y": "i", "z": "z"}
+
+
+def en_word(w):
+    """Palabra en inglés: diccionario para las frases de Mezclón; el resto, una aproximación letra por letra (aceptable para palabras cortas, no para todo)."""
+    low = w.lower().replace("’", "'")
+    if low in EN_WORDS:
+        return EN_WORDS[low]
+    s = low.replace("th", "θ").replace("sh", "ʃ").replace("ch", "tʃ").replace("ee", "iː").replace("oo", "uː").replace("ph", "f").replace("ck", "k")
+    return "".join(EN_LET.get(c, c) for c in s if c.isalpha() or c in "θʃːɪ")
+
+
+def text_to_phonemes(text, lang="es-AR"):
+    """Texto -> cadena de fonemas con espacios y puntuación. lang: es-AR, es-MX, es-ES (acentos del español) o en-US / en-GB."""
+    en = str(lang).lower().startswith("en")
+    accent = "es" if str(lang).lower() == "es-es" else "ar"
     t = unicodedata.normalize("NFC", text or "")
     t = t.replace("¡", "").replace("¿", "").replace("…", ".")
-    toks = re.findall(r"[\wáéíóúüñÁÉÍÓÚÜÑ]+|[,.!?;:]", t)
+    toks = re.findall(r"[\w'’áéíóúüñÁÉÍÓÚÜÑ]+|[,.!?;:]", t)
     out = []
     for tk in toks:
         if tk in KEEP_PUNCT:
@@ -216,7 +247,7 @@ def text_to_phonemes(text):
         else:
             if tk.isdigit():
                 continue
-            out.append(word_phonemes(tk))
+            out.append(en_word(tk) if en else word_phonemes(tk, accent))
     return " ".join(out)
 
 
@@ -261,7 +292,8 @@ def prepare_audio(y, sr):
 class Voice:
     """Una voz Piper cargada (CPU). `speak(texto)` devuelve audio mono a SR."""
 
-    def __init__(self, onnx_path, json_path=None):
+    def __init__(self, onnx_path, json_path=None, lang="es-AR"):
+        self.lang = lang
         from . import aipack
         ort = aipack._ort()
         if ort is None:
@@ -280,7 +312,7 @@ class Voice:
 
     def speak(self, text, speaker=0):
         from . import aipack
-        ids = np.array([phoneme_ids(text_to_phonemes(text), self.id_map)], np.int64)
+        ids = np.array([phoneme_ids(text_to_phonemes(text, self.lang), self.id_map)], np.int64)
         feed = {}
         for nm in self.names:
             if nm == "input":
@@ -317,6 +349,7 @@ class Speaker:
         self._busy = False
         self._voice = None
         self._voice_id = None
+        self.lang = "es-AR"
         self._fails = 0
         self._need = None
         self.engine.on_mix = self._mix
@@ -331,12 +364,17 @@ class Speaker:
         paths = aipack.voice_paths(self.voice_id)
         if paths is None:
             return None
-        self._voice = Voice(*paths)
+        info = aipack.voice_info(self.voice_id) or {}
+        self.lang = str(info.get("lang") or "es-AR")
+        self._voice = Voice(paths[0], paths[1], self.lang)
         self._voice_id = self.voice_id
         return self._voice
 
     def _pick(self):
-        opts = [p for p in self.phrases if p != self.last] or self.phrases
+        pool = list(self.phrases)
+        if pool == list(DEFAULT_PHRASES) and str(self.lang).lower().startswith("en"):       # frases de siempre: en el idioma de la voz
+            pool = list(DEFAULT_PHRASES_EN)
+        opts = [p for p in pool if p != self.last] or pool
         return random.choice(opts)
 
     def prepare(self):

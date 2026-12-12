@@ -39,6 +39,17 @@ assert P("hola mundo").count(" ") == 1 and P("¡D, D, D, DJ Mezclón!")
 ids = voz.phoneme_ids("ab", {"^": [1], "_": [0], "$": [2], "a": [7]})
 assert ids == [1, 7, 0, 2], ids
 
+# 2b) acentos e idiomas
+assert "θ" in voz.text_to_phonemes("cinco zapatos", "es-ES") and "θ" not in voz.text_to_phonemes("cinco zapatos", "es-AR")
+en = voz.text_to_phonemes("Ladies and gentlemen, it's DJ Mezclón!", "en-US")
+assert "dʒˈɛntəlmən" in en and "ˈ" in en and not any(c in en for c in "áéíóñ")
+assert all(voz.text_to_phonemes(p, "en-GB").strip() for p in voz.DEFAULT_PHRASES_EN)
+spe = voz.Speaker(Engine())
+spe.lang = "en-US"
+assert {spe._pick() for _ in range(80)} <= set(voz.DEFAULT_PHRASES_EN)
+spe.phrases = ["hola"]
+assert spe._pick() == "hola"                 # las frases propias mandan aunque la voz sea en inglés
+
 # 3) audio: recorta, normaliza, remuestrea a SR
 y = np.concatenate([np.zeros(5000), 0.3 * np.sin(np.arange(22050) * 0.2), np.zeros(5000)]).astype(np.float32)
 a = voz.prepare_audio(y, 22050)
@@ -151,12 +162,12 @@ if onnx is not None:
     os.makedirs(aipack.PACK_DIR, exist_ok=True)
 
     def man(bad=False):
-        return {"voices": [dict(id="v1", name="Voz uno", desc="d",
+        return {"voices": [dict(id="v1", name="Voz uno", desc="d", lang="en-US", gender="f",
                                 onnx=dict(url=base_url + "v1.onnx", sha256=("0" * 64 if bad else sha(o)), size=os.path.getsize(o)),
                                 config=dict(url=base_url + "v1.json", sha256=sha(j), size=os.path.getsize(j)))]}
 
     json.dump(man(True), open(os.path.join(aipack.PACK_DIR, "manifest.json"), "w"))
-    assert [v["id"] for v in aipack.voices()] == ["v1"] and not aipack.voices()[0]["installed"]
+    assert [v["id"] for v in aipack.voices()] == ["v1"] and aipack.voices()[0]["lang"] == "en-US" and aipack.voice_info("v1")["gender"] == "f" and not aipack.voices()[0]["installed"]
     try:
         aipack.install_voice("v1", _man=man(True))
         raise AssertionError("aceptó una voz con firma mala")

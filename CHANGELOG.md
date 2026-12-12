@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.22.0 · «Más voces» · 12 de diciembre de 2026
+
+- Catálogo de voces por país y género (AR, MX, ES, EN-US, EN-GB) en `tools/build_voice_pack.py`; el manifest lleva `lang` y `gender`.
+- Barra de progreso, MB y botón Cancelar al descargar una voz.
+- Frases por idioma y pronunciación de España (θ); inglés con diccionario propio para las frases de Mezclón.
+- Arreglo: «onnxruntime has no attribute SessionOptions» (carga del motor con candado y prueba real).
+- Arreglo: la voz elegida sin descargar se borraba del selector.
+
 ## 0.21.1 · 12 de diciembre de 2026
 
 - Arreglo: el manifest del Paquete IA guardado en cp1252 (tildes) hacía fallar la instalación con «utf-8 codec can't decode byte 0xe1». Se lee igual y las herramientas lo escriben en UTF-8.

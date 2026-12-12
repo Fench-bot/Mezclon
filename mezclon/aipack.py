@@ -71,12 +71,28 @@ def _activate_runtime():
         sys.path.insert(0, d)
 
 
+def _purge_ort():
+    for k in [k for k in sys.modules if k == "onnxruntime" or k.startswith("onnxruntime.")]:
+        sys.modules.pop(k, None)
+
+
+_ORT_LOCK = threading.RLock()
+
+
 def _ort():
-    _activate_runtime()
-    try:
-        import onnxruntime as ort
-        return ort
-    except Exception:
+    """El módulo onnxruntime, o None si no está o está roto (por ejemplo una carpeta vacía que se hace pasar por el módulo).
+    Con candado: si la pantalla y la instalación lo piden a la vez, no se ve un módulo a medio cargar."""
+    with _ORT_LOCK:
+        _activate_runtime()
+        try:
+            import onnxruntime as ort
+            if hasattr(ort, "SessionOptions") and hasattr(ort, "InferenceSession"):
+                ort.SessionOptions()                       # prueba real: que el módulo nativo cargó de verdad
+                return ort
+            _S["ort_err"] = "onnxruntime incompleto (%s)" % (getattr(ort, "__file__", None) or list(getattr(ort, "__path__", []))[:1])
+        except BaseException as ex:
+            _S["ort_err"] = "%s: %s" % (type(ex).__name__, ex)
+        _purge_ort()
         return None
 
 
@@ -228,6 +244,9 @@ def _ensure_runtime(progress=None, cancel=None, done=0):
     """Si no está, baja el motor de ejecución (onnxruntime) de PyPI, con su hash, y lo deja listo."""
     if _ort() is not None:
         return
+    if runtime_path():                                                 # hay algo, pero no sirve: se rehace desde cero
+        shutil.rmtree(_p(RUNTIME_DIR), ignore_errors=True)
+        _purge_ort()
     py, req = wheel_tags()
     got = None
     for pkg in (runtime_package(), "onnxruntime"):
@@ -245,7 +264,7 @@ def _ensure_runtime(progress=None, cancel=None, done=0):
     _safe_extract(whl, _p(RUNTIME_DIR))
     os.remove(whl)
     if _ort() is None:
-        raise RuntimeError(tr("El motor de IA no arrancó en esta PC"))
+        raise RuntimeError(tr("El motor de IA no arrancó en esta PC") + " (%s)" % _S.get("ort_err", ""))
 
 
 def install(progress=None, cancel=None):
@@ -298,8 +317,13 @@ def voices():
         vid = str(v.get("id", ""))
         if not VOICE_ID.match(vid):
             continue
-        out.append(dict(id=vid, name=str(v.get("name") or vid), desc=str(v.get("desc") or ""), installed=voice_paths(vid) is not None))
+        out.append(dict(id=vid, name=str(v.get("name") or vid), desc=str(v.get("desc") or ""), lang=str(v.get("lang") or "es-AR"),
+                        gender=str(v.get("gender") or ""), size=int((v.get("onnx") or {}).get("size") or 0), installed=voice_paths(vid) is not None))
     return out
+
+
+def voice_info(vid):
+    return next((v for v in voices() if v["id"] == vid), None)
 
 
 def voice_paths(vid):

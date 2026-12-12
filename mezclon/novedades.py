@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.22.0': ('Más voces',
+        "Más voces para Mezclón (mujeres y hombres, de Argentina, México, España y en inglés), la descarga de la voz se ve con barra de progreso y Cancelar, y un arreglo de la instalación del Paquete IA.\n\n- selector de voces ordenado por país, con género («Daniela · Argentina · mujer»); al elegir una que no está descargada, «Descargar voz» muestra una barra con los MB bajados y se puede cancelar\n- las voces en inglés dicen frases en inglés («Ladies and gentlemen, it's DJ Mezclón!»); las voces de España pronuncian la c y la z como en castellano; si escribiste tus propias frases se usan esas\n- arreglo: «module 'onnxruntime' has no attribute 'SessionOptions'» al instalar el Paquete IA (se cargaba el motor a medias cuando la pantalla y la instalación lo pedían a la vez)\n- arreglo: elegir una voz sin descargar la borraba del selector\n\nEl inglés se pronuncia con un diccionario propio para las frases de Mezclón; las frases tuyas en inglés pueden sonar aproximadas."),
     '0.21.1': ('',
         "Arreglo: el Paquete IA no se podía instalar cuando el manifest de la Release tenía tildes («utf-8 codec can't decode byte 0xe1»).\n\n- Mezclón ahora lee el manifest aunque Windows lo haya guardado con su codificación de siempre (cp1252) en vez de UTF-8\n- las herramientas para armar el Paquete IA y las voces ahora escriben el manifest en UTF-8"),
     '0.21.0': ('Mezclón al micrófono',
