@@ -2,6 +2,16 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.25.0 · «Armonía y energía»
+
+- Tonalidad con más peso al elegir el siguiente tema y aceptando el salto de energía (+2).
+- Curva de energía del set (Ola, Subida, Pico, Sin curva) en Configuración.
+- Transiciones nuevas: Mezcla con eco y Corte de graves.
+
+## 0.24.1 · 13 de diciembre de 2026
+
+- El tutorial arranca solo al abrir: completo en una instalación nueva, y el de lo nuevo (con paso «Nuevo: el tutorial») al actualizar, después de la ventana de novedades.
+
 ## 0.24.0 · «Tutorial» · 12 de diciembre de 2026
 
 - Tutorial interactivo (`mezclon/tutorial.py`): oscurece la ventana, deja libre lo que hay que tocar y muestra un mensaje al lado. Completo en la primera apertura; al actualizar se ofrece el recorrido de lo nuevo desde la ventana de novedades; «Ver tutorial» en Acerca de.

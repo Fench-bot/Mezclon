@@ -1,4 +1,6 @@
 """El DJ: cola, elección del próximo tema, pedidos de invitados y estadísticas."""
+import bisect
+import math
 import os
 import re
 import unicodedata
@@ -36,7 +38,22 @@ RECENT_STARTS = 6           # cuántos temas de inicio de sesiones anteriores se
 
 GUEST_MAX_GAP = 0.25        # diferencia de tempo máxima (en proporción) para que un pedido de invitado tenga ventaja
 
-GUEST_MAX_KEYCOST = 0.09    # y tonalidad que no choque (en géneros donde se mira)
+ARCS = ("off", "ola", "subida", "pico")
+
+
+def arc_target(arc, k):
+    """Nivel de energía buscado (0 = tranquilo, 1 = lo más intenso de la lista) para el tema número k del set; None = sin curva.
+    ola: sube y baja cada ~10 temas; subida: arranca tranquilo y va creciendo; pico: sube hasta un máximo y se mantiene alto con respiros."""
+    if arc == "ola":
+        return 0.5 + 0.35 * math.sin(2 * math.pi * (k - 2.5) / 10.0)
+    if arc == "subida":
+        return min(0.9, 0.25 + 0.065 * k)
+    if arc == "pico":
+        return min(0.85, 0.3 + 0.08 * k) - (0.15 if k >= 9 and k % 4 == 0 else 0.0)
+    return None
+
+
+GUEST_MAX_KEYCOST = 0.1875    # y tonalidad que no choque (en géneros donde se mira)
 
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -76,6 +93,8 @@ class DJ:
         self.skip_pending = False
         self.save_quality = "light"
         self.harmonic = True
+        self.arc = "ola"            # curva de energía del set: off / ola / subida / pico
+        self.set_n = 0              # temas que ya sonaron en este set
         self.rec = Recorder()
         self.rec_dir = sets_default() if PORTABLE else os.path.join(os.path.expanduser("~"), "Music", "Sets")
         self.auto_rec = False
@@ -589,6 +608,11 @@ class DJ:
             return self._random_start(c)
 
         harm = bool(PROFILES[self.session_genre()].get("harm")) and self.harmonic
+        eng_all = sorted(x.info.energy for x in self.entries if x.info is not None and not x.removed)
+        tgt = arc_target(self.arc, self.set_n)
+
+        def pct(e):
+            return (bisect.bisect_left(eng_all, e.info.energy) + 0.5) / max(len(eng_all), 1)
 
         sg = self.session_genre()
 
@@ -596,9 +620,12 @@ class DJ:
             r = min(abs(e.info.bpm * m - cur_info.bpm) / cur_info.bpm for m in (1.0, 2.0, 0.5))
             en = abs(e.info.energy - cur_info.energy) / (cur_info.energy + 1e-9)
             hc = 0.0
-            if harm and PROFILES[self.entry_genre(e)].get("harm"):
-                hc = 0.12 * key_cost(cur_info.key, e.info.key, cur_info.key_conf, e.info.key_conf)
+            if self.harmonic:                    # tonalidad: pesa mucho en géneros melódicos y un poco en el resto
+                kw = 0.25 if (harm and PROFILES[self.entry_genre(e)].get("harm")) else 0.07
+                hc = kw * key_cost(cur_info.key, e.info.key, cur_info.key_conf, e.info.key_conf)
             c = r + 0.1 * en + hc
+            if tgt is not None and len(eng_all) >= 4:     # curva de energía: cuánto se aleja del nivel que toca en este punto del set
+                c += 0.18 * abs(pct(e) - tgt)
             # pedidos de invitados: ventaja, pero solo si el tema se puede mezclar bien y es del género de la fiesta
             if ((e.guest or e.fav) and self.guest_boost > 0 and r <= GUEST_MAX_GAP and hc <= GUEST_MAX_KEYCOST
                     and not (e.guest and e.ggenre and sg != "general" and e.ggenre != sg)):
@@ -643,6 +670,8 @@ class DJ:
                         self.stats_dirty = True
                         if self.sess is not None:
                             self.sess.track(ce, self.entry_genre(ce), ce.info.bpm if ce.info is not None else 0)
+                    if ce is not None:
+                        self.set_n += 1
                     self.now = ce
                     self.skip_pending = False
                 self._count_time(ce)
@@ -1091,4 +1120,5 @@ class DJ:
                 e.status = "listo"
             e.played = False
         self.now = None
+        self.set_n = 0
         return summary

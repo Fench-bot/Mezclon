@@ -15,7 +15,7 @@ from . import novedades, tutorial
 from .analysis import NORM
 from .config import CONFIG_PATH, DEFAULTS, load_config, save_config
 from .constants import APP_NAME, DATA_DIR, SR
-from .core import DJ, RECENT_STARTS
+from .core import ARCS, DJ, RECENT_STARTS
 from .engine import MASTER_BANDS, master_sos
 from .icon import ICON_PNG
 from .libs import ver_tuple
@@ -133,6 +133,7 @@ def run_gui():
     updv = tk.BooleanVar(value=cfg["auto_update"])
     normv = tk.BooleanVar(value=cfg["norm"])
     harmv = tk.BooleanVar(value=cfg["harmonic"])
+    dj.arc = cfg["energy_arc"] if cfg["energy_arc"] in ARCS else "ola"
     arecv = tk.BooleanVar(value=cfg["auto_rec"])
     NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
     NORM["level"], NORM["target"] = bool(cfg["norm_level"]), float(cfg["norm_target"])
@@ -181,7 +182,7 @@ def run_gui():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "net_mode": net.get_mode(), "yt_cookies": net.get_cookies(), "last_check": upd_state["last"],
-                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "auto_rec": arecv.get(), "ai_on": aiv.get(), "ai_gpu": aigv.get(),
+                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "energy_arc": dj.arc, "auto_rec": arecv.get(), "ai_on": aiv.get(), "ai_gpu": aigv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
@@ -576,6 +577,11 @@ def run_gui():
     def on_harm():
         dj.harmonic = harmv.get(); persist()
 
+    ARC_NAMES = [("ola", "Ola (sube y baja)"), ("subida", "Subida (de menos a más)"), ("pico", "Pico (arriba y se mantiene)"), ("off", "Sin curva (solo por tempo y tono)")]
+
+    def on_arc(ev=None):
+        dj.arc = ARC_NAMES[arcbox.current()][0]; persist()
+
     def on_arec():
         dj.auto_rec = arecv.get(); persist()
 
@@ -725,8 +731,14 @@ def run_gui():
     option(sf, tr("Nivelar también dentro de cada canción"), levv,
            tr("Sube un poco los tramos flojos (intro, quiebres) y baja un poco los muy fuertes, hasta 2,5 dB, para que no haya que tocar el volumen en medio de un tema."), on_level)
     option(sf, tr("Combinar tonalidades (géneros tranquilos)"), harmv,
-           tr("En bachata, cumbia, salsa y baladas prefiere seguir con canciones cuya tonalidad combine. En rock, electrónica y el resto no se usa."), on_harm)
-
+           tr("Prefiere seguir con canciones cuya tonalidad combine (misma, vecina en la rueda Camelot o relativa). Pesa mucho en bachata, cumbia, salsa y baladas, y un poco en el resto."), on_harm)
+    ttk.Label(sf, text=tr("Curva de energía del set:"), font=fh2, foreground=ACC).pack(anchor="w", pady=(4, 2))
+    arcbox = ttk.Combobox(sf, values=[tr(n) for _, n in ARC_NAMES], state="readonly", width=34)
+    arcbox.current([k for k, _ in ARC_NAMES].index(dj.arc))
+    arcbox.pack(anchor="w", padx=(24, 0), pady=(2, 2))
+    arcbox.bind("<<ComboboxSelected>>", on_arc)
+    ttk.Label(sf, text=tr("Al elegir el siguiente tema también mira qué tan intenso es: el set arranca más tranquilo, sube y baja en ondas, en vez de ir al azar."),
+              foreground=DESC, wraplength=380, justify="left").pack(anchor="w", padx=(24, 0), pady=(0, 10))
 
     # ---------- uso de internet
     ng = section(savepg, 1, tr("Internet y datos"))
@@ -815,6 +827,7 @@ def run_gui():
         for v, k in ((normv, "norm"), (harmv, "harmonic"), (arecv, "auto_rec"), (levv, "norm_level"), (aiv, "ai_on"), (aigv, "ai_gpu")):
             v.set(DEFAULTS[k])
         NORM["on"], dj.harmonic, dj.auto_rec = normv.get(), harmv.get(), arecv.get()
+        dj.arc = DEFAULTS["energy_arc"]; arcbox.current(0)
         NORM["level"], NORM["target"] = levv.get(), DEFAULTS["norm_target"]
         lbox.current(1)
         aipack.CFG["on"], aipack.CFG["gpu"] = aiv.get(), aigv.get()
@@ -1196,6 +1209,8 @@ def run_gui():
         def close():
             notes_win["w"] = None
             w.destroy()
+            if news_steps_exist(prev):                              # al actualizar, después de leer las novedades arranca solo el recorrido de lo nuevo
+                root.after(400, lambda: start_tour(prev))
         w.protocol("WM_DELETE_WINDOW", close)
         w.bind("<Escape>", lambda e: close())
         head = tk.Frame(w, bg=BG)
@@ -1204,9 +1219,7 @@ def run_gui():
         tk.Label(head, text=tr("Esto es lo nuevo"), fg=ACC, bg=BG).pack(anchor="w")
         brow = ttk.Frame(w)
         brow.pack(side="bottom", pady=12)
-        ttk.Button(brow, text=tr("Entendido"), style="Accent.TButton", command=close).pack(side="left", padx=4)
-        if news_steps_exist(prev):
-            ttk.Button(brow, text=tr("Ver lo nuevo paso a paso"), command=lambda: (close(), root.after(300, lambda: start_tour(prev)))).pack(side="left", padx=4)
+        ttk.Button(brow, text=tr("Entendido, ver lo nuevo") if news_steps_exist(prev) else tr("Entendido"), style="Accent.TButton", command=close).pack(side="left", padx=4)
         box = tk.Frame(w, bg=PANEL)
         box.pack(fill="both", expand=True, padx=20, pady=(6, 0))
         sbn = ttk.Scrollbar(box, orient="vertical")
@@ -1265,6 +1278,8 @@ def run_gui():
             ("", "back", dict(target=cfg_open, click=True, title=tr("Volvamos"), text=tr("Tocá «Volver» para regresar a la mesa."))),
             ("0.21.0", "about", dict(target=aboutl, pre=lambda: show_settings(False), title=tr("Ayuda y diagnóstico"),
                                      text=tr("En «Acerca de» están la versión, la licencia, «Exportar diagnóstico» si algo falla y «Ver tutorial» para repetir este recorrido."))),
+            ("0.24.0", "tutorial_new", dict(target=aboutl, pre=lambda: show_settings(False), title=tr("Nuevo: el tutorial"),
+                                            text=tr("Este recorrido ahora se repite cuando quieras desde «Acerca de» → «Ver tutorial»."))),
             ("", "end", dict(target=None, title=tr("¡Listo!"), text=tr("Sumá tus canciones y apretá Iniciar. Si querés repetir esto: Acerca de → Ver tutorial."))),
         ]
 
@@ -1274,7 +1289,10 @@ def run_gui():
             return
         steps = []
         for since, key, st in tour_steps():
-            if prev is None or (since and ver_tuple(prev) < ver_tuple(since)):
+            if prev is None:
+                if not key.endswith("_new"):                       # los pasos «nuevo» solo cuentan en el recorrido de novedades
+                    steps.append(st)
+            elif since and ver_tuple(prev) < ver_tuple(since):
                 steps.append(st)
         if not steps:
             return
@@ -2579,8 +2597,9 @@ def run_gui():
     root.after(300, maybe_show_notes)
     if library.PORTABLE and library.resolve_root(lib["root"]):         # desde un pendrive con su carpeta de música al lado: nada que preguntar
         lib["done"] = True
-    elif first_run and not lib["done"] and not lib["root"]:           # primera vez en esta compu: tutorial y después se ofrece armar la carpeta de música
-        root.after(900, lambda: start_tour(None, lambda: root.after(300, lambda: setup_library(True))))
+    if first_run:                                                     # primera vez en esta compu: tutorial completo apenas abre y, después, se ofrece armar la carpeta de música
+        need_lib = not lib["done"] and not lib["root"]
+        root.after(900, lambda: start_tour(None, (lambda: root.after(300, lambda: setup_library(True))) if need_lib else None))
     if updv.get() and net.get_mode() not in ("saver", "offline"):                       # al abrir: librerías y programa, todo junto
         root.after(800, lambda: start_updates(False))
     root.mainloop()

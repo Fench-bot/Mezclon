@@ -395,7 +395,7 @@ class Engine:
         T.lz = np.zeros((1, 2, 2))
         T.bz = np.zeros((1, 2, 2))
         T.matched = ok and spec["sync"]
-        if move == "echo_out":
+        if move in ("echo_out", "echo_blend"):
             self.echo.arm(0.75 * Pw)
         self.last_move = move
         self.trans = T
@@ -482,6 +482,9 @@ class Engine:
                         sumB, T.bz = signal.sosfilt(rbj("lp", fcB, 0.8), sumB, axis=0, zi=T.bz)
                         sumA, sumB = sumA.astype(np.float32), sumB.astype(np.float32)
                         fx = "FILTRO"
+                    if mv == "echo_blend":                    # el saliente alimenta el eco en el tramo final y el eco sigue sonando después
+                        send = (sumA * smooth(p, 0.45, 0.9)[:, None]).astype(np.float32)
+                        fx = "ECO"
                 else:
                     sumA = la + ma + ha
                     prog = float(np.clip((f[n // 2] + T.pre_n) / max(T.pre_n, 1), 0, 1))

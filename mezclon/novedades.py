@@ -2,6 +2,10 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.25.0': ('Armonía y energía',
+        'Armonía y energía: el DJ elige mejor qué sigue y mezcla con más variedad.\n\n- tonalidad: ahora pesa más al elegir el siguiente tema (mucho en géneros melódicos, un poco en el resto) y acepta el «salto de energía» (+2 en la rueda Camelot)\n- curva de energía del set: el set arranca más tranquilo y sube y baja en ondas, en vez de ir al azar; se elige en Configuración (Ola, Subida, Pico o Sin curva)\n- dos transiciones nuevas: «Mezcla con eco» (el tema saliente se va en ecos) y «Corte de graves» (un respiro sin graves y vuelven con el tema nuevo)'),
+    '0.24.1': ('',
+        'Arreglo: el tutorial ahora salta solo al abrir el programa.\n\n- instalación nueva: apenas abrís Mezclón arranca el tutorial completo (y después se ofrece armar tu carpeta de música)\n- al actualizar: después de leer las novedades arranca solo el recorrido de lo nuevo (también se puede saltar)\n- el tutorial se repite cuando quieras desde Acerca de → Ver tutorial'),
     '0.24.0': ('Tutorial',
         'Un tutorial en pantalla que te guía por el programa, y una limpieza interna.\n\n- tutorial: la pantalla se oscurece y te marca dónde tocar, con un mensaje al lado. Se ofrece solo la primera vez que abrís Mezclón, y al actualizar podés ver solo lo nuevo; también se repite desde Acerca de → Ver tutorial\n- arranque: aparece un cartelito «Cargando…» mientras se cargan las librerías\n- limpieza: se sacó código y valores que nada usaba'),
     '0.23.0': ('Sin voz',

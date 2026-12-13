@@ -36,7 +36,8 @@ def move_weights(a, b, prof, ok):
         for n in names:
             if n in w:
                 w[n] *= f
-    if kc >= 0.7:                               # tonalidades que chocan: mezclas tapadas o cortas, que no dejan convivir las melodías
+    if kc >= 0.7:
+        mul(("bass_kill",), 1.6)                               # tonalidades que chocan: mezclas tapadas o cortas, que no dejan convivir las melodías
         mul(("filter_blend", "lp_open", "quick_swap"), 1.8)
         mul(("eq_blend", "slow_fade"), 0.4)
     elif kc <= 0.1:
@@ -69,6 +70,12 @@ def curves(move, p):
     """Ganancias por banda (graves, medios, agudos) de (saliente, entrante) en una mezcla solapada.
     Los graves nunca suenan juntos (se intercambian en el cambio de frase); medios y agudos conviven en el tramo
     central y se compensa el nivel para que la suma no suba."""
+    if move == "bass_kill":                     # los graves del saliente se cortan temprano y los del nuevo vuelven recién a mitad
+        lb_out, lb_in = 1 - smooth(p, 0.2, 0.26), smooth(p, 0.5, 0.53)
+        mi_in, hi_in = smooth(p, 0.04, 0.40), smooth(p, 0.0, 0.30)
+        mi_out, hi_out = 1 - smooth(p, 0.60, 0.98), 1 - smooth(p, 0.52, 0.92)
+        comp = (1.0 + np.minimum(mi_in, mi_out)) ** -0.6
+        return ((lb_out * comp, mi_out * comp, hi_out * comp), (lb_in * comp, mi_in * comp, hi_in * comp))
     if move in ("bass_swap", "filter_blend", "quick_swap", "lp_open"):   # el nuevo entra sin graves y se los queda de golpe
         lb = smooth(p, 0.485, 0.515)
     elif move == "slow_fade":                   # intercambio de graves muy gradual

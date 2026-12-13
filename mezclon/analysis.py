@@ -230,7 +230,7 @@ def key_cost(ka, kb, conf_a=1.0, conf_b=1.0):
     na, nb = int(ka[:-1]), int(kb[:-1])
     d = min((na - nb) % 12, (nb - na) % 12)
     if ka[-1] == kb[-1]:
-        return (0.0, 0.1, 0.55, 0.9, 1.0, 1.0, 1.0)[d]
+        return (0.0, 0.1, 0.4, 0.9, 1.0, 1.0, 1.0)[d]      # d=2: «salto de energía» (+2), suena bien si sube
     return (0.1, 0.7, 1.0, 1.0, 1.0, 1.0, 1.0)[d]
 
 KEY_MIN_CONF = 0.5
