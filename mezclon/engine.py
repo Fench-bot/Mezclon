@@ -366,7 +366,7 @@ class Engine:
         ok = abs(best - 1) <= pl.limit and A.t.info.conf >= CONF_MIN and B.t.info.conf >= CONF_MIN
         move, pre, secs = pl.move, pl.pre, pl.secs
         if MOVES[move]["sync"] and not ok:      # los tempos ya no calzan: mezcla libre en vez de forzar beats
-            move, pre, secs = "free_blend", 0, max(pl.secs, 12.0)
+            move, pre, secs = "free_blend", 0, min(max(pl.secs, 8.0), 10.0)
         spec = MOVES[move]
         B.rate = best if (ok and move != "free_blend") else 1.0
         Pw = 60.0 / a_eff * SR                  # muestras por beat (tiempo real)
@@ -430,7 +430,7 @@ class Engine:
             if T is None:
                 lo, mi, hi = A.bands(A.read(n))
                 out = lo + mi + hi
-                step = 0.01 * n / SR     # el tempo vuelve suavemente a su velocidad original
+                step = 0.03 * n / SR     # el tempo vuelve a su velocidad original en un par de segundos
                 A.rate += float(np.clip(1.0 - A.rate, -step, step))
                 if A.pos >= end_src:
                     self.cur = None
@@ -454,13 +454,13 @@ class Engine:
                     xa = frac_index(A.t.info.beats, (a_start + np.arange(n) * A.rate) / SR)
                     ib_ = time_of(B.t.info.beats, T.cue_x + T.mult * (xa - T.mix_x)) * SR
                     d = float(np.median(np.diff(ib_))) if n > 2 else B.rate
-                    if abs(d / max(B.rate, 1e-6) - 1) > max(2 * T.limit, 0.12):
+                    if abs(d / max(B.rate, 1e-6) - 1) > max(2 * T.limit, 0.08):
                         T.follow = False             # se desviaría demasiado: se sigue a velocidad fija
-                        B.rate = d if 0.5 < d < 2 else 1.0
+                        B.rate = d if abs(d - 1) <= 0.08 else 1.0      # nunca queda estirado de más
                         sb = B.read(n)
                     else:
                         sb = B.read(n, idx=ib_)
-                        B.rate = float(np.clip(d, 0.5, 2.0))
+                        B.rate = float(np.clip(d, 0.92, 1.08))
                 else:
                     sb = B.read(n)
                 lb, mb, hb = B.bands(sb)

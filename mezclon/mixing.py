@@ -141,7 +141,9 @@ def pick_exit(a, b, beats, lo, hi):
 def plan_mix(a, b, prof, from_sec, last_move=None):
     """Decide la técnica y el momento exacto: busca el mejor compás de A para salir (no el último posible) y deja el solape pegado a beats reales."""
     P = a.period
-    ta = float(np.clip(a.cue + 0.8 * prof["max_play"], from_sec, max(from_sec, a.play_end - 20.0)))   # tempo esperado en el punto de mezcla
+    span = max(a.play_end - a.cue, 1.0)
+    mp = min(max(prof["max_play"], 0.86 * span), 0.9 * span)      # el tema suena casi completo: se mezcla recién en su cierre
+    ta = float(np.clip(a.cue + 0.8 * mp, from_sec, max(from_sec, a.play_end - 20.0)))   # tempo esperado en el punto de mezcla
     move = choose_move(a, b, prof, last_move, ta)
     spec = MOVES[move]
     beats = prof["beats"] if spec["sync"] else 0
@@ -154,7 +156,7 @@ def plan_mix(a, b, prof, from_sec, last_move=None):
     fb = getattr(b, "form", None)
     if beats > 16 and fb is not None and fb["intro"] == 0:   # el que entra arranca con todo (y con voz): solape más corto
         beats = 16
-    secs = prof["secs"] if move == "free_blend" else 0.0
+    secs = min(prof["secs"], 10.0) if move == "free_blend" else 0.0
     pre = spec["pre"]
     short = min(a.play_end - a.active_start, b.play_end - b.active_start)
     while beats > 8 and beats * P > 0.4 * short:        # temas cortos: mezcla proporcionalmente más corta
@@ -169,12 +171,12 @@ def plan_mix(a, b, prof, from_sec, last_move=None):
     if latest < earliest:                       # tema corto o plan tardío: mezcla libre con lo que quede
         move, pre, beats = "free_blend", 0, 0
         earliest = from_sec
-        secs = max(1.5, min(prof["secs"], a.play_end - earliest - 1.0))
+        secs = max(1.5, min(prof["secs"], 10.0, a.play_end - earliest - 1.0))
         latest = a.play_end - (secs + 0.5)
-    hi = max(min(latest, a.cue + prof["max_play"]), earliest)
+    hi = max(min(latest, a.cue + mp), earliest)
     mix_t = None
     if a.conf >= CONF_MIN and beats:
-        lo = max(earliest, min(hi, a.cue + 0.55 * prof["max_play"]))      # un tema suena al menos más de la mitad de lo previsto
+        lo = max(earliest, min(hi, a.cue + 0.80 * mp))      # un tema suena al menos ~70 % de su duración
         ex = pick_exit(a, b, beats, lo, hi)
         if ex is not None:
             mix_t, beats = ex

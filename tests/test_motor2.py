@@ -62,7 +62,8 @@ for _ in range(5):
     t = pl.mix_src / SR
     bar_t = f["t"]
     assert np.min(np.abs(bar_t - t)) < 1e-6, "no cae en un inicio de compás"
-    assert A.cue + 0.55 * 110 - 0.1 <= t <= A.cue + 110 + 0.1, t
+    mp = max(110, 0.86 * (A.play_end - A.cue))
+    assert A.cue + 0.80 * mp - 0.1 <= t <= A.cue + mp + 0.1, t
     i = int(np.argmin(np.abs(bar_t - t)))
     nb = max(1, pl.beats // 4)
     hits += float(np.mean(f["v"][i:i + nb])) < 0.45

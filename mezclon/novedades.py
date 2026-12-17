@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.25.1': ('',
+        'Más canción, mezcla más corta y sin tempos raros.\n\n- cada tema suena casi completo (~80-85 %) antes de mezclar, en vez de un tope fijo por género que dejaba ~2 min de un tema de 4\n- el solape de mezcla pasa de ~15-20 s a ~8-10 s (16 beats; la mezcla libre, máximo 10 s)\n- el cambio de tempo se limita a ~5 % y, al terminar la mezcla, el tema vuelve a su velocidad original en un par de segundos (antes 1 % por segundo); se corrige el caso en que un tema entraba mucho más rápido'),
     '0.25.0': ('Armonía y energía',
         'Armonía y energía: el DJ elige mejor qué sigue y mezcla con más variedad.\n\n- tonalidad: ahora pesa más al elegir el siguiente tema (mucho en géneros melódicos, un poco en el resto) y acepta el «salto de energía» (+2 en la rueda Camelot)\n- curva de energía del set: el set arranca más tranquilo y sube y baja en ondas, en vez de ir al azar; se elige en Configuración (Ola, Subida, Pico o Sin curva)\n- dos transiciones nuevas: «Mezcla con eco» (el tema saliente se va en ecos) y «Corte de graves» (un respiro sin graves y vuelven con el tema nuevo)'),
     '0.24.1': ('',

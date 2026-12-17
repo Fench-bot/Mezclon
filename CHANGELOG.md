@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.25.1
+
+- Los temas suenan casi completos antes de mezclar (~80-85 %).
+- Mezclas más cortas (~8-10 s).
+- Cambio de tempo limitado a ~5 % y vuelta rápida a la velocidad original.
+
 ## 0.25.0 · «Armonía y energía»
 
 - Tonalidad con más peso al elegir el siguiente tema y aceptando el salto de energía (+2).
