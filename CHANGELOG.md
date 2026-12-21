@@ -2,6 +2,10 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.25.2
+
+- «Acerca de»: enlace, botones y QR de Mezclón Móvil (la versión web para celular).
+
 ## 0.25.1
 
 - Los temas suenan casi completos antes de mezclar (~80-85 %).

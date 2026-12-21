@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.25.2': ('',
+        'Nuevo: Mezclón Móvil, la versión para el celular.\n\n- en «Acerca de» ahora hay una sección con el enlace, un botón para abrirlo o copiarlo y un QR para escanear con el teléfono\n- funciona sin internet: se agrega a la pantalla de inicio y mezcla la música que tengas en el celular\n- sigue en fase de prueba'),
     '0.25.1': ('',
         'Más canción, mezcla más corta y sin tempos raros.\n\n- cada tema suena casi completo (~80-85 %) antes de mezclar, en vez de un tope fijo por género que dejaba ~2 min de un tema de 4\n- el solape de mezcla pasa de ~15-20 s a ~8-10 s (16 beats; la mezcla libre, máximo 10 s)\n- el cambio de tempo se limita a ~5 % y, al terminar la mezcla, el tema vuelve a su velocidad original en un par de segundos (antes 1 % por segundo); se corrige el caso en que un tema entraba mucho más rápido'),
     '0.25.0': ('Armonía y energía',

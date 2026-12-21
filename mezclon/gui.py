@@ -36,6 +36,7 @@ from . import library
 from . import net
 from . import i18n
 from .i18n import LANGS
+from .movil import MOVIL_URL, QR_PNG
 from .version import __version__
 
 LOUD_STEPS = [(-20.0, "Bajo"), (-17.5, "Normal"), (-15.0, "Alto")]       # sonoridad objetivo (escala aprox. de LUFS)
@@ -2094,6 +2095,34 @@ def run_gui():
                  justify="center").pack(pady=(0, 6))
         verl = tk.Label(w, text="", fg=DIM, bg=BG, wraplength=330, justify="center")
         verl.pack(pady=(0, 8))
+        mv = tk.Frame(w, bg=BG, highlightthickness=1, highlightbackground=T("#2a2f3d"))
+        mv.pack(padx=18, pady=(0, 10), fill="x")
+        try:
+            qr = tk.PhotoImage(data=QR_PNG)
+            w._qr = qr
+            tk.Label(mv, image=qr, bg=BG).pack(side="left", padx=10, pady=8)
+        except Exception:
+            pass
+        mr = tk.Frame(mv, bg=BG)
+        mr.pack(side="left", fill="both", expand=True, padx=(0, 10), pady=8)
+        tk.Label(mr, text=tr("Mezclón Móvil (prueba)"), fg=ACC, bg=BG, font=("TkDefaultFont", 11, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(mr, text=tr("Mezcla tu música en el celular, sin internet. Escaneá el QR o abrí el enlace desde el teléfono y agregalo a la pantalla de inicio."),
+                 fg=DIM, bg=BG, wraplength=210, justify="left").pack(anchor="w", pady=(2, 6))
+        mb = tk.Frame(mr, bg=BG)
+        mb.pack(anchor="w")
+
+        def copy_movil():
+            root.clipboard_clear()
+            root.clipboard_append(MOVIL_URL)
+            copy_b.config(text=tr("¡Copiado!"))
+            w.after(1600, lambda: copy_b.winfo_exists() and copy_b.config(text=tr("Copiar enlace")))
+
+        def open_movil():
+            import webbrowser
+            webbrowser.open(MOVIL_URL)
+        ttk.Button(mb, text=tr("Abrir"), command=open_movil).pack(side="left", padx=(0, 4))
+        copy_b = ttk.Button(mb, text=tr("Copiar enlace"), command=copy_movil)
+        copy_b.pack(side="left")
         bt = tk.Frame(w, bg=BG)
         bt.pack(pady=(0, 16))
 

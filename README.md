@@ -4,6 +4,12 @@
 
 # Mezclón
 
+> **📱 Mezclón Móvil (prueba)** — la versión para el celular, sin internet y sin instalar nada de una tienda.
+> Abrila desde el teléfono, agregala a la pantalla de inicio y mezclá la música que tengas guardada:
+> **<https://fench-bot.github.io/mezclon-movil/>** · [Ver el proyecto](https://github.com/Fench-bot/mezclon-movil)
+>
+> <img src="docs/img/qr-movil.png" alt="QR de Mezclón Móvil" width="130">
+
 Un DJ para la compu que mezcla solo. Le pasás carpetas, archivos o links de YouTube y va armando el set: busca el tempo de cada tema, elige cuál sigue, ecualiza y hace la transición como lo haría alguien en una mesa, con los dos temas sonando juntos un buen rato y los graves cambiando justo en el cambio de frase.
 
 Lo hice para dejarlo sonando en una fiesta sin tener que estar encima.
