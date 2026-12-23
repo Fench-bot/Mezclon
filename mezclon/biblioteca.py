@@ -1,0 +1,171 @@
+"""Biblioteca permanente de links (como la de un reproductor): se acuerda de cada tema aunque cierres el programa.
+
+La música no se guarda en la compu: de YouTube solo queda un archivo temporal en la caché, que se borra solo cuando se pasa del tope
+elegido. Los temas marcados «offline» no se borran nunca de la caché."""
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+
+from .constants import CACHE
+from .portable import DATA_DIR
+
+BIB_PATH = os.path.join(DATA_DIR, "biblioteca.json")
+_PARTIAL = (".part", ".ytdl", ".temp", ".title", ".json")
+_ID_RE = re.compile(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})")
+LIMITS_GB = (1, 2, 5, 10, 0)                      # 0 = sin límite
+
+
+def video_id(url):
+    m = _ID_RE.search(url or "")
+    return m.group(1) if m else None
+
+
+def url_for(vid):
+    return "https://www.youtube.com/watch?v=" + vid
+
+
+class Biblioteca:
+    def __init__(self, path=BIB_PATH, cache=CACHE):
+        self.path, self.cache = path, cache
+        self.items = {}                 # id -> dict(id, title, added, last, plays, bpm, key, dur, pin)
+        self._lock = threading.RLock()
+        self._dirty = False
+        self.load()
+
+    # ---- guardado
+    def load(self):
+        try:
+            with open(self.path, encoding="utf8") as f:
+                d = json.load(f)
+            self.items = {k: v for k, v in (d.get("items") or {}).items() if isinstance(v, dict)}
+        except (OSError, ValueError, AttributeError):
+            self.items = {}
+
+    def save(self):
+        with self._lock:
+            if not self._dirty:
+                return
+            try:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf8") as f:
+                    json.dump({"v": 1, "items": self.items}, f, ensure_ascii=False)
+                os.replace(tmp, self.path)
+                self._dirty = False
+            except OSError:
+                pass
+
+    # ---- temas
+    def upsert(self, vid, title=None, **fields):
+        if not vid:
+            return None
+        with self._lock:
+            it = self.items.get(vid)
+            if it is None:
+                it = self.items[vid] = {"id": vid, "title": title or vid, "added": time.time(), "last": 0, "plays": 0,
+                                        "bpm": 0, "key": "", "dur": 0, "pin": False}
+            if title and (it["title"] in (vid, "") or title != it["title"]):
+                it["title"] = title
+            for k, v in fields.items():
+                if v is not None:
+                    it[k] = v
+            self._dirty = True
+        self.save()
+        return it
+
+    def touch(self, vid):
+        with self._lock:
+            it = self.items.get(vid)
+            if it:
+                it["plays"] = it.get("plays", 0) + 1
+                it["last"] = time.time()
+                self._dirty = True
+        self.save()
+
+    def remove(self, vids):
+        with self._lock:
+            for v in vids:
+                self.items.pop(v, None)
+                self._dirty = True
+        self.save()
+
+    def set_pin(self, vids, pin):
+        with self._lock:
+            for v in vids:
+                if v in self.items:
+                    self.items[v]["pin"] = bool(pin)
+                    self._dirty = True
+        self.save()
+
+    def pinned(self):
+        with self._lock:
+            return [v for v, it in self.items.items() if it.get("pin")]
+
+    def listing(self, query=""):
+        q = (query or "").strip().lower()
+        with self._lock:
+            out = [dict(it) for it in self.items.values() if not q or q in it["title"].lower()]
+        return sorted(out, key=lambda it: it["added"], reverse=True)
+
+    # ---- caché
+    def cached_path(self, vid):
+        """Ruta del audio ya bajado de ese video (completo), o None."""
+        try:
+            for f in os.listdir(self.cache):
+                if f.startswith(vid + ".") and not f.endswith(_PARTIAL):
+                    p = os.path.join(self.cache, f)
+                    if os.path.getsize(p) >= 50_000:
+                        return p
+        except OSError:
+            pass
+        return None
+
+    def cache_bytes(self):
+        tot = 0
+        try:
+            for f in os.listdir(self.cache):
+                p = os.path.join(self.cache, f)
+                if os.path.isfile(p):
+                    tot += os.path.getsize(p)
+        except OSError:
+            pass
+        return tot
+
+    def pinned_paths(self):
+        return {p for p in (self.cached_path(v) for v in self.pinned()) if p}
+
+    def enforce(self, limit_bytes, keep=()):
+        """Borra de la caché lo menos usado hasta entrar en el tope. No toca lo que está en la lista (keep) ni lo marcado offline.
+        Devuelve los bytes liberados."""
+        if not limit_bytes:
+            return 0
+        keep_ids = {os.path.basename(k).split(".")[0] for k in set(keep) | self.pinned_paths()}
+        groups = {}                                    # id -> [último uso, bytes, archivos]
+        try:
+            for f in os.listdir(self.cache):
+                p = os.path.join(self.cache, f)
+                if not os.path.isfile(p):
+                    continue
+                vid = f.split(".")[0]
+                g = groups.setdefault(vid, [0, 0, []])
+                g[0] = max(g[0], os.path.getmtime(p), (self.items.get(vid) or {}).get("last", 0))
+                g[1] += os.path.getsize(p)
+                g[2].append(p)
+        except OSError:
+            return 0
+        total, freed = sum(g[1] for g in groups.values()), 0
+        for vid, (last, sz, files) in sorted(groups.items(), key=lambda kv: kv[1][0]):
+            if total - freed <= limit_bytes:
+                break
+            if vid in keep_ids:
+                continue
+            for p in files:
+                try:
+                    os.remove(p)
+                except OSError:
+                    sz = 0
+            freed += sz
+        return freed

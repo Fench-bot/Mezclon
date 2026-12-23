@@ -36,6 +36,7 @@ from . import library
 from . import net
 from . import i18n
 from .i18n import LANGS
+from .biblioteca import LIMITS_GB
 from .movil import MOVIL_URL, QR_PNG
 from .version import __version__
 
@@ -111,8 +112,10 @@ def run_gui():
                ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()),
                ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()),
                ttk.Button(top, text=tr("🎵 Mi música"), command=lambda: load_library())]
+    bibbtn = ttk.Button(top, text=tr("📚 Biblioteca"), command=lambda: show_biblioteca())
     for b_ in addbtns:
         b_.pack(side="left", padx=2)
+    bibbtn.pack(side="left", padx=2)
 
     cfgbtn = ttk.Button(top, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
     cfgbtn.pack(side="right", padx=(10, 2))
@@ -135,6 +138,7 @@ def run_gui():
     normv = tk.BooleanVar(value=cfg["norm"])
     harmv = tk.BooleanVar(value=cfg["harmonic"])
     dj.arc = cfg["energy_arc"] if cfg["energy_arc"] in ARCS else "ola"
+    dj.cache_gb = cfg["cache_gb"] if cfg["cache_gb"] in LIMITS_GB else 2
     arecv = tk.BooleanVar(value=cfg["auto_rec"])
     NORM["on"], dj.harmonic, dj.auto_rec = cfg["norm"], cfg["harmonic"], cfg["auto_rec"]
     NORM["level"], NORM["target"] = bool(cfg["norm_level"]), float(cfg["norm_target"])
@@ -183,7 +187,7 @@ def run_gui():
         save_config({"smart": smart.get(), "repeat": rep.get(), "fx": fxv.get(), "clean": cleanv.get(),
                      "save_dir": last_dir["v"], "ask_dir": askv.get(), "quality": dj.save_quality,
                      "auto_update": updv.get(), "net_mode": net.get_mode(), "yt_cookies": net.get_cookies(), "last_check": upd_state["last"],
-                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "energy_arc": dj.arc, "auto_rec": arecv.get(), "ai_on": aiv.get(), "ai_gpu": aigv.get(),
+                     "norm": normv.get(), "norm_level": levv.get(), "norm_target": NORM["target"], "harmonic": harmv.get(), "energy_arc": dj.arc, "cache_gb": dj.cache_gb, "auto_rec": arecv.get(), "ai_on": aiv.get(), "ai_gpu": aigv.get(),
                      "guests_on": guestv.get(), "lid_mode": lidv.get(), "guest_max": dict(dj.guest_max),
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
@@ -805,7 +809,7 @@ def run_gui():
     cachelbl = ttk.Label(sg, text="", foreground=DESC, wraplength=380, justify="left")
 
     def keep_paths():
-        return {e.path for e in dj.entries if e.path}
+        return dj.library_keep()
 
     def refresh_cache():
         tot, n = cache_size(keep_paths())
@@ -816,6 +820,16 @@ def run_gui():
         refresh_cache()
         dj.log(tr("Descargas temporales vaciadas: %s liberados") % human(freed))
 
+    def on_cachegb(ev=None):
+        dj.cache_gb = LIMITS_GB[cachebox.current()]
+        persist()
+        dj.trim_cache()
+        refresh_cache()
+    ttk.Label(sg, text=tr("Espacio máximo para descargas temporales:"), foreground=DESC).pack(anchor="w", pady=(8, 2))
+    cachebox = ttk.Combobox(sg, values=[(("%d GB" % g) if g else tr("Sin límite")) for g in LIMITS_GB], state="readonly", width=14)
+    cachebox.current(LIMITS_GB.index(dj.cache_gb))
+    cachebox.pack(anchor="w")
+    cachebox.bind("<<ComboboxSelected>>", on_cachegb)
     cachelbl.pack(anchor="w", pady=(6, 2))
     ttk.Button(sg, text=tr("Vaciar descargas temporales"), command=wipe_cache).pack(anchor="w", pady=(0, 8))
 
@@ -829,6 +843,7 @@ def run_gui():
             v.set(DEFAULTS[k])
         NORM["on"], dj.harmonic, dj.auto_rec = normv.get(), harmv.get(), arecv.get()
         dj.arc = DEFAULTS["energy_arc"]; arcbox.current(0)
+        dj.cache_gb = DEFAULTS["cache_gb"]; cachebox.current(LIMITS_GB.index(dj.cache_gb))
         NORM["level"], NORM["target"] = levv.get(), DEFAULTS["norm_target"]
         lbox.current(1)
         aipack.CFG["on"], aipack.CFG["gpu"] = aiv.get(), aigv.get()
@@ -1258,6 +1273,8 @@ def run_gui():
                                  text=tr("Es un DJ que mezcla tus canciones solo. Ya viene listo para usar: no hace falta configurar nada. Te muestro lo básico en un minuto."))),
             ("", "add", dict(target=addbtns, title=tr("1. Sumá música"),
                              text=tr("Arrastrá archivos a la ventana o usá estos botones: archivos sueltos, una carpeta entera, un link o playlist de YouTube, o «Mi música»."))),
+            ("0.26.0", "biblioteca", dict(target=bibbtn, title=tr("Nuevo: la biblioteca"),
+                                          text=tr("Todo lo que agregás por link queda guardado acá aunque cierres el programa. Podés buscarlo, mandarlo a la lista y marcarlo «offline» para escucharlo sin internet. La música no ocupa lugar en tu compu: solo se guarda temporalmente, con el tope que elijas en Configuración."))),
             ("", "genre", dict(target=genre, title=tr("2. El género"),
                                text=tr("«Automático» funciona bien: Mezclón se da cuenta por la carpeta. Si querés, elegí un género para ajustar cómo mezcla."))),
             ("", "list", dict(target=tree, title=tr("3. Tu lista"),
@@ -2066,6 +2083,104 @@ def run_gui():
             ttk.Button(brow, text=tr("Ver la última sesión"), command=lambda: (w.destroy(), show_wrapped(last))).pack(side="left")
         ttk.Button(brow, text=tr("Cerrar"), command=w.destroy).pack(side="right")
 
+    bibwin = {"w": None}
+
+    def show_biblioteca():
+        """Biblioteca permanente: todo lo que agregaste por link queda acá aunque cierres el programa."""
+        if bibwin["w"] is not None and bibwin["w"].winfo_exists():
+            bibwin["w"].lift()
+            return
+        w = tk.Toplevel(root)
+        bibwin["w"] = w
+        w.title(tr("Biblioteca"))
+        w.configure(bg=BG)
+        w.geometry("760x480")
+        w.minsize(560, 320)
+        bar = ttk.Frame(w, padding=8)
+        bar.pack(fill="x")
+        q = tk.StringVar()
+        ttk.Label(bar, text=tr("Buscar:")).pack(side="left")
+        ent = ttk.Entry(bar, textvariable=q, width=30)
+        ent.pack(side="left", padx=6)
+        info = ttk.Label(bar, text="", foreground=DESC)
+        info.pack(side="right")
+        fr = ttk.Frame(w, padding=(8, 0))
+        fr.pack(fill="both", expand=True)
+        cols = (("t", tr("Título"), 340), ("b", "BPM", 60), ("k", tr("Tono"), 55), ("s", tr("Estado"), 120), ("p", tr("Veces"), 55))
+        tv = ttk.Treeview(fr, columns=[c[0] for c in cols], show="headings", selectmode="extended")
+        for k, txt, wd in cols:
+            tv.heading(k, text=txt)
+            tv.column(k, width=wd, anchor="w" if k == "t" else "center", stretch=(k == "t"))
+        sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        empty = ttk.Label(w, text=tr("Todavía no hay nada acá. Cada link o playlist de YouTube que agregues queda guardado en esta biblioteca."),
+                          foreground=DESC, wraplength=560, justify="center")
+
+        def state(it):
+            has = dj.bib.cached_path(it["id"]) is not None
+            if it.get("pin"):
+                return tr("📌 Offline") if has else tr("📌 Bajando…")
+            return tr("💾 En caché") if has else tr("☁ Solo link")
+
+        def fill(*_):
+            sel = set(tv.selection())
+            tv.delete(*tv.get_children())
+            rows = dj.bib.listing(q.get())
+            for it in rows:
+                tv.insert("", "end", iid=it["id"], values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–", state(it), it.get("plays", 0)))
+            tv.selection_set([i for i in sel if tv.exists(i)])
+            n = len(dj.bib.items)
+            info.config(text=tr("%d temas · caché %s") % (n, human(dj.bib.cache_bytes())))
+            if n == 0:
+                empty.place(relx=0.5, rely=0.5, anchor="center")
+            else:
+                empty.place_forget()
+
+        def chosen():
+            return list(tv.selection())
+
+        def to_queue():
+            ids = chosen()
+            if not ids:
+                return messagebox.showinfo(tr("Biblioteca"), tr("Elegí uno o más temas."), parent=w)
+            n = dj.bib_add(ids)
+            dj.log(tr("Biblioteca: agregué %d temas a la lista") % n)
+
+        def pin(on):
+            ids = chosen()
+            if not ids:
+                return messagebox.showinfo(tr("Biblioteca"), tr("Elegí uno o más temas."), parent=w)
+            dj.bib.set_pin(ids, on)
+            if on:
+                dj.prefetch_pinned()
+            fill()
+
+        def forget():
+            ids = chosen()
+            if ids and messagebox.askyesno(tr("Biblioteca"), tr("¿Sacar %d temas de la biblioteca? No se borra nada de tu compu.") % len(ids), parent=w):
+                dj.bib.remove(ids)
+                fill()
+        bb = ttk.Frame(w, padding=8)
+        bb.pack(fill="x")
+        ttk.Button(bb, text=tr("Agregar a la lista"), style="Accent.TButton", command=to_queue).pack(side="left", padx=2)
+        ttk.Button(bb, text=tr("📌 Guardar offline"), command=lambda: pin(True)).pack(side="left", padx=2)
+        ttk.Button(bb, text=tr("Quitar offline"), command=lambda: pin(False)).pack(side="left", padx=2)
+        ttk.Button(bb, text=tr("Sacar de la biblioteca"), command=forget).pack(side="left", padx=2)
+        ttk.Button(bb, text=tr("Cerrar"), command=w.destroy).pack(side="right", padx=2)
+        tv.bind("<Double-1>", lambda e: to_queue())
+        q.trace_add("write", fill)
+
+        def tick():
+            if w.winfo_exists():
+                fill()
+                w.after(4000, tick)
+        fill()
+        w.after(4000, tick)
+        w.bind("<Escape>", lambda e: w.destroy())
+        ent.focus_set()
+
     def show_about():
         """Pantalla «Acerca de»: quién lo hizo, versión y licencia."""
         if party["on"]:
@@ -2624,6 +2739,7 @@ def run_gui():
     refresh_list()
     refresh_guests()
     root.after(300, maybe_show_notes)
+    root.after(25000, dj.prefetch_pinned)                              # temas marcados offline que falten en la caché
     if library.PORTABLE and library.resolve_root(lib["root"]):         # desde un pendrive con su carpeta de música al lado: nada que preguntar
         lib["done"] = True
     if first_run:                                                     # primera vez en esta compu: tutorial completo apenas abre y, después, se ofrece armar la carpeta de música

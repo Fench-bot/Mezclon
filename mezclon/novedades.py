@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.26.0': ('Biblioteca',
+        'Biblioteca: tus links quedan guardados.\n\n- botón «📚 Biblioteca»: todo lo que agregás por link o playlist de YouTube queda guardado aunque cierres el programa, con BPM, tono y cuántas veces sonó\n- se puede buscar, mandar a la lista (doble clic) y sacar de la biblioteca sin borrar nada de la compu\n- «Guardar offline»: los temas marcados se bajan solos en segundo plano y no se borran de la caché, para escucharlos sin internet\n- la música no ocupa lugar de más: las descargas temporales respetan un tope (1, 2, 5, 10 GB o sin límite, en Configuración) y se limpian solas, empezando por lo menos usado\n- primer paso del Mezclón 2.0: después viene el buscador de YouTube y el diseño tipo reproductor'),
     '0.25.2': ('',
         'Nuevo: Mezclón Móvil, la versión para el celular.\n\n- en «Acerca de» ahora hay una sección con el enlace, un botón para abrirlo o copiarlo y un QR para escanear con el teléfono\n- funciona sin internet: se agrega a la pantalla de inicio y mezcla la música que tengas en el celular\n- sigue en fase de prueba'),
     '0.25.1': ('',

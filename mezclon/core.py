@@ -17,6 +17,7 @@ from .analysis import analyze, key_cost
 from .constants import DATA_DIR, SR
 from .portable import PORTABLE, sets_default
 from .engine import Engine, Output, TrackData
+from .biblioteca import Biblioteca, url_for, video_id
 from .entry import Entry, same_audio
 from . import net
 from .power import lower_thread_priority
@@ -93,6 +94,9 @@ class DJ:
         self.skip_pending = False
         self.save_quality = "light"
         self.harmonic = True
+        self.bib = Biblioteca()       # biblioteca permanente de links
+        self.cache_gb = 2             # tope de la caché de YouTube (0 = sin límite)
+        self._prefetching = False
         self.arc = "ola"            # curva de energía del set: off / ola / subida / pico
         self.set_n = 0              # temas que ya sonaron en este set
         self.rec = Recorder()
@@ -194,6 +198,52 @@ class DJ:
         self.add_url(url, whole=True, hint=g)
         if g and switch:
             self.set_genre(g)
+
+    # ---- biblioteca y caché
+    def trim_cache(self):
+        """Mantiene la caché de YouTube dentro del tope elegido (sin tocar lo que está en la lista ni lo marcado offline)."""
+        try:
+            return self.bib.enforce(int(self.cache_gb * 1e9), {e.path for e in self.entries if e.path})
+        except Exception:
+            return 0
+
+    def library_keep(self):
+        """Archivos de la caché que no se deben borrar: los de la lista y los marcados offline."""
+        return {e.path for e in self.entries if e.path} | self.bib.pinned_paths()
+
+    def bib_add(self, vids):
+        """Lleva temas de la biblioteca a la lista de reproducción."""
+        n = 0
+        for v in vids:
+            it = self.bib.items.get(v)
+            if it is not None:
+                self.add_url(url_for(v), whole=False)
+                n += 1
+        return n
+
+    def prefetch_pinned(self):
+        """Baja en segundo plano los temas marcados offline que todavía no están en la caché."""
+        if self._prefetching or net.offline():
+            return
+        todo = [v for v in self.bib.pinned() if self.bib.cached_path(v) is None]
+        if not todo:
+            return
+        self._prefetching = True
+
+        def work():
+            try:
+                for v in todo:
+                    if net.offline() or not self.bib.items.get(v, {}).get("pin"):
+                        continue
+                    try:
+                        download_youtube(url_for(v))
+                        self.bib.upsert(v)
+                    except Exception as ex:
+                        self.log(tr("No pude guardar «%s» para offline: %s") % (self.bib.items.get(v, {}).get("title", v)[:40], str(ex).replace("ERROR: ", "")[:80]))
+                self.log(tr("Biblioteca: listo lo que marcaste para offline"))
+            finally:
+                self._prefetching = False
+        threading.Thread(target=work, daemon=True).start()
 
     def add_url(self, url, whole=None, hint=None):
         """Video suelto o playlist. whole=True/False decide qué hacer con un video que viene dentro de una playlist."""
@@ -323,6 +373,8 @@ class DJ:
                 return False
             twin = self._title_dup(e)
             self.entries.append(e)
+        if e.is_url:
+            self.bib.upsert(video_id(e.src), e.title)
         if twin is not None:
             self._note_dup(twin, e, "mismo título")
         self._submit(e)
@@ -481,6 +533,8 @@ class DJ:
                 e._keys = None
                 ok = True
                 net.record_ok()
+                self.bib.upsert(e.vid, e.title)
+                self.trim_cache()
                 break
             except Cancelled:
                 return
@@ -560,6 +614,8 @@ class DJ:
                 self.log(tr("«%s» suena igual que «%s»") % (e.title[:32], other.title[:32]))
             e.status = "listo"
             i = e.info
+            if e.vid:
+                self.bib.upsert(e.vid, e.title, bpm=round(float(i.bpm), 1), key=getattr(i, "key", "") or "", dur=round(float(i.play_end - i.active_start), 1))
             if self.clean and (i.trim_lead > 3 or i.trim_tail > 3 or e.cuts_used):
                 self.log(tr("«%s»: limpiado (intro %s, final %s%s)") % (
                     e.title[:40], fmt(i.trim_lead), fmt(i.trim_tail), tr(", partes no musicales quitadas") if e.cuts_used else ""))
@@ -665,6 +721,8 @@ class DJ:
                         self.now.status = "tocada"
                     if ce is not None:
                         ce.status = "sonando"
+                        if ce.vid:
+                            self.bib.touch(ce.vid)
                         self.stats["tracks"] += 1
                         self.stats["requests"] += 1 if ce.guest else 0
                         self.stats_dirty = True

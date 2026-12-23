@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.26.0 · «Biblioteca»
+
+- Biblioteca permanente de links (botón «📚 Biblioteca»): se acuerda de cada tema con BPM, tono y reproducciones.
+- «Guardar offline» por tema y tope de espacio para las descargas temporales (1, 2, 5, 10 GB o sin límite).
+- Primera etapa del Mezclón 2.0.
+
 ## 0.25.2
 
 - «Acerca de»: enlace, botones y QR de Mezclón Móvil (la versión web para celular).
