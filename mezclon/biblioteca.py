@@ -169,3 +169,54 @@ class Biblioteca:
                     sz = 0
             freed += sz
         return freed
+
+
+# ---- buscador de YouTube (se usa desde la ventana Biblioteca)
+def fmt_dur(sec):
+    if not sec:
+        return "–"
+    sec = int(sec)
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return "%d:%02d:%02d" % (h, m, s) if h else "%d:%02d" % (m, s)
+
+
+def normalize_results(entries):
+    """De lo que devuelve yt-dlp a [{id, title, channel, dur}] solo con videos (sin canales ni playlists)."""
+    out, seen = [], set()
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        vid = e.get("id") or ""
+        if len(vid) != 11 or vid in seen or not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+            continue
+        seen.add(vid)
+        out.append({"id": vid, "title": (e.get("title") or vid).strip(), "channel": (e.get("channel") or e.get("uploader") or "").strip(),
+                    "dur": int(e.get("duration") or 0)})
+    return out
+
+
+def search(query, n=15):
+    """Busca en YouTube por nombre. Si el texto es un link de un video lo devuelve directo. Puede tirar excepciones de red."""
+    from . import guests
+    vid = guests.video_id_from_link(query)
+    if vid:
+        info = guests.yt_info("https://www.youtube.com/watch?v=" + vid) or {}
+        return normalize_results([{**info, "id": vid}])
+    return normalize_results(guests.yt_search(query, n))[:n]
+
+
+def thumb_png(vid, size=(96, 54), timeout=8):
+    """Miniatura del video como PNG (bytes) para mostrar en la lista, o None si no se pudo bajar."""
+    import io
+    import urllib.request
+    try:
+        from PIL import Image
+        req = urllib.request.Request("https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            im = Image.open(io.BytesIO(r.read())).convert("RGB")
+        im = im.resize(size, Image.LANCZOS)
+        b = io.BytesIO()
+        im.save(b, "PNG")
+        return b.getvalue()
+    except Exception:
+        return None

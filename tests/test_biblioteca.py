@@ -70,3 +70,21 @@ dj.add_url = lambda url, whole=None, hint=None: seen.append((url, whole))
 assert dj.bib_add(["DDDDDDDDDDD", "NOEXISTE0000"]) == 1 and seen == [("https://www.youtube.com/watch?v=DDDDDDDDDDD", False)]
 assert dj.trim_cache() == 0
 print("OK integración biblioteca")
+
+# buscador: normalización de lo que devuelve yt-dlp
+from mezclon.biblioteca import fmt_dur, normalize_results, search as bsearch
+raw = [{"id": "aaaaaaaaaaa", "title": " Tema 1 ", "channel": "Canal X", "duration": 215},
+       {"id": "aaaaaaaaaaa", "title": "repetido"},                                   # repetido: se descarta
+       {"id": "UCxxxxxxxxxxxxxxxxxxxxxx", "title": "Un canal"},                       # no es un video de 11 caracteres
+       {"id": "bbbbbbbbbbb", "title": "Tema 2", "uploader": "Subidor", "duration": 3725.4},
+       {"id": "cccccccccc!", "title": "id inválido"}, None, "x"]
+r = normalize_results(raw)
+assert [x["id"] for x in r] == ["aaaaaaaaaaa", "bbbbbbbbbbb"] and r[0]["title"] == "Tema 1" and r[0]["channel"] == "Canal X" and r[1]["channel"] == "Subidor"
+assert fmt_dur(215) == "3:35" and fmt_dur(3725) == "1:02:05" and fmt_dur(0) == "–"
+from mezclon import guests
+guests.yt_search = lambda q, n=12: raw
+assert [x["id"] for x in bsearch("hola mundo")] == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+guests.yt_info = lambda url: {"title": "Directo", "duration": 100, "channel": "C"}
+d = bsearch("https://youtu.be/dQw4w9WgXcQ")
+assert d == [{"id": "dQw4w9WgXcQ", "title": "Directo", "channel": "C", "dur": 100}], d
+print("OK buscador")

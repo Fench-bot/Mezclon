@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.27.0': ('Buscador',
+        'Buscar en YouTube sin salir del programa.\n\n- en la ventana «📚 Biblioteca» hay una pestaña nueva, «🔎 Buscar en YouTube»: escribís un nombre (o pegás un link) y ves portada, canal y duración\n- cada resultado marca si ya está en tu biblioteca\n- «Agregar a la lista» lo baja, lo analiza y lo suma a la cola; «Solo a la biblioteca» lo guarda como link sin bajar nada\n- doble clic en un resultado = agregar a la lista'),
     '0.26.0': ('Biblioteca',
         'Biblioteca: tus links quedan guardados.\n\n- botón «📚 Biblioteca»: todo lo que agregás por link o playlist de YouTube queda guardado aunque cierres el programa, con BPM, tono y cuántas veces sonó\n- se puede buscar, mandar a la lista (doble clic) y sacar de la biblioteca sin borrar nada de la compu\n- «Guardar offline»: los temas marcados se bajan solos en segundo plano y no se borran de la caché, para escucharlos sin internet\n- la música no ocupa lugar de más: las descargas temporales respetan un tope (1, 2, 5, 10 GB o sin límite, en Configuración) y se limpian solas, empezando por lo menos usado\n- primer paso del Mezclón 2.0: después viene el buscador de YouTube y el diseño tipo reproductor'),
     '0.25.2': ('',

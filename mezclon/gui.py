@@ -4,6 +4,7 @@ import sys
 import math
 import time
 import threading
+import queue
 import re
 
 import numpy as np
@@ -36,7 +37,7 @@ from . import library
 from . import net
 from . import i18n
 from .i18n import LANGS
-from .biblioteca import LIMITS_GB
+from .biblioteca import LIMITS_GB, fmt_dur, search as bib_search, thumb_png, url_for as bib_url
 from .movil import MOVIL_URL, QR_PNG
 from .version import __version__
 
@@ -1275,6 +1276,8 @@ def run_gui():
                              text=tr("Arrastrá archivos a la ventana o usá estos botones: archivos sueltos, una carpeta entera, un link o playlist de YouTube, o «Mi música»."))),
             ("0.26.0", "biblioteca", dict(target=bibbtn, title=tr("Nuevo: la biblioteca"),
                                           text=tr("Todo lo que agregás por link queda guardado acá aunque cierres el programa. Podés buscarlo, mandarlo a la lista y marcarlo «offline» para escucharlo sin internet. La música no ocupa lugar en tu compu: solo se guarda temporalmente, con el tope que elijas en Configuración."))),
+            ("0.27.0", "buscador", dict(target=bibbtn, title=tr("Nuevo: buscar en YouTube"),
+                                        text=tr("Dentro de la Biblioteca hay una pestaña para buscar en YouTube por nombre: ves portada, canal y duración, y lo mandás a la lista o solo a tu biblioteca."))),
             ("", "genre", dict(target=genre, title=tr("2. El género"),
                                text=tr("«Automático» funciona bien: Mezclón se da cuenta por la carpeta. Si querés, elegí un género para ajustar cómo mezcla."))),
             ("", "list", dict(target=tree, title=tr("3. Tu lista"),
@@ -2096,7 +2099,13 @@ def run_gui():
         w.configure(bg=BG)
         w.geometry("760x480")
         w.minsize(560, 320)
-        bar = ttk.Frame(w, padding=8)
+        st.configure("Cov.Treeview", rowheight=58)
+        nb = ttk.Notebook(w)
+        nb.pack(fill="both", expand=True)
+        tab1, tab2 = ttk.Frame(nb), ttk.Frame(nb)
+        nb.add(tab1, text=tr("Mi biblioteca"))
+        nb.add(tab2, text=tr("🔎 Buscar en YouTube"))
+        bar = ttk.Frame(tab1, padding=8)
         bar.pack(fill="x")
         q = tk.StringVar()
         ttk.Label(bar, text=tr("Buscar:")).pack(side="left")
@@ -2104,7 +2113,7 @@ def run_gui():
         ent.pack(side="left", padx=6)
         info = ttk.Label(bar, text="", foreground=DESC)
         info.pack(side="right")
-        fr = ttk.Frame(w, padding=(8, 0))
+        fr = ttk.Frame(tab1, padding=(8, 0))
         fr.pack(fill="both", expand=True)
         cols = (("t", tr("Título"), 340), ("b", "BPM", 60), ("k", tr("Tono"), 55), ("s", tr("Estado"), 120), ("p", tr("Veces"), 55))
         tv = ttk.Treeview(fr, columns=[c[0] for c in cols], show="headings", selectmode="extended")
@@ -2115,7 +2124,7 @@ def run_gui():
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        empty = ttk.Label(w, text=tr("Todavía no hay nada acá. Cada link o playlist de YouTube que agregues queda guardado en esta biblioteca."),
+        empty = ttk.Label(tab1, text=tr("Todavía no hay nada acá. Cada link o playlist de YouTube que agregues queda guardado en esta biblioteca."),
                           foreground=DESC, wraplength=560, justify="center")
 
         def state(it):
@@ -2162,7 +2171,7 @@ def run_gui():
             if ids and messagebox.askyesno(tr("Biblioteca"), tr("¿Sacar %d temas de la biblioteca? No se borra nada de tu compu.") % len(ids), parent=w):
                 dj.bib.remove(ids)
                 fill()
-        bb = ttk.Frame(w, padding=8)
+        bb = ttk.Frame(tab1, padding=8)
         bb.pack(fill="x")
         ttk.Button(bb, text=tr("Agregar a la lista"), style="Accent.TButton", command=to_queue).pack(side="left", padx=2)
         ttk.Button(bb, text=tr("📌 Guardar offline"), command=lambda: pin(True)).pack(side="left", padx=2)
@@ -2172,6 +2181,129 @@ def run_gui():
         tv.bind("<Double-1>", lambda e: to_queue())
         q.trace_add("write", fill)
 
+        # ---- pestaña «Buscar en YouTube»: resultados con portada, duración y canal
+        sq = tk.StringVar()
+        sbar = ttk.Frame(tab2, padding=8)
+        sbar.pack(fill="x")
+        ttk.Label(sbar, text=tr("Buscar en YouTube:")).pack(side="left")
+        sent = ttk.Entry(sbar, textvariable=sq, width=34)
+        sent.pack(side="left", padx=6)
+        gob = ttk.Button(sbar, text=tr("Buscar"), style="Accent.TButton")
+        gob.pack(side="left")
+        smsg = ttk.Label(sbar, text="", foreground=DESC)
+        smsg.pack(side="right")
+        sfr = ttk.Frame(tab2, padding=(8, 0))
+        sfr.pack(fill="both", expand=True)
+        stv = ttk.Treeview(sfr, columns=("t", "c", "d", "s"), show="tree headings", style="Cov.Treeview", selectmode="extended")
+        stv.heading("#0", text="")
+        stv.column("#0", width=112, stretch=False)
+        for k, txt, wd in (("t", tr("Título"), 260), ("c", tr("Canal"), 130), ("d", tr("Duración"), 70), ("s", tr("Estado"), 130)):
+            stv.heading(k, text=txt)
+            stv.column(k, width=wd, anchor="w" if k in "tc" else "center", stretch=(k == "t"))
+        ssb = ttk.Scrollbar(sfr, orient="vertical", command=stv.yview)
+        stv.configure(yscrollcommand=ssb.set)
+        stv.pack(side="left", fill="both", expand=True)
+        ssb.pack(side="right", fill="y")
+        res_by_id, thumbs, tok, inbox = {}, {}, {"n": 0}, queue.Queue()
+        w._thumbs = thumbs
+
+        def where(vid):
+            return tr("✓ En tu biblioteca") if vid in dj.bib.items else ""
+
+        def pump():                                        # lo que hacen los hilos de fondo llega acá, ya en el hilo de la ventana
+            try:
+                while True:
+                    inbox.get_nowait()()
+            except queue.Empty:
+                pass
+            if w.winfo_exists():
+                w.after(120, pump)
+
+        def show(my, res):
+            if my != tok["n"] or not w.winfo_exists():
+                return
+            gob.state(["!disabled"])
+            if isinstance(res, Exception):
+                smsg.config(text=tr("No pude buscar: %s") % str(res).replace("ERROR: ", "")[:70])
+                return
+            stv.delete(*stv.get_children())
+            res_by_id.clear()
+            for r in res:
+                res_by_id[r["id"]] = r
+                stv.insert("", "end", iid=r["id"], text="", values=(r["title"], r["channel"], fmt_dur(r["dur"]), where(r["id"])))
+            smsg.config(text=(tr("%d resultados") % len(res)) if res else tr("Sin resultados"))
+            threading.Thread(target=load_thumbs, args=(my, [r["id"] for r in res]), daemon=True).start()
+
+        def load_thumbs(my, ids):
+            for vid in ids:
+                if my != tok["n"]:
+                    return
+                png = thumb_png(vid)
+                if png:
+                    inbox.put(lambda v=vid, p=png: put_thumb(my, v, p))
+
+        def put_thumb(my, vid, png):
+            if my == tok["n"] and stv.exists(vid):
+                thumbs[vid] = tk.PhotoImage(data=png)
+                stv.item(vid, image=thumbs[vid])
+
+        def do_search(*_):
+            text = sq.get().strip()
+            if not text:
+                return
+            if net.offline():
+                smsg.config(text=tr("Sin internet: no se puede buscar."))
+                return
+            tok["n"] += 1
+            my = tok["n"]
+            smsg.config(text=tr("Buscando…"))
+            gob.state(["disabled"])
+
+            def work():
+                try:
+                    r = bib_search(text)
+                except Exception as ex:
+                    r = ex
+                inbox.put(lambda: show(my, r))
+            threading.Thread(target=work, daemon=True).start()
+
+        def picked():
+            ids = list(stv.selection())
+            if not ids:
+                messagebox.showinfo(tr("Biblioteca"), tr("Elegí uno o más resultados."), parent=w)
+            return ids
+
+        def refresh_status():
+            for vid in stv.get_children():
+                stv.set(vid, "s", where(vid))
+            fill()
+
+        def s_to_queue():
+            ids = picked()
+            for vid in ids:
+                dj.bib.upsert(vid, res_by_id[vid]["title"], dur=res_by_id[vid]["dur"] or None)
+                dj.add_url(bib_url(vid), whole=False)
+            if ids:
+                dj.log(tr("Biblioteca: agregué %d temas a la lista") % len(ids))
+                refresh_status()
+
+        def s_to_lib():
+            ids = picked()
+            for vid in ids:
+                dj.bib.upsert(vid, res_by_id[vid]["title"], dur=res_by_id[vid]["dur"] or None)
+            if ids:
+                smsg.config(text=tr("%d guardados en la biblioteca") % len(ids))
+                refresh_status()
+        sb2 = ttk.Frame(tab2, padding=8)
+        sb2.pack(fill="x")
+        ttk.Button(sb2, text=tr("Agregar a la lista"), style="Accent.TButton", command=s_to_queue).pack(side="left", padx=2)
+        ttk.Button(sb2, text=tr("Solo a la biblioteca"), command=s_to_lib).pack(side="left", padx=2)
+        ttk.Button(sb2, text=tr("Cerrar"), command=w.destroy).pack(side="right", padx=2)
+        gob.config(command=do_search)
+        sent.bind("<Return>", do_search)
+        stv.bind("<Double-1>", lambda e: s_to_queue())
+        w.after(120, pump)
+
         def tick():
             if w.winfo_exists():
                 fill()
@@ -2179,6 +2311,7 @@ def run_gui():
         fill()
         w.after(4000, tick)
         w.bind("<Escape>", lambda e: w.destroy())
+        nb.bind("<<NotebookTabChanged>>", lambda e: (sent if nb.index("current") else ent).focus_set())
         ent.focus_set()
 
     def show_about():

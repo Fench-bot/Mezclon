@@ -2,6 +2,11 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.27.0 · «Buscador»
+
+- Pestaña «Buscar en YouTube» dentro de la Biblioteca: portada, canal, duración y marca de «ya en tu biblioteca».
+- «Agregar a la lista» o «Solo a la biblioteca».
+
 ## 0.26.0 · «Biblioteca»
 
 - Biblioteca permanente de links (botón «📚 Biblioteca»): se acuerda de cada tema con BPM, tono y reproducciones.
