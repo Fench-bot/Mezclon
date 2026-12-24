@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.28.1': ('Configuración ordenada',
+        'Configuración ahora está ordenada por secciones.\n\n- pestañas: Audio, Ecualizador, DJ y mezcla, Biblioteca y caché, Invitados y pedidos, Apariencia y Avanzado\n- buscador de opciones arriba a la derecha: escribís una palabra (por ejemplo «tema» o «internet») y te lleva a la pestaña donde está\n- «Mi música» y «Pendrive» pasaron a Biblioteca y caché; Pedidos se unió con Invitados'),
     '0.28.0': ('Reproductor',
         'Mezclón ahora es un reproductor con el DJ adentro.\n\n- menú lateral: Inicio, Buscar, Biblioteca, Listas y Sonando (la mesa de siempre)\n- Inicio: buscador, tus listas, lo escuchado hace poco y qué temas de tu biblioteca mezclan mejor con el que suena\n- Listas: guardá lo que hay en la cola con un nombre y volvé a cargarlo cuando quieras (temas de YouTube)\n- Buscar y Biblioteca ya no son una ventana aparte: son pantallas del menú\n- interruptor «Modo DJ» abajo: prendido mezcla como siempre; apagado, los temas suenan uno tras otro con un fundido corto\n- Configuración pasó al menú lateral'),
     '0.27.0': ('Buscador',

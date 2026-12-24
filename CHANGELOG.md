@@ -2,6 +2,11 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.28.1 «Configuración ordenada»
+- Configuración por secciones: Audio, Ecualizador, DJ y mezcla, Biblioteca y caché, Invitados y pedidos, Apariencia y Avanzado.
+- Buscador de opciones (arriba a la derecha): te lleva a la pestaña donde está lo que buscás.
+- «Mi música» y «Pendrive» pasan a Biblioteca y caché; Pedidos se une con Invitados.
+
 ## 0.28.0 «Reproductor»
 - Menú lateral con Inicio, Buscar, Biblioteca, Listas y Sonando; Configuración también pasó al menú.
 - Inicio: buscador, tus listas, escuchado hace poco y sugerencias que mezclan con el tema que suena.
