@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.28.0 «Reproductor»
+- Menú lateral con Inicio, Buscar, Biblioteca, Listas y Sonando; Configuración también pasó al menú.
+- Inicio: buscador, tus listas, escuchado hace poco y sugerencias que mezclan con el tema que suena.
+- Listas propias (`listas.json`): guardar la cola actual con nombre, cargarla, sacar temas, borrar.
+- Biblioteca y búsqueda de YouTube son pantallas del menú (antes ventana aparte).
+- Interruptor «Modo DJ»: apagado, reproduce tema a tema con fundido corto de ~2,5 s.
+- Pendiente para la siguiente: Configuración separada por secciones.
+
 ## 0.27.0 · «Buscador»
 
 - Pestaña «Buscar en YouTube» dentro de la Biblioteca: portada, canal, duración y marca de «ya en tu biblioteca».

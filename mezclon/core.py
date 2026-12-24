@@ -17,6 +17,7 @@ from .analysis import analyze, key_cost
 from .constants import DATA_DIR, SR
 from .portable import PORTABLE, sets_default
 from .engine import Engine, Output, TrackData
+from .listas import Listas
 from .biblioteca import Biblioteca, url_for, video_id
 from .entry import Entry, same_audio
 from . import net
@@ -94,7 +95,8 @@ class DJ:
         self.skip_pending = False
         self.save_quality = "light"
         self.harmonic = True
-        self.bib = Biblioteca()       # biblioteca permanente de links
+        self.bib = Biblioteca()
+        self.listas = Listas()       # listas propias
         self.cache_gb = 2             # tope de la caché de YouTube (0 = sin límite)
         self._prefetching = False
         self.arc = "ola"            # curva de energía del set: off / ola / subida / pico
@@ -210,6 +212,10 @@ class DJ:
     def library_keep(self):
         """Archivos de la caché que no se deben borrar: los de la lista y los marcados offline."""
         return {e.path for e in self.entries if e.path} | self.bib.pinned_paths()
+
+    def queue_vids(self):
+        """ids de video de lo que hay en la lista ahora (los temas de archivo no tienen)."""
+        return [e.vid for e in self.entries if getattr(e, 'vid', None) and not e.removed]
 
     def bib_add(self, vids):
         """Lleva temas de la biblioteca a la lista de reproducción."""

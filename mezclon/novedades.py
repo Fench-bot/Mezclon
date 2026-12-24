@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.28.0': ('Reproductor',
+        'Mezclón ahora es un reproductor con el DJ adentro.\n\n- menú lateral: Inicio, Buscar, Biblioteca, Listas y Sonando (la mesa de siempre)\n- Inicio: buscador, tus listas, lo escuchado hace poco y qué temas de tu biblioteca mezclan mejor con el que suena\n- Listas: guardá lo que hay en la cola con un nombre y volvé a cargarlo cuando quieras (temas de YouTube)\n- Buscar y Biblioteca ya no son una ventana aparte: son pantallas del menú\n- interruptor «Modo DJ» abajo: prendido mezcla como siempre; apagado, los temas suenan uno tras otro con un fundido corto\n- Configuración pasó al menú lateral'),
     '0.27.0': ('Buscador',
         'Buscar en YouTube sin salir del programa.\n\n- en la ventana «📚 Biblioteca» hay una pestaña nueva, «🔎 Buscar en YouTube»: escribís un nombre (o pegás un link) y ves portada, canal y duración\n- cada resultado marca si ya está en tu biblioteca\n- «Agregar a la lista» lo baja, lo analiza y lo suma a la cola; «Solo a la biblioteca» lo guarda como link sin bajar nada\n- doble clic en un resultado = agregar a la lista'),
     '0.26.0': ('Biblioteca',

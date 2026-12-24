@@ -260,6 +260,7 @@ class Engine:
         self.lim = Limiter()
         self.paused = False
         self.pg = 1.0               # ganancia de pausa (micro-fundido al pausar / reanudar)
+        self.dj_mode = True         # apagado: reproduce tema a tema con un fundido corto, sin técnicas de DJ
         self.fx_on = False          # riser e impacto: apagados por defecto (suenan forzados)
         self.echo = Echo()
         self.meq = MasterEQ()
@@ -278,7 +279,15 @@ class Engine:
             self.cur, self.nxt, self.plan, self.trans = d, None, None, None
             self.running = True
 
+    def _prof(self, prof):
+        if self.dj_mode:
+            return prof
+        p = dict(prof)
+        p.update(moves={"free_blend": 1.0}, secs=2.5, beats=0)
+        return p
+
     def queue_next(self, td, prof):
+        prof = self._prof(prof)
         with self.lock:
             if self.cur is None or self.trans is not None:
                 return False
@@ -288,6 +297,7 @@ class Engine:
 
     def replan(self, prof):
         """Cambia la técnica de la próxima mezcla por otra (mientras no haya empezado). Devuelve la nueva técnica o None."""
+        prof = self._prof(prof)
         with self.lock:
             if self.cur is None or self.nxt is None or self.trans is not None or self.plan is None:
                 return None
