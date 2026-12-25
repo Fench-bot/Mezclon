@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.30.0 «Estilo reproductor»
+- Barra superior: atrás / adelante / inicio, buscador central (Ctrl+K) y Configuración.
+- Barra inferior en tres zonas: lo que suena (portada, título, BPM y tono), controles con progreso y tiempos, Modo DJ + volumen + herramientas.
+- «Tu biblioteca» a la izquierda: filtros Listas / Canciones, buscador, orden, vista lista o cuadrícula, colapsable a solo portadas.
+- Listas personalizables: nombre, descripción y portada (de un tema o imagen propia en `DATA_DIR/portadas`), fijar, duplicar, eliminar; menú de clic derecho en la barra lateral, Inicio y Listas.
+- ▶ al pasar el mouse sobre las portadas de Inicio; clic derecho en canciones (agregar a Sonando o a una lista guardada).
+- Atajos nuevos: Alt+← / Alt+→ (pantalla anterior / siguiente) y Ctrl+K (buscador). `listas.json` pasa a versión 2 con `meta` (se lee igual el formato anterior).
+
 ## 0.29.0 «Portadas y páginas nuevas»
 - Portadas de YouTube en Inicio, Biblioteca y Listas; se guardan en `DATA_DIR/thumbs` (máx. 600, ~10-20 KB cada una).
 - Atajos: Ctrl+1…5 (pantallas), Ctrl+F según la pantalla, Ctrl+D (Modo DJ), Ctrl+, (Configuración), Ctrl+→ (mezclar ya).

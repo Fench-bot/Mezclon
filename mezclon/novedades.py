@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.30.0': ('Estilo reproductor',
+        'Mezclón se acerca al reproductor de música de hoy.\n\n- barra de arriba: atrás, adelante, inicio y un buscador siempre a mano (Ctrl + K)\n- barra de abajo en tres zonas: lo que suena con su portada, los controles con el progreso, y el Modo DJ con el volumen\n- tu biblioteca a la izquierda: filtros Listas y Canciones, orden, vista de lista o cuadrícula, y se puede achicar\n- personalizá tus listas: nombre, descripción y portada (de un tema o una imagen tuya), fijalas arriba, duplicalas; todo con clic derecho\n- ▶ al pasar el mouse sobre las portadas de Inicio\n- tema claro u oscuro a elección en Configuración'),
     '0.29.0': ('Portadas y páginas nuevas',
         'Portadas, atajos y páginas del celular renovadas.\n\n- portadas de YouTube en Inicio, Biblioteca y Listas (se guardan en tu compu, pesan muy poco)\n- atajos nuevos: Ctrl + 1 a 5 cambia de pantalla, Ctrl + F busca donde estés, Ctrl + D prende o apaga el Modo DJ, Ctrl + , abre Configuración\n- páginas del celular rediseñadas como el reproductor: barra de abajo, mini reproductor con lo que suena, portada y duración en los resultados\n- se adaptan solas al modo claro u oscuro del celular\n- panel del DJ: ahora podés agregar temas de tu biblioteca y cargar tus listas guardadas desde el celular'),
     '0.28.1': ('Configuración ordenada',

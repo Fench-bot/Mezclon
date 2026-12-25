@@ -1,4 +1,5 @@
 """Interfaz gráfica."""
+import io
 import os
 import sys
 import math
@@ -110,6 +111,59 @@ def run_gui():
     cfg = load_config()
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
+    # barra superior estilo reproductor: atrás / adelante / inicio, buscador central y Configuración
+    nbar = tk.Frame(root, bg=BG)
+    nbar.pack(fill="x", padx=10, pady=(8, 0), before=top)
+    hist = {"st": ["now"], "i": 0, "skip": False}
+    hbtn = {}
+
+    def hist_go(d):
+        j = hist["i"] + d
+        if 0 <= j < len(hist["st"]) and not party["on"]:
+            hist["i"] = j
+            hist["skip"] = True
+            try:
+                goto(hist["st"][j])
+            finally:
+                hist["skip"] = False
+
+    def hist_paint():
+        for k, d in (("back", -1), ("fwd", 1)):
+            on = 0 <= hist["i"] + d < len(hist["st"])
+            hbtn[k].config(fg=TXT if on else T("#3b4256"), cursor="hand2" if on else "arrow")
+
+    def round_btn(text, cmd, key=None):
+        b_ = tk.Label(nbar, text=text, fg=TXT, bg=PANEL, width=3, pady=4, cursor="hand2", font=("TkDefaultFont", 11))
+        b_.pack(side="left", padx=(0, 6))
+        b_.bind("<Button-1>", lambda e: cmd())
+        b_.bind("<Enter>", lambda e: b_.config(bg=T("#232a3a")))
+        b_.bind("<Leave>", lambda e: b_.config(bg=PANEL))
+        if key:
+            hbtn[key] = b_
+        return b_
+    round_btn("‹", lambda: hist_go(-1), "back")
+    round_btn("›", lambda: hist_go(1), "fwd")
+    round_btn("⌂", lambda: goto("home"), "home")
+    sbox = tk.Frame(nbar, bg=PANEL, highlightthickness=1, highlightbackground=T("#2f3548"), highlightcolor=ACC)
+    sbox.pack(side="left", padx=(14, 0), ipady=3)
+    tk.Label(sbox, text="🔍", bg=PANEL, fg=DIM).pack(side="left", padx=(10, 2))
+    navq = tk.StringVar()
+    nent = tk.Entry(sbox, textvariable=navq, width=46, bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat", highlightthickness=0)
+    nent.pack(side="left", padx=(0, 10), ipady=2)
+    nhint = tk.Label(sbox, text=tr("¿Qué querés escuchar? (tema o link de YouTube)"), bg=PANEL, fg=DIM)
+    nhint.place(x=34, rely=0.5, anchor="w")
+    nhint.bind("<Button-1>", lambda e: nent.focus_set())
+    nent.bind("<FocusIn>", lambda e: nhint.place_forget())
+    nent.bind("<FocusOut>", lambda e: None if navq.get() else nhint.place(x=34, rely=0.5, anchor="w"))
+
+    def nav_search(ev=None):
+        t = navq.get().strip()
+        if not t:
+            return
+        navq.set("")
+        goto("search")
+        libapi["search"](t)
+    nent.bind("<Return>", nav_search)
     addbtns = [ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()),
                ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()),
                ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()),
@@ -117,7 +171,8 @@ def run_gui():
     for b_ in addbtns:
         b_.pack(side="left", padx=2)
 
-    cfgbtn = ttk.Button(top, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
+    cfgbtn = ttk.Button(nbar, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
+    cfgbtn.pack(side="right")
     names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
     genre = ttk.Combobox(top, values=names, state="readonly", width=22)
@@ -259,61 +314,164 @@ def run_gui():
                                                       "Paquete IA: %s") % txt, parent=root)
     engl.bind("<Button-1>", engine_click)
     root.after(600, engine_refresh)
-    ctl = ttk.Frame(root, padding=8)
-    ctl.pack(fill="x", side="bottom")
-    playbtn = ttk.Button(ctl, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play)
+    ctl = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=T("#262e42"))
+    ctl.pack(fill="x", side="bottom", padx=10, pady=(4, 2))
+    ctl.columnconfigure(0, weight=2)
+    ctl.columnconfigure(1, weight=3)
+    ctl.columnconfigure(2, weight=2)
+    zl = tk.Frame(ctl, bg=PANEL)
+    zl.grid(row=0, column=0, sticky="nsew", padx=10, pady=6)
+    zc = tk.Frame(ctl, bg=PANEL)
+    zc.grid(row=0, column=1, sticky="nsew", pady=6)
+    zr = tk.Frame(ctl, bg=PANEL)
+    zr.grid(row=0, column=2, sticky="nsew", padx=10, pady=6)
+    # zona izquierda: qué suena
+    np_img = tk.Label(zl, text="♫", fg=DIM, bg=T("#232a3a"), width=8, height=3)
+    np_img.pack(side="left", padx=(0, 10))
+    npt = tk.Frame(zl, bg=PANEL)
+    npt.pack(side="left", fill="x", expand=True)
+    np_title = tk.Label(npt, text=tr("Nada sonando"), fg=TXT, bg=PANEL, anchor="w", justify="left", wraplength=100, font=("TkDefaultFont", 9, "bold"))
+    np_title.pack(fill="x")
+    np_sub = tk.Label(npt, text="", fg=DIM, bg=PANEL, anchor="w")
+    np_sub.pack(fill="x")
+    # zona central: controles y progreso
+    crow = tk.Frame(zc, bg=PANEL)
+    crow.pack()
+    playbtn = ttk.Button(crow, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play)
     playbtn.pack(side="left", padx=2)
-    pbtn = ttk.Button(ctl, text=tr("⏸ Pausar"), command=lambda: dj.pause())
+    pbtn = ttk.Button(crow, text=tr("⏸ Pausar"), command=lambda: dj.pause())
     pbtn.pack(side="left", padx=2)
-    stopbtn = ttk.Button(ctl, text=tr("■ Detener"), command=lambda: on_stop())
+    stopbtn = ttk.Button(crow, text=tr("■ Detener"), command=lambda: on_stop())
     stopbtn.pack(side="left", padx=2)
-    skipbtn = ttk.Button(ctl, text=tr("⏭ Mezclar ya"), command=dj.engine.skip)
+    skipbtn = ttk.Button(crow, text=tr("⏭ Mezclar ya"), command=dj.engine.skip)
     skipbtn.pack(side="left", padx=2)
-    prevbtn = ttk.Button(ctl, text=tr("🎧 Vista previa"), width=14, command=lambda: show_preview())
-    prevbtn.pack(side="left", padx=2)
-    recbtn = ttk.Button(ctl, text=tr("● Grabar"), width=10, command=lambda: toggle_rec())
-    recbtn.pack(side="left", padx=(10, 2))
-    partybtn = ttk.Button(ctl, text=tr("🔒 Modo fiesta"), width=13, command=lambda: party_click())
-    partybtn.pack(side="left", padx=2)
+    prow = tk.Frame(zc, bg=PANEL)
+    prow.pack(fill="x", padx=14, pady=(8, 0))
+    np_t0 = tk.Label(prow, text="0:00", fg=DIM, bg=PANEL, width=5, anchor="e")
+    np_t0.pack(side="left")
+    np_bar = tk.Canvas(prow, height=6, bg=PANEL, highlightthickness=0)
+    np_bar.pack(side="left", fill="x", expand=True, padx=6)
+    np_t1 = tk.Label(prow, text="0:00", fg=DIM, bg=PANEL, width=5, anchor="w")
+    np_t1.pack(side="left")
+    # zona derecha: modo DJ, volumen y herramientas
+    rrow1 = tk.Frame(zr, bg=PANEL)
+    rrow1.pack(anchor="e")
     djv = tk.BooleanVar(value=dj.engine.dj_mode)
 
     def on_djmode():
         dj.engine.dj_mode = djv.get()
         dj.log(tr("Modo DJ: ") + (tr("mezcla automática") if djv.get() else tr("tema a tema")))
         persist()
-    djsw = ttk.Checkbutton(ctl, text=tr("Modo DJ"), variable=djv, command=on_djmode)
+    djsw = ttk.Checkbutton(rrow1, text=tr("Modo DJ"), variable=djv, command=on_djmode)
     djsw.pack(side="right", padx=(10, 2))
-    ttk.Label(ctl, text=tr("Volumen")).pack(side="right")
-    vol = ttk.Scale(ctl, from_=0, to=1, value=0.9, length=60,
+    vol = ttk.Scale(rrow1, from_=0, to=1, value=0.9, length=60,
                     command=lambda v: setattr(dj.engine, "volume", float(v)))
     vol.pack(side="right", padx=6)
+    tk.Label(rrow1, text="🔊", fg=DIM, bg=PANEL).pack(side="right")
+    rrow2 = tk.Frame(zr, bg=PANEL)
+    rrow2.pack(anchor="e", pady=(6, 0))
+    prevbtn = ttk.Button(rrow2, text=tr("🎧 Vista previa"), width=11, command=lambda: show_preview())
+    prevbtn.pack(side="left", padx=2)
+    recbtn = ttk.Button(rrow2, text=tr("● Grabar"), width=8, command=lambda: toggle_rec())
+    recbtn.pack(side="left", padx=2)
+    partybtn = ttk.Button(rrow2, text=tr("🔒 Modo fiesta"), width=11, command=lambda: party_click())
+    partybtn.pack(side="left", padx=2)
 
-    side = tk.Frame(root, bg=PANEL, width=176)
+    def np_refresh():
+        """Zona izquierda y barra de progreso de la barra de abajo."""
+        cur_ = dj.engine.cur
+        if cur_ is None or cur_.t is None:
+            np_title.config(text=tr("Nada sonando"))
+            np_sub.config(text="")
+            np_img.config(image="", text="♫", width=8, height=3)
+            frac, t0, t1 = 0.0, 0.0, 0.0
+        else:
+            e_ = cur_.t.entry
+            np_title.config(text=e_.title[:80])
+            i_ = cur_.t.info
+            np_sub.config(text=("%d BPM · %s" % (round(i_.bpm), getattr(i_, "key", None) or "–")) if i_ else "")
+            t0, t1 = cur_.pos / SR, (i_.dur if i_ else 0.0)
+            frac = min(1.0, t0 / t1) if t1 else 0.0
+            img_ = None
+            if e_.vid:
+                want_covers([e_.vid], NPSIZE)
+                img_ = cover(e_.vid, NPSIZE)
+            if img_ is not None:
+                np_img.config(image=img_, text="", width=NPSIZE[0], height=NPSIZE[1])
+            else:
+                np_img.config(image="", text="♫", width=8, height=3)
+        np_t0.config(text=fmt(t0))
+        np_t1.config(text=fmt(t1))
+        w_ = max(2, np_bar.winfo_width())
+        np_bar.delete("all")
+        np_bar.create_rectangle(0, 1, w_, 5, fill=T("#252a38"), outline="")
+        np_bar.create_rectangle(0, 1, int(w_ * frac), 5, fill=ACC, outline="")
+        if frac > 0:
+            np_bar.create_oval(int(w_ * frac) - 4, 0, int(w_ * frac) + 4, 6, fill=TXT, outline="")
+    NPSIZE = (96, 54)
+
+    side = tk.Frame(root, bg=PANEL, width=252)
     side.pack(side="left", fill="y")
     side.pack_propagate(False)
     nav = {"cur": "now", "last": "now"}
     navbtn = {}
+    navfull = {}
 
     def nav_item(key, text, cmd, parent=None, pady=1):
-        lb = tk.Label(parent or side, text=text, fg=DIM, bg=PANEL, anchor="w", padx=14, pady=7, cursor="hand2")
+        lb = tk.Label(parent or side, text=text, fg=DIM, bg=PANEL, anchor="w", padx=14, pady=4, cursor="hand2")
         lb.pack(fill="x", padx=6, pady=pady)
         lb.bind("<Button-1>", lambda e: cmd())
         lb.bind("<Enter>", lambda e: lb.config(fg=TXT) if nav["cur"] != key else None)
         lb.bind("<Leave>", lambda e: lb.config(fg=ACC if nav_key() == key else DIM))
         navbtn[key] = lb
+        navfull[key] = text
         return lb
 
     def nav_key():
         return {"guests": "now"}.get(nav["cur"], nav["cur"])
 
-    tk.Label(side, text="MEZCLÓN", fg=ACC, bg=PANEL, font=("TkDefaultFont", 13, "bold"), anchor="w", padx=18).pack(fill="x", pady=(10, 12))
+    sidelogo = tk.Label(side, text="MEZCLÓN", fg=ACC, bg=PANEL, font=("TkDefaultFont", 13, "bold"), anchor="w", padx=18)
+    sidelogo.pack(fill="x", pady=(10, 8))
     for key, text in (("home", tr("🏠 Inicio")), ("search", tr("🔎 Buscar")), ("bib", tr("📚 Biblioteca")), ("lists", tr("🎵 Listas")), ("now", tr("🎧 Sonando"))):
         nav_item(key, text, lambda k=key: goto(k))
-    tk.Frame(side, bg=T("#1d2230"), height=1).pack(fill="x", padx=12, pady=10)
-    tk.Label(side, text=tr("TUS LISTAS"), fg=T("#6b7488"), bg=PANEL, font=("TkDefaultFont", 8), anchor="w", padx=18).pack(fill="x")
-    sidelists = tk.Frame(side, bg=PANEL)
-    sidelists.pack(fill="x")
+    tk.Frame(side, bg=T("#1d2230"), height=1).pack(fill="x", padx=12, pady=8)
     nav_item("cfg", tr("⚙ Configuración"), lambda: show_settings(not view["settings"]), pady=8).pack_configure(side="bottom")
+    # --- Tu biblioteca (estilo Spotify): filtros, orden, vista lista/cuadrícula y colapsable
+    slib = {"chip": "lists", "q": tk.StringVar(), "sort": 0, "view": "list", "col": False}
+    libhdr = tk.Frame(side, bg=PANEL)
+    libhdr.pack(fill="x", padx=14)
+    libtitle = tk.Label(libhdr, text=tr("Tu biblioteca"), fg=TXT, bg=PANEL, font=("TkDefaultFont", 10, "bold"))
+    libtitle.pack(side="left")
+    libcol = tk.Label(libhdr, text="«", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 12))
+    libcol.pack(side="right")
+    libnew = tk.Label(libhdr, text="＋", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 12))
+    libnew.pack(side="right", padx=6)
+    libchips = tk.Frame(side, bg=PANEL)
+    libchips.pack(fill="x", padx=12, pady=(8, 4))
+    chipw = {}
+    for k_, t_ in (("lists", tr("Listas")), ("songs", tr("Canciones"))):
+        chipw[k_] = tk.Label(libchips, text=t_, bg=T("#232a3a"), fg=TXT, padx=10, pady=2, cursor="hand2")
+        chipw[k_].pack(side="left", padx=(0, 6))
+    libtools = tk.Frame(side, bg=PANEL)
+    libtools.pack(fill="x", padx=12, pady=(2, 4))
+    libq = tk.Entry(libtools, textvariable=slib["q"], width=9, bg=T("#232a3a"), fg=TXT, insertbackground=TXT, relief="flat", highlightthickness=0)
+    libq.pack(side="left", fill="x", expand=True, ipady=3)
+    libview = tk.Label(libtools, text="▦", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 11))
+    libview.pack(side="right", padx=(6, 0))
+    libsort = tk.Label(libtools, text="", fg=DIM, bg=PANEL, cursor="hand2")
+    libsort.pack(side="right", padx=(6, 0))
+    libwrap = tk.Frame(side, bg=PANEL)
+    libwrap.pack(fill="both", expand=True, padx=(6, 0))
+    libcv = tk.Canvas(libwrap, bg=PANEL, highlightthickness=0, width=100)
+    libsb = ttk.Scrollbar(libwrap, orient="vertical", command=libcv.yview)
+    libcv.configure(yscrollcommand=libsb.set)
+    libsb.pack(side="right", fill="y")
+    libcv.pack(side="left", fill="both", expand=True)
+    sidelists = tk.Frame(libcv, bg=PANEL)
+    libwin = libcv.create_window(0, 0, window=sidelists, anchor="nw")
+    sidelists.bind("<Configure>", lambda e: libcv.configure(scrollregion=libcv.bbox("all")))
+    libcv.bind("<Configure>", lambda e: libcv.itemconfigure(libwin, width=e.width))
+    libcv.bind_all("<MouseWheel>", lambda e: libcv.yview_scroll(-1 if e.delta > 0 else 1, "units") if str(e.widget).startswith(str(libwrap)) else None, add="+")
 
     mid = ttk.Frame(root)
     mid.pack(fill="both", expand=True, padx=10, pady=4)
@@ -1325,6 +1483,8 @@ def run_gui():
                                        text=tr("Prendido, Mezclón mezcla los temas como siempre. Apagado, suenan uno detrás del otro con un fundido corto, como un reproductor común."))),
             ("0.29.0", "atajos", dict(target=None, title=tr("Nuevo: atajos y portadas"),
                                       text=tr("Ctrl + 1 a 5 cambia de pantalla, Ctrl + F busca en la pantalla donde estés y Ctrl + D prende o apaga el Modo DJ (F1 muestra todos). Ahora las canciones tienen portada en Inicio, Biblioteca y Listas."))),
+            ("0.30.0", "spotify", dict(target=None, title=tr("Nuevo: estilo reproductor"),
+                                       text=tr("Arriba tenés atrás, adelante, inicio y el buscador; a la izquierda tu biblioteca con filtros; abajo, lo que suena y los controles. Clic derecho en una lista para editarla o fijarla."))),
             ("", "genre", dict(target=genre, title=tr("2. El género"),
                                text=tr("«Automático» funciona bien: Mezclón se da cuenta por la carpeta. Si querés, elegí un género para ajustar cómo mezcla."))),
             ("", "list", dict(target=tree, title=tr("3. Tu lista"),
@@ -2593,19 +2753,151 @@ def run_gui():
         h = sum((i + 1) * ord(c) for i, c in enumerate(name)) % 100 / 100.0
         return blend(blend(ACC, ACC2, h), BG, 0.55)
 
+    LCOV = (64, 36)
+    GCOV = (104, 58)
+    ccache = {}
+
+    def custom_cover(path, size):
+        k = (path, size)
+        if k not in ccache:
+            try:
+                from PIL import Image
+                im = Image.open(path).convert("RGB").resize(size, Image.LANCZOS)
+                b = io.BytesIO()
+                im.save(b, "PNG")
+                ccache[k] = tk.PhotoImage(data=b.getvalue())
+            except Exception:
+                ccache[k] = None
+        return ccache[k]
+
+    def list_cover(name, size):
+        """Portada de una lista: la elegida (tema o imagen propia) o la del primer tema. Devuelve (imagen o None, id de tema a bajar)."""
+        c = dj.listas.info(name).get("cover") or ""
+        vids = dj.listas.get(name)
+        if c and os.path.isfile(c):
+            return custom_cover(c, size), None
+        v = c if (c and c in vids) else (vids[0] if vids else None)
+        return (cover(v, size) if v else None), v
+
+    def cover_box(parent, name, size, vid_img=None, text="♫"):
+        bg_ = tile_color(name)
+        f = tk.Frame(parent, bg=bg_, width=size[0], height=size[1])
+        f.pack_propagate(False)
+        if vid_img is not None:
+            tk.Label(f, image=vid_img, bg=bg_, borderwidth=0).pack(fill="both", expand=True)
+        else:
+            tk.Label(f, text=text, fg=T("#cfd6e4"), bg=bg_).pack(fill="both", expand=True)
+        return f
+
+    def side_menu_bind(widgets, cmd, menu):
+        for w_ in widgets:
+            w_.bind("<Button-1>", lambda e: cmd())
+            w_.bind("<Button-3>", menu)
+
     def side_refresh():
         for c in sidelists.winfo_children():
             c.destroy()
-        for n in dj.listas.names()[:8]:
-            lb = tk.Label(sidelists, text=n, fg=DIM, bg=PANEL, anchor="w", padx=22, pady=4, cursor="hand2")
-            lb.pack(fill="x", padx=6)
-            lb.bind("<Button-1>", lambda e, n=n: open_list(n))
-            lb.bind("<Enter>", lambda e, lb=lb: lb.config(fg=TXT))
-            lb.bind("<Leave>", lambda e, lb=lb: lb.config(fg=DIM))
+        col = slib["col"]
+        q = slib["q"].get().strip().lower()
+        sortn = (["A–Z", tr("Más temas")] if slib["chip"] == "lists" else [tr("Reciente"), "A–Z", "BPM"])
+        slib["sort"] %= len(sortn)
+        libsort.config(text=sortn[slib["sort"]] + " ⇅")
+        libview.config(text="☰" if slib["view"] == "grid" else "▦")
+        for k_, w_ in chipw.items():
+            w_.config(bg=ACC if slib["chip"] == k_ else T("#232a3a"), fg=T("#06222a") if slib["chip"] == k_ else TXT)
+        items = []                            # (clave, título, subtítulo, imagen, vid a bajar, comando, menú)
+        if slib["chip"] == "lists":
+            names = [n for n in dj.listas.names() if q in n.lower()]
+            if slib["sort"] == 1:
+                names.sort(key=lambda n: -len(dj.listas.get(n)))
+            size = GCOV if slib["view"] == "grid" else LCOV
+            for n in names:
+                img, v = list_cover(n, size if not col else LCOV)
+                pin = "📌 " if dj.listas.info(n).get("pin") else ""
+                items.append((n, pin + n, tr("Lista · %d temas") % len(dj.listas.get(n)), img, v,
+                              lambda n=n: open_list(n), lambda e, n=n: list_menu(n, e)))
+        else:
+            its = [i for i in dj.bib.items.values() if q in i["title"].lower()]
+            if slib["sort"] == 0:
+                its.sort(key=lambda i: -(i.get("last") or 0))
+            elif slib["sort"] == 1:
+                its.sort(key=lambda i: i["title"].lower())
+            else:
+                its.sort(key=lambda i: i.get("bpm") or 9999)
+            for i in its[:80]:
+                sub = ("%d BPM · %s" % (round(i["bpm"]), i.get("key") or "–")) if i.get("bpm") else tr("sin analizar")
+                items.append((i["id"], i["title"], sub, cover(i["id"], LCOV), i["id"],
+                              lambda v=i["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)),
+                              lambda e, v=i["id"]: song_menu(v, e)))
+        want_covers([it[4] for it in items if it[4]], LCOV if (col or slib["view"] == "list" or slib["chip"] == "songs") else GCOV)
+        if not items:
+            tk.Label(sidelists, text=tr("Todavía no hay nada acá.") if not q else tr("Sin resultados."), fg=DIM, bg=PANEL, wraplength=200,
+                     justify="left", padx=10, pady=10).pack(anchor="w")
+        grid = slib["view"] == "grid" and slib["chip"] == "lists" and not col
+        for n_, (key, ttl, sub, img, v, cmd, menu) in enumerate(items):
+            if grid:
+                f = tk.Frame(sidelists, bg=PANEL, cursor="hand2")
+                f.grid(row=n_ // 2, column=n_ % 2, padx=4, pady=4, sticky="n")
+                cb = cover_box(f, key, GCOV, img)
+                cb.pack()
+                a = tk.Label(f, text=ttl[:18], fg=TXT, bg=PANEL, anchor="w", font=("TkDefaultFont", 8, "bold"))
+                a.pack(fill="x")
+                ws = [f, cb, a] + list(cb.winfo_children())
+            else:
+                f = tk.Frame(sidelists, bg=PANEL, cursor="hand2")
+                f.pack(fill="x", padx=2, pady=1)
+                cb = cover_box(f, key, LCOV, img)
+                cb.pack(side="left", padx=(6, 8), pady=3)
+                ws = [f, cb] + list(cb.winfo_children())
+                if not col:
+                    tf_ = tk.Frame(f, bg=PANEL)
+                    tf_.pack(side="left", fill="x", expand=True)
+                    a = tk.Label(tf_, text=ttl[:30], fg=TXT, bg=PANEL, anchor="w", font=("TkDefaultFont", 9, "bold"))
+                    a.pack(fill="x")
+                    b = tk.Label(tf_, text=sub, fg=DIM, bg=PANEL, anchor="w", font=("TkDefaultFont", 8))
+                    b.pack(fill="x")
+                    ws += [tf_, a, b]
+                    f.bind("<Enter>", lambda e, f=f, ws=ws: [w.config(bg=T("#1f2638")) for w in (f, ws[-3], ws[-2], ws[-1])])
+                    f.bind("<Leave>", lambda e, f=f, ws=ws: [w.config(bg=PANEL) for w in (f, ws[-3], ws[-2], ws[-1])])
+            side_menu_bind(ws, cmd, menu)
+
+    def side_collapse():
+        slib["col"] = not slib["col"]
+        col = slib["col"]
+        side.config(width=68 if col else 252)
+        libcol.config(text="»" if col else "«")
+        if col:
+            libtitle.pack_forget()
+            libchips.pack_forget()
+            libtools.pack_forget()
+        else:
+            libtitle.pack(side="left", before=libcol)
+            libchips.pack(fill="x", padx=12, pady=(8, 4), before=libwrap)
+            libtools.pack(fill="x", padx=12, pady=(2, 4), before=libwrap)
+        sidelogo.config(text="M" if col else "MEZCLÓN", padx=22 if col else 18)
+        for k_, lb in navbtn.items():
+            full = navfull.get(k_)
+            if full:
+                lb.config(text=full.split()[0] if col else full, padx=14 if col else 14)
+        side_refresh()
+
+    def lib_chip(k_):
+        slib["chip"], slib["sort"] = k_, 0
+        side_refresh()
+    for k_, w_ in chipw.items():
+        w_.bind("<Button-1>", lambda e, k_=k_: lib_chip(k_))
+    libcol.bind("<Button-1>", lambda e: side_collapse())
+    libsort.bind("<Button-1>", lambda e: (slib.__setitem__("sort", slib["sort"] + 1), side_refresh()))
+    libview.bind("<Button-1>", lambda e: (slib.__setitem__("view", "list" if slib["view"] == "grid" else "grid"), side_refresh()))
+    slib["q"].trace_add("write", lambda *a: side_refresh())
 
     def goto(name):
         if name in ("bib", "search") and not libapi["built"]:
             build_biblioteca()
+        if not hist["skip"] and hist["st"][hist["i"]] != name:
+            hist["st"] = hist["st"][:hist["i"] + 1] + [name]
+            hist["i"] = len(hist["st"]) - 1
+        hist_paint()
         for f in set(pages.values()):
             f.pack_forget()
         nav["cur"] = name
@@ -2651,12 +2943,12 @@ def run_gui():
 
     TILE = (150, 84)
 
-    def tile(parent, title, sub, cmd, vid=None):
+    def tile(parent, title, sub, cmd, vid=None, play=None, menu=None, cvimg=None):
         bg = tile_color(title)
         f = tk.Frame(parent, bg=bg, width=150, height=84 + 62, cursor="hand2")
         f.pack_propagate(False)
         f.pack(side="left", padx=(0, 10))
-        img = cover(vid, TILE) if vid else None
+        img = cvimg if cvimg is not None else (cover(vid, TILE) if vid else None)
         im = tk.Label(f, image=img, bg=bg, width=150, height=84) if img else tk.Label(f, text="♫", fg=T("#cfd6e4"), bg=bg, width=14, height=4)
         im.pack()
         a = tk.Label(f, text=title, fg=TXT, bg=bg, anchor="w", justify="left", wraplength=136, font=("TkDefaultFont", 9, "bold"))
@@ -2665,6 +2957,13 @@ def run_gui():
         b.pack(fill="x", padx=8)
         for x in (f, im, a, b):
             x.bind("<Button-1>", lambda e: cmd())
+            if menu:
+                x.bind("<Button-3>", menu)
+        if play:                                   # ▶ al pasar el mouse, como en Spotify
+            pb_ = tk.Label(f, text="▶", fg=T("#06222a"), bg=ACC, width=3, pady=2, cursor="hand2", font=("TkDefaultFont", 11, "bold"))
+            pb_.bind("<Button-1>", lambda e: (play(), "break")[-1])
+            f.bind("<Enter>", lambda e: pb_.place(x=106, y=44))
+            f.bind("<Leave>", lambda e: pb_.place_forget() if not (f.winfo_containing(e.x_root, e.y_root) in (pb_, f, im, a, b)) else None)
 
     def refresh_home():
         h = time.localtime().tm_hour
@@ -2677,10 +2976,11 @@ def run_gui():
         names = dj.listas.names()
         if not names:
             ttk.Label(row, text=tr("Todavía no tenés listas. En «Listas» podés guardar lo que hay en la cola de Sonando."), foreground=DESC).pack(anchor="w")
-        firsts = [(dj.listas.get(n) or [None])[0] for n in names[:5]]
-        want_covers([v for v in firsts if v], TILE)
-        for n, v0 in zip(names[:5], firsts):
-            tile(row, n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0)
+        want_covers([list_cover(n, TILE)[1] for n in names[:5] if list_cover(n, TILE)[1]], TILE)
+        for n in names[:5]:
+            img_, v0 = list_cover(n, TILE)
+            tile(row, ("📌 " if dj.listas.info(n).get("pin") else "") + n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0,
+                 play=lambda n=n: play_list(n), menu=lambda e, n=n: list_menu(n, e), cvimg=img_)
         ttk.Label(hbody, text=tr("Escuchado hace poco"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 4))
         row = ttk.Frame(hbody)
         row.pack(fill="x")
@@ -2689,7 +2989,8 @@ def run_gui():
             ttk.Label(row, text=tr("Cuando escuches algo, aparece acá. Tocá un tema para sumarlo a la lista."), foreground=DESC).pack(anchor="w")
         want_covers([it["id"] for it in recent], TILE)
         for it in recent:
-            tile(row, it["title"][:40], tr("tocá para sumar"), lambda v=it["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)), it["id"])
+            tile(row, it["title"][:40], tr("tocá para sumar"), lambda v=it["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)), it["id"],
+                 play=lambda v=it["id"]: (dj.bib_add([v]), None if dj.playing else dj.play()), menu=lambda e, v=it["id"]: song_menu(v, e))
         ttk.Label(hbody, text=tr("Mejor para mezclar ahora"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 2))
         cur = dj.now.info if (dj.now is not None and dj.now.info is not None) else None
         if cur is None:
@@ -2712,6 +3013,7 @@ def run_gui():
                 ttk.Label(r_, text="%s   ·   %d BPM · %s" % (it["title"][:70], round(it["bpm"]), it.get("key") or "–")).pack(side="left")
 
     def on_new_cover():
+        side_refresh()
         c = nav["cur"]
         if c == "home":
             refresh_home()
@@ -2731,8 +3033,17 @@ def run_gui():
 
     # --- Listas propias
     lsel = {"name": None}
-    ttk.Label(listsf, text=tr("Listas"), font=fh1).pack(anchor="w", pady=(6, 2))
-    ttk.Label(listsf, text=tr("Se guardan los temas de YouTube; los archivos sueltos de tu compu no."), foreground=DESC).pack(anchor="w")
+    ttk.Label(listsf, text=tr("Se guardan los temas de YouTube; los archivos sueltos de tu compu no."), foreground=DESC).pack(anchor="w", pady=(6, 0))
+    lhead = tk.Frame(listsf, bg=BG)
+    lhead.pack(fill="x", pady=(8, 0))
+    lhead_c = tk.Frame(lhead, bg=BG, width=120, height=68)
+    lhead_c.pack(side="left", padx=(0, 14))
+    lht = tk.Frame(lhead, bg=BG)
+    lht.pack(side="left", fill="x", expand=True)
+    lhead_t = tk.Label(lht, text="", fg=TXT, bg=BG, font=fh1, anchor="w")
+    lhead_t.pack(fill="x")
+    lhead_d = tk.Label(lht, text="", fg=DESC, bg=BG, anchor="w", justify="left", wraplength=640)
+    lhead_d.pack(fill="x")
     lbody = ttk.Frame(listsf)
     lbody.pack(fill="both", expand=True, pady=6)
     lbody.columnconfigure(1, weight=1)
@@ -2740,6 +3051,7 @@ def run_gui():
     lnames = tk.Listbox(lbody, width=26, exportselection=False, bg=PANEL, fg=TXT, selectbackground=T("#15485c"), selectforeground=TXT,
                         highlightthickness=0, borderwidth=0, activestyle="none")
     lnames.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
+    lkeys = []
     st.configure("Cov.Treeview", rowheight=58)
     ltv = ttk.Treeview(lbody, columns=("t", "b", "k"), show="tree headings", selectmode="extended", style="Cov.Treeview")
     ltv.heading("#0", text="")
@@ -2753,10 +3065,11 @@ def run_gui():
 
     def refresh_lists(select=None):
         names = dj.listas.names()
+        lkeys[:] = names
         lnames.delete(0, "end")
         for n in names:
-            lnames.insert("end", n)
-        pick = select or lsel["name"]
+            lnames.insert("end", ("📌 " if dj.listas.info(n).get("pin") else "") + n)
+        pick = select or lsel["name"] or (names[0] if names else None)
         if pick in names:
             lnames.selection_set(names.index(pick))
         else:
@@ -2767,8 +3080,18 @@ def run_gui():
 
     def show_list(ev=None):
         sel = lnames.curselection()
-        if sel:
-            lsel["name"] = lnames.get(sel[0])
+        if sel and sel[0] < len(lkeys):
+            lsel["name"] = lkeys[sel[0]]
+        n_ = lsel["name"]
+        inf = dj.listas.info(n_) if n_ else {}
+        lhead_t.config(text=n_ or tr("Elegí una lista"))
+        lhead_d.config(text=(inf.get("desc") or "") if n_ else "")
+        for c_ in lhead_c.winfo_children():
+            c_.destroy()
+        if n_:
+            img_, v_ = list_cover(n_, (120, 68))
+            cover_box(lhead_c, n_, (120, 68), img_).pack()
+            want_covers([v_] if v_ else [], (120, 68))
         ltv.delete(*ltv.get_children())
         for v in dj.listas.get(lsel["name"]) if lsel["name"] else []:
             it = dj.bib.items.get(v) or {"title": v}
@@ -2812,6 +3135,160 @@ def run_gui():
     ttk.Button(lbtn, text=tr("Cargar a la lista"), command=load_list).pack(side="left", padx=2)
     ttk.Button(lbtn, text=tr("Sacar tema"), command=drop_tracks).pack(side="left", padx=2)
     ttk.Button(lbtn, text=tr("Borrar lista"), command=del_list).pack(side="left", padx=2)
+    ttk.Button(lbtn, text=tr("✎ Editar detalles"), command=lambda: edit_list(lsel["name"])).pack(side="left", padx=(12, 2))
+    ttk.Button(lbtn, text=tr("📌 Fijar / soltar"), command=lambda: toggle_pin(lsel["name"])).pack(side="left", padx=2)
+
+    def new_list():
+        name = simpledialog.askstring(tr("Listas"), tr("Nombre de la lista:"), parent=root)
+        n_ = dj.listas.put(name, []) if name else None
+        if n_:
+            open_list(n_)
+    libnew.bind("<Button-1>", lambda e: new_list())
+
+    def play_list(name):
+        vids = dj.listas.get(name) if name else []
+        if not vids:
+            return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
+        n = dj.bib_add(vids)
+        dj.log(tr("Biblioteca: agregué %d temas a la lista") % n)
+        if not dj.playing:
+            dj.play()
+
+    def toggle_pin(name):
+        if name:
+            dj.listas.set_meta(name, pin=not dj.listas.info(name).get("pin"))
+            refresh_lists(name)
+            if nav["cur"] == "home":
+                refresh_home()
+
+    def dup_list(name):
+        n_ = dj.listas.duplicate(name)
+        if n_:
+            refresh_lists(n_)
+
+    def del_named(name):
+        if name and messagebox.askyesno(tr("Listas"), tr("¿Borrar la lista «%s»? Los temas siguen en tu biblioteca.") % name, parent=root):
+            dj.listas.delete(name)
+            if lsel["name"] == name:
+                lsel["name"] = None
+            refresh_lists()
+            if nav["cur"] == "home":
+                refresh_home()
+
+    def edit_list(name):
+        """Personalizar una lista: nombre, descripción y portada (de un tema o una imagen propia)."""
+        if not name or name not in dj.listas.items:
+            return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
+        inf = dj.listas.info(name)
+        vids = dj.listas.get(name)
+        w = tk.Toplevel(root)
+        w.title(tr("Editar detalles"))
+        w.configure(bg=BG)
+        w.transient(root)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=16)
+        f.pack()
+        ttk.Label(f, text=tr("Nombre")).grid(row=0, column=0, sticky="w")
+        nv = tk.StringVar(value=name)
+        ttk.Entry(f, textvariable=nv, width=44).grid(row=1, column=0, columnspan=2, sticky="we", pady=(0, 8))
+        ttk.Label(f, text=tr("Descripción")).grid(row=2, column=0, sticky="w")
+        dv = tk.StringVar(value=inf.get("desc") or "")
+        ttk.Entry(f, textvariable=dv, width=44).grid(row=3, column=0, columnspan=2, sticky="we", pady=(0, 8))
+        ttk.Label(f, text=tr("Portada")).grid(row=4, column=0, sticky="w")
+        cur = {"c": inf.get("cover") or ""}
+        titles = [(dj.bib.items.get(v) or {"title": v})["title"][:50] for v in vids]
+        pv = tk.StringVar(value="")
+        if cur["c"] in vids:
+            pv.set(titles[vids.index(cur["c"])])
+        pcb = ttk.Combobox(f, values=[tr("Automática (primer tema)")] + titles, textvariable=pv, state="readonly", width=40)
+        pcb.grid(row=5, column=0, columnspan=2, sticky="we")
+        if not pv.get():
+            pv.set(tr("Automática (primer tema)"))
+        csay = ttk.Label(f, text=(tr("Imagen propia elegida") if os.path.isfile(cur["c"]) else ""), foreground=DESC)
+        csay.grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        def pick_img():
+            path = filedialog.askopenfilename(parent=w, filetypes=[(tr("Imágenes"), "*.png *.jpg *.jpeg *.gif *.bmp *.webp")])
+            if not path:
+                return
+            try:
+                from PIL import Image
+                import hashlib
+                im = Image.open(path).convert("RGB")
+                im.thumbnail((400, 400))
+                folder = os.path.join(DATA_DIR, "portadas")
+                os.makedirs(folder, exist_ok=True)
+                dest = os.path.join(folder, hashlib.sha1((name + path).encode("utf8", "ignore")).hexdigest()[:12] + ".png")
+                im.save(dest, "PNG")
+            except Exception:
+                return messagebox.showerror(tr("Listas"), tr("No pude abrir esa imagen."), parent=w)
+            cur["c"] = dest
+            csay.config(text=tr("Imagen propia elegida"))
+            pv.set(tr("Automática (primer tema)"))
+        ttk.Button(f, text=tr("Elegir imagen…"), command=pick_img).grid(row=7, column=0, sticky="w", pady=(8, 0))
+
+        def on_pick(ev=None):
+            i_ = pcb.current()
+            cur["c"] = vids[i_ - 1] if i_ > 0 else ""
+            csay.config(text="")
+        pcb.bind("<<ComboboxSelected>>", on_pick)
+
+        def ok():
+            new = dj.listas.rename(name, nv.get()) if nv.get().strip() else name
+            if new is None:
+                return messagebox.showinfo(tr("Listas"), tr("Ya hay una lista con ese nombre."), parent=w)
+            dj.listas.set_meta(new, desc=dv.get().strip(), cover=cur["c"])
+            w.destroy()
+            if lsel["name"] == name:
+                lsel["name"] = new
+            refresh_lists(new)
+            if nav["cur"] == "home":
+                refresh_home()
+        b = ttk.Frame(f)
+        b.grid(row=8, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        ttk.Button(b, text=tr("Guardar"), style="Accent.TButton", command=ok).pack(side="right")
+        ttk.Button(b, text=tr("Cancelar"), command=w.destroy).pack(side="right", padx=6)
+        w.bind("<Return>", lambda e: ok())
+        w.bind("<Escape>", lambda e: w.destroy())
+        w.grab_set()
+
+    def theme_menu():
+        return tk.Menu(root, tearoff=0, bg=PANEL, fg=TXT, activebackground=T("#15485c"), activeforeground=TXT, borderwidth=0)
+
+    def list_menu(name, ev):
+        m = theme_menu()
+        pin = dj.listas.info(name).get("pin")
+        m.add_command(label=tr("▶ Reproducir (sumar a Sonando)"), command=lambda: play_list(name))
+        m.add_command(label=tr("Abrir"), command=lambda: open_list(name))
+        m.add_separator()
+        m.add_command(label=tr("✎ Editar detalles"), command=lambda: edit_list(name))
+        m.add_command(label=tr("📌 Soltar de arriba") if pin else tr("📌 Fijar arriba"), command=lambda: toggle_pin(name))
+        m.add_command(label=tr("Duplicar"), command=lambda: dup_list(name))
+        m.add_separator()
+        m.add_command(label=tr("Eliminar"), command=lambda: del_named(name))
+        m.tk_popup(ev.x_root, ev.y_root)
+        m.grab_release()
+
+    def song_menu(vid, ev):
+        m = theme_menu()
+        m.add_command(label=tr("Agregar a la lista de Sonando"), command=lambda: (dj.bib_add([vid]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)))
+        names_ = dj.listas.names()
+        if names_:
+            sub = tk.Menu(m, tearoff=0, bg=PANEL, fg=TXT, activebackground=T("#15485c"), activeforeground=TXT, borderwidth=0)
+            for n_ in names_:
+                sub.add_command(label=n_, command=lambda n_=n_: (dj.listas.put(n_, dj.listas.get(n_) + [vid]), side_refresh()))
+            m.add_cascade(label=tr("Agregar a una lista guardada"), menu=sub)
+        m.tk_popup(ev.x_root, ev.y_root)
+        m.grab_release()
+
+    def lnames_menu(ev):
+        i_ = lnames.nearest(ev.y)
+        if 0 <= i_ < len(lkeys):
+            lnames.selection_clear(0, "end")
+            lnames.selection_set(i_)
+            show_list()
+            list_menu(lkeys[i_], ev)
+    lnames.bind("<Button-3>", lnames_menu)
     side_refresh()
 
     # ---------- dibujo de la mesa
@@ -2936,6 +3413,10 @@ def run_gui():
         root.after(40, refresh_table)
 
     def refresh_list():
+        try:
+            np_refresh()
+        except Exception:
+            pass
         pbtn.config(text=tr("▶ Reanudar") if dj.paused else tr("⏸ Pausar"))
         sync_list()
         eng = dj.engine
@@ -3135,6 +3616,7 @@ def run_gui():
                  ("F", tr("Favorito (★) en la selección")), ("M", tr("Silenciar / volver a sonar la selección")),
                  ("Intro", tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar (en la pantalla donde estés)")),
                  (tr("Ctrl + 1 … 5"), tr("Ir a Inicio, Buscar, Biblioteca, Listas o Sonando")), (tr("Ctrl + ,"), tr("Configuración")),
+                 (tr("Ctrl + K"), tr("Ir al buscador de arriba")), (tr("Alt + ← / →"), tr("Pantalla anterior / siguiente")),
                  (tr("Ctrl + D"), tr("Prender / apagar el Modo DJ")), (tr("Ctrl + →"), tr("Mezclar ya")),
                  (tr("Ctrl + ↑ / ↓"), tr("Subir / bajar el volumen")), (tr("Ctrl + P"), tr("Pausa de emergencia (baja a cero y pausa)")),
                  ("Supr", tr("Quitar de la lista")), ("F11", tr("Pantalla completa")), ("F1", tr("Esta ayuda"))]
@@ -3179,6 +3661,9 @@ def run_gui():
     root.bind("<Control-f>", lambda ev: (find_here(), "break")[-1] if not party["on"] else None)
     for i_, k_ in enumerate(("home", "search", "bib", "lists", "now")):
         root.bind("<Control-Key-%d>" % (i_ + 1), lambda ev, k_=k_: (goto(k_), "break")[-1] if not party["on"] else None)
+    root.bind("<Alt-Left>", lambda ev: (hist_go(-1), "break")[-1])
+    root.bind("<Alt-Right>", lambda ev: (hist_go(1), "break")[-1])
+    root.bind("<Control-k>", lambda ev: (nent.focus_set(), "break")[-1] if not party["on"] else None)
     root.bind("<Control-comma>", lambda ev: (show_settings(not view["settings"]), "break")[-1] if not party["on"] else None)
     root.bind("<Control-d>", lambda ev: (toggle_djmode(), "break")[-1] if not party["on"] else None)
     root.bind("<Control-Right>", lambda ev: (dj.mix_now(), "break")[-1] if not party["on"] else None)
