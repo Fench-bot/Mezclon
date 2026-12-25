@@ -314,7 +314,7 @@ class GuestSession:
                  search_fn=None, info_fn=None, get_genre=lambda: (None, ""), classify=lambda text: None,
                  genre_name=lambda k: k or "", on_new=lambda req: None, remote=None,
                  track_state=lambda e: ("", 0), is_open=lambda: True, get_message=lambda: "", name_required=lambda: True,
-                 admin_add=None, admin_playlist=None, local_search=None):
+                 admin_add=None, admin_playlist=None, local_search=None, now_thumb=lambda: "", phone_lib=None):
         self.get_max_min = get_max_min          # () -> minutos máximos según el género de la sesión
         self.on_approve = on_approve            # (req) -> True si se agregó a la lista del DJ
         self.now_playing = now_playing
@@ -332,6 +332,8 @@ class GuestSession:
         self.admin_add = admin_add              # (id, título, género|None, pasar_la_fiesta) -> True/False: agrega un tema desde el celular del DJ
         self.admin_playlist = admin_playlist    # (url, género|None, pasar_la_fiesta) -> agrega una playlist entera
         self.local_search = local_search        # (texto) -> [{id, title, duration}] de la lista del DJ: se usa para pedir temas cuando no hay internet
+        self.now_thumb = now_thumb              # () -> portada del tema que suena (URL de YouTube) o ""
+        self.phone_lib = phone_lib              # (listar, agregar, listas, cargar_lista) de la biblioteca de la PC, solo para el panel del DJ
         self.name_required = name_required      # ¿hay que poner el nombre para pedir? (Configuración > Invitados)
         self.guest_tok = secrets.token_urlsafe(12)
         self.admin_tok = secrets.token_urlsafe(18)
@@ -667,9 +669,49 @@ class GuestSession:
                 label, kind = self._label(q)
                 mine.append(dict(title=q["title"], status=q["status"], label=label, kind=kind))
         sk, sname = self.get_genre()
-        return dict(now=self.now_playing() or "", mine=mine, genre=sname if sk else "",
+        return dict(now=self.now_playing() or "", thumb=self.safe_thumb(), mine=mine, genre=sname if sk else "",
                     open=bool(self.is_open()), message=self.get_message() or "",
                     name_required=bool(self.name_required()))
+
+    def safe_thumb(self):
+        try:
+            t = self.now_thumb() or ""
+        except Exception:
+            return ""
+        return t if t.startswith("https://i.ytimg.com/") else ""
+
+    # -- biblioteca y listas de la PC (panel del DJ)
+    def lib_list(self, q):
+        if self.phone_lib is None:
+            return dict(ok=False, msg=tr("La biblioteca no está disponible"))
+        rows = []
+        for r in self.phone_lib[0](str(q or "")[:80]):
+            rows.append(dict(id=r["id"], title=r["title"], bpm=r["bpm"], key=r["key"], dur=fmt_dur(r["dur"]) if r["dur"] else "",
+                             offline=r["offline"], thumb="https://i.ytimg.com/vi/%s/default.jpg" % r["id"]))
+        return dict(ok=True, items=rows)
+
+    def lib_add(self, vid):
+        if self.phone_lib is None or not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(vid)):
+            return dict(ok=False, msg=tr("No pude agregarlo, probá de nuevo"))
+        try:
+            ok = self.phone_lib[1](str(vid))
+        except Exception:
+            ok = False
+        return dict(ok=ok, msg=tr("Agregado a la lista") if ok else tr("No pude agregarlo, probá de nuevo"))
+
+    def lists_get(self):
+        if self.phone_lib is None:
+            return dict(ok=True, lists=[])
+        return dict(ok=True, lists=self.phone_lib[2]())
+
+    def list_load(self, name):
+        if self.phone_lib is None:
+            return dict(ok=False, msg=tr("No pude cargar la lista"))
+        try:
+            n = self.phone_lib[3](str(name)[:60])
+        except Exception:
+            n = 0
+        return dict(ok=bool(n), msg=(tr("Cargué %d temas a la lista") % n) if n else tr("Esa lista no tiene temas para cargar"))
 
     def pending_list(self):
         with self.lock:
@@ -688,7 +730,7 @@ class GuestSession:
             done = [dict(title=q["title"], status=q["status"], name=q.get("name", "")) for q in self.reqs.values()
                     if q["status"] != "pendiente"][-10:]
         sk, sname = self.get_genre()
-        out = dict(now=self.now_playing() or "", pending=pend, done=done, genre=sname if sk else "")
+        out = dict(now=self.now_playing() or "", thumb=self.safe_thumb(), pending=pend, done=done, genre=sname if sk else "")
         if self.remote is not None:
             try:
                 out["ctl"] = self.remote.status()
@@ -805,6 +847,14 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(s.add_from_admin(str(body.get("id", ""))[:20], str(body.get("genre", ""))[:20], body.get("switch")))
             if rest == "api/aplaylist" and method == "POST":
                 return self._json(s.add_playlist_from_admin(str(body.get("url", "")), str(body.get("genre", ""))[:20], body.get("switch")))
+            if rest == "api/blist" and method == "POST":
+                return self._json(s.lib_list(body.get("q", "")))
+            if rest == "api/badd" and method == "POST":
+                return self._json(s.lib_add(body.get("id", "")))
+            if rest == "api/lists":
+                return self._json(s.lists_get())
+            if rest == "api/lload" and method == "POST":
+                return self._json(s.list_load(body.get("name", "")))
             if rest == "api/qr":
                 return self._json(s.qr_payload())
             if rest == "api/skip" and method == "POST":
@@ -831,55 +881,68 @@ class _Handler(BaseHTTPRequestHandler):
 # Páginas del celular (oscuras, como el programa)
 # ---------------------------------------------------------------------------
 _CSS = """
-:root{--bg:#101218;--panel:#1a1d26;--txt:#e9ecf2;--dim:#8a93a8;--c1:#19e6ff;--c2:#ff3bd4;--ok:#5be38a;--bad:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0 2px}h1 b{color:var(--c1)}
-.sub{color:var(--dim);font-size:14px;margin:0 0 14px}.now{background:var(--panel);border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:14px}
-.now span{color:var(--c2);font-weight:600}form{display:flex;gap:8px;margin-bottom:8px}
-input{flex:1;min-width:0;background:var(--panel);border:1px solid #2c3142;border-radius:10px;color:var(--txt);padding:12px;font-size:16px}
-button{background:var(--c1);color:#06222a;border:0;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:600}
-button.no{background:#3a2330;color:#ffb3b3}button:disabled{opacity:.45}button.sec{background:#2a3042;color:var(--txt)}
-.msg{min-height:22px;font-size:14px;margin:6px 0 10px;color:var(--dim)}ul{list-style:none;margin:0;padding:0}
-li.r{display:flex;gap:10px;align-items:center;background:var(--panel);border-radius:12px;padding:8px;margin-bottom:8px}
-li.r img{width:84px;height:47px;object-fit:cover;border-radius:8px;background:#222}li.r .t{flex:1;min-width:0}
-.t div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t .a{font-weight:600}.t .b{color:var(--dim);font-size:13px}
-h2{font-size:15px;color:var(--dim);margin:18px 0 8px;font-weight:600}.st{font-size:13px;color:var(--dim)}
-.st.ok{color:var(--ok)}.st.no{color:var(--bad)}li.m{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:1px solid #222736;font-size:14px}
-li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:8px;margin-top:6px}
-.card{background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:8px}.card .t{margin-bottom:6px}
-.tip{background:#1d2230;border-left:3px solid var(--c2);border-radius:8px;padding:8px 12px;margin:0 0 12px;font-size:14px}.tip b{color:var(--c2)}
-.chip{display:inline-block;font-size:12px;border-radius:99px;padding:1px 9px;background:#26304a;color:#9fe9ff;margin-left:6px;white-space:nowrap}
-.chip.warn{background:#4a3320;color:#ffc98a}.bell{float:right;padding:4px 10px;font-size:13px}
-.tabs{display:flex;gap:6px;margin:8px 0 14px}.tabs button{flex:1;background:#232838;color:var(--dim);position:relative}
-.tabs button.on{background:var(--c1);color:#06222a}.badge{background:var(--c2);color:#fff;border-radius:99px;font-size:12px;padding:0 7px;margin-left:6px}
-.tabs button{padding-left:4px;padding-right:4px}.qrbox{background:#fff;border-radius:14px;padding:6px;display:flex;justify-content:center;margin:6px 0 12px}.qrbox canvas{max-width:100%;height:auto;image-rendering:pixelated}
-.pg{display:none}.pg.on{display:block}.bar{height:8px;background:#232838;border-radius:99px;overflow:hidden;margin:8px 0 4px}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));width:0}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.grid button{padding:14px 8px}
-button.red{background:#c0392b;color:#fff}.ctl{background:var(--panel);border-radius:12px;padding:10px 12px;margin-bottom:10px}
-.ctl label{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}input[type=range]{width:100%;padding:0}
-select{width:100%;background:#232838;color:var(--txt);border:1px solid #2c3142;border-radius:10px;padding:10px;font-size:16px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips span{background:#232838;border-radius:99px;padding:3px 10px;font-size:13px}
-.sw{display:flex;justify-content:space-between;align-items:center}.sw input{flex:none;width:22px;height:22px}
-li.q{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:12px;padding:6px 8px;margin-bottom:6px}
-li.q .t{flex:1;min-width:0}li.q .t .b{font-size:12px}li.q button{padding:6px 9px;font-size:14px;background:#2a3042;color:var(--txt)}
-li.q.now2{border:1px solid var(--c1)}li.q.nx{border:1px solid var(--c2)}li.q.mu .a{text-decoration:line-through;opacity:.55}
-button.on{outline:2px solid var(--c2)}.err{color:var(--bad);font-size:13px}
-.offb{position:sticky;top:0;z-index:9;background:#c0392b;color:#fff;padding:9px 14px;text-align:center;font-weight:600;font-size:.9rem}
-body.off main{opacity:.4;pointer-events:none}
+:root{color-scheme:dark light;--bg:#0d0f15;--panel:#171a23;--panel2:#212633;--line:#262c3b;--txt:#eef1f7;--dim:#8a93a8;--c1:#19e6ff;--c2:#ff3bd4;--ok:#5be38a;--bad:#ff6b6b;--onc:#06222a;--tip:#1b2030;--warnbg:#4a3320;--warn:#ffc98a;--chipbg:#26304a;--chip:#9fe9ff}
+@media (prefers-color-scheme:light){:root{--bg:#f3f5fa;--panel:#fff;--panel2:#e9edf5;--line:#dde2ee;--txt:#141824;--dim:#586178;--c1:#00a3bd;--c2:#cc1596;--ok:#16863f;--bad:#c93232;--onc:#fff;--tip:#eaf0fb;--warnbg:#fde9d3;--warn:#8a4a00;--chipbg:#dff3f8;--chip:#06566a}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:calc(138px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg)}header.top .in{max-width:620px;margin:0 auto;padding:12px 16px 8px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.logo{font-weight:800;letter-spacing:1.5px;font-size:18px}.logo b{color:var(--c1)}.logo small{color:var(--dim);font-weight:600;letter-spacing:0;font-size:13px;margin-left:8px}
+.strip{height:3px;background:linear-gradient(90deg,var(--c1),var(--c2))}
+main{max-width:620px;margin:0 auto;padding:12px 16px}h1{font-size:22px;margin:4px 0 2px}h1 b{color:var(--c1)}
+.sub{color:var(--dim);font-size:14px;margin:0 0 14px}h2{font-size:13px;color:var(--dim);margin:18px 0 8px;font-weight:700;letter-spacing:.6px;text-transform:uppercase}
+.pg{display:none}.pg.on{display:block}ul{list-style:none;margin:0;padding:0}
+form{display:flex;gap:8px;margin-bottom:8px}input,select{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:999px;color:var(--txt);padding:12px 16px;font-size:16px}
+form input{flex:1}select{width:100%;border-radius:12px}input[type=range]{width:100%;padding:0;border:0;background:none}input[type=checkbox]{width:22px;height:22px;padding:0;flex:none}
+button{background:var(--c1);color:var(--onc);border:0;border-radius:999px;padding:10px 16px;font-size:15px;font-weight:700;font-family:inherit}
+button:active{transform:scale(.97)}button:disabled{opacity:.45}button.no{background:var(--panel2);color:var(--bad)}button.sec{background:var(--panel2);color:var(--txt)}button.red{background:#c0392b;color:#fff}button.on{outline:2px solid var(--c2)}nav.nav button.on,.seg button.on{outline:0}input[type=range],input[type=checkbox]{accent-color:var(--c1)}
+.msg{min-height:22px;font-size:14px;margin:6px 0 10px;color:var(--dim)}
+li.r{display:flex;gap:12px;align-items:center;background:var(--panel);border-radius:16px;padding:8px;margin-bottom:10px}
+.cov{position:relative;width:112px;height:63px;flex:none;border-radius:11px;overflow:hidden;background:linear-gradient(135deg,var(--c1),var(--c2));opacity:.95}.cov img{width:100%;height:100%;object-fit:cover;display:block}
+.cov i{position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.78);color:#fff;font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px}
+.t{flex:1;min-width:0}.t div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t .a{font-weight:700}.t .b{color:var(--dim);font-size:13px}
+.chip{display:inline-block;font-size:12px;border-radius:99px;padding:1px 9px;background:var(--chipbg);color:var(--chip);margin-left:6px;white-space:nowrap}.chip.warn{background:var(--warnbg);color:var(--warn)}
+li.m{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--panel);border-radius:14px;padding:12px 14px;margin-bottom:8px;font-size:15px}
+li.m span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.st{font-size:13px;color:var(--dim);flex:none;text-align:right}.st.ok{color:var(--ok)}.st.no{color:var(--bad)}
+.tip{background:var(--tip);border-left:3px solid var(--c2);border-radius:10px;padding:9px 12px;margin:0 0 12px;font-size:14px}.tip b{color:var(--c2)}
+.card{background:var(--panel);border-radius:16px;padding:12px 14px;margin-bottom:10px}.card .t{margin-bottom:6px}.card .t div{white-space:normal}
+.row{display:flex;gap:8px;margin-top:8px}.row>*{flex:1}.row input{flex:1}
+.ctl{background:var(--panel);border-radius:16px;padding:12px 14px;margin-bottom:10px}.ctl label{display:block;color:var(--dim);font-size:13px;margin-bottom:6px}
+.sw{display:flex;justify-content:space-between;align-items:center}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.grid button{padding:15px 8px;border-radius:16px}
+.bar{height:6px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:10px 0 6px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));width:0}
+.big{display:flex;gap:14px;align-items:center;background:var(--panel);border-radius:18px;padding:12px;margin-bottom:10px}.big .cov{width:128px;height:128px;border-radius:14px}.big .t{white-space:normal}.big .t .a{white-space:normal;font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips span{background:var(--panel2);border-radius:99px;padding:3px 11px;font-size:13px}.err{color:var(--bad);font-size:13px}
+.seg{display:flex;gap:6px;background:var(--panel);border-radius:999px;padding:4px;margin:6px 0 12px}.seg button{flex:1;background:none;color:var(--dim);padding:8px 4px}.seg button.on{background:var(--c1);color:var(--onc);outline:0}
+li.q{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:14px;padding:8px 10px;margin-bottom:8px}li.q .t .b{font-size:12px}li.q button{padding:7px 10px;font-size:14px;background:var(--panel2);color:var(--txt);border-radius:10px}
+li.q.now2{border:1px solid var(--c1)}li.q.nx{border:1px solid var(--c2)}li.q.mu .a{text-decoration:line-through;opacity:.55}li.q button.on{outline:2px solid var(--c2)}
+.qrbox{background:#fff;border-radius:16px;padding:8px;display:flex;justify-content:center;margin:6px 0 12px}.qrbox canvas{max-width:100%;height:auto;image-rendering:pixelated}
+.bell{float:right;padding:6px 12px;font-size:13px}.badge{background:var(--c2);color:#fff;border-radius:99px;font-size:11px;padding:0 7px;margin-left:4px;font-weight:700}
+.mini{position:fixed;left:8px;right:8px;bottom:calc(60px + env(safe-area-inset-bottom));max-width:604px;margin:0 auto;z-index:6;background:var(--panel2);border-radius:16px;display:flex;align-items:center;gap:10px;padding:6px 10px 8px 6px;box-shadow:0 6px 22px rgba(0,0,0,.32);overflow:hidden}
+.mini .cov{width:46px;height:46px;border-radius:10px}.mini .t .a{font-size:14px}.mini .t .b{font-size:12px}.mini button{padding:8px 12px;background:var(--panel);color:var(--txt)}
+.mini .pr{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--c1),var(--c2));width:0}
+.eq{display:flex;gap:2px;align-items:flex-end;height:16px;flex:none}.eq i{width:3px;height:4px;background:var(--c1);border-radius:2px;animation:eq 1s infinite ease-in-out}.eq i:nth-child(2){animation-delay:.25s}.eq i:nth-child(3){animation-delay:.5s}
+.eq.off i{animation:none}@keyframes eq{0%,100%{height:4px}50%{height:16px}}@media (prefers-reduced-motion:reduce){.eq i{animation:none;height:9px}}
+nav.nav{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--panel);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav.nav button{flex:1;background:none;color:var(--dim);border-radius:0;padding:8px 2px 7px;font-size:11px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:1px}
+nav.nav button b{font-size:19px;line-height:1.1}nav.nav button.on{color:var(--c1)}
+.offb{position:sticky;top:0;z-index:9;background:#c0392b;color:#fff;padding:9px 14px;text-align:center;font-weight:600;font-size:.9rem}body.off main{opacity:.4;pointer-events:none}
 """
 
 GUEST_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Pedí tu tema</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
-<h1><b>Mezclón</b> · Pedí tu tema</h1><p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
-<div class="now">Ahora suena: <span id="now">...</span></div>
-<div class="tip" id="closed" hidden></div><div class="tip" id="note" hidden></div>
-<div class="tip" id="tip" hidden></div>
-<input id="name" maxlength="24" placeholder="Tu nombre (obligatorio)" autocomplete="nickname" style="margin-bottom:8px">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="color-scheme" content="dark light">
+<title>Pedí tu tema</title><style>%s</style></head><body><div class="offb" id="off" hidden></div>
+<header class="top"><div class="in"><div class="logo">MEZCL<b>Ó</b>N<small>Pedí tu tema</small></div><span class="chip" id="gchip" hidden></span></div><div class="strip"></div></header>
+<main>
+<section class="pg on" id="p_ped">
+<p class="sub">Buscá por nombre o pegá un link de YouTube. El DJ lo revisa y, si va con la fiesta, entra a la lista.</p>
+<div class="tip" id="closed" hidden></div><div class="tip" id="note" hidden></div><div class="tip" id="tip" hidden></div>
+<input id="name" maxlength="24" placeholder="Tu nombre (obligatorio)" autocomplete="nickname" style="margin-bottom:8px;width:100%%">
 <form id="f"><input id="q" placeholder="Artista - tema, o link de YouTube" autocomplete="off" enterkeyhint="search"><button id="go">Buscar</button></form>
 <div class="msg" id="msg"></div><ul id="res"></ul>
-<h2>Tus pedidos</h2><ul id="mine"></ul></main><script src="app.js"></script></body></html>""" % _CSS
+</section>
+<section class="pg" id="p_mine"><h2>Tus pedidos</h2><ul id="mine"></ul></section>
+</main>
+<div class="mini"><div class="cov"><img id="mcv" alt="" referrerpolicy="no-referrer" hidden></div><div class="t"><div class="b">Ahora suena</div><div class="a" id="now">...</div></div><div class="eq off" id="eq"><i></i><i></i><i></i></div></div>
+<nav class="nav"><button id="n_ped" class="on"><b>🔎</b>Pedir</button><button id="n_mine"><b>🎵</b>Mis pedidos<span class="badge" id="mbadge" hidden></span></button></nav>
+<script src="app.js"></script></body></html>""" % _CSS
 
 GUEST_JS = r"""
 let NAMEREQ = true;
@@ -904,6 +967,17 @@ async function api(path, body) {
 }
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 function say(t) { $('msg').textContent = t || ''; }
+function go(p) {
+  for (const k of ['ped', 'mine']) { $('p_' + k).classList.toggle('on', k === p); $('n_' + k).classList.toggle('on', k === p); }
+  window.scrollTo(0, 0);
+}
+$('n_ped').onclick = () => go('ped'); $('n_mine').onclick = () => go('mine');
+function cover(src, dur) {
+  const c = div('cov', ''); const img = document.createElement('img'); img.src = src || ''; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
+  img.onerror = () => { img.remove(); }; c.appendChild(img);
+  if (dur) { const i = document.createElement('i'); i.textContent = dur; c.appendChild(i); }
+  return c;
+}
 $('f').addEventListener('submit', async ev => {
   ev.preventDefault();
   const q = $('q').value.trim(); if (!q) return;
@@ -914,9 +988,8 @@ $('f').addEventListener('submit', async ev => {
     say(j.note || (j.results.length ? 'Elegí cuál es:' : ''));
     j.results.forEach(r => {
       const li = document.createElement('li'); li.className = 'r';
-      const img = document.createElement('img'); img.src = r.thumb; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
       const t = document.createElement('div'); t.className = 't';
-      t.appendChild(div('a', r.title)); const bb = div('b', r.channel + ' · ' + r.dur + (r.video ? ' · videoclip' : ' · audio'));
+      t.appendChild(div('a', r.title)); const bb = div('b', r.channel + (r.video ? ' · videoclip' : ' · audio'));
       if (r.genre) { const c = document.createElement('span'); c.className = 'chip' + (r.other ? ' warn' : ''); c.textContent = r.genre; bb.appendChild(c); }
       t.appendChild(bb);
       const b = document.createElement('button'); b.textContent = 'Pedir';
@@ -925,11 +998,11 @@ $('f').addEventListener('submit', async ev => {
         const nm = $('name').value.trim();
         if (nm.length < 2 && (nm.length || NAMEREQ)) { say('Poné tu nombre para que el DJ sepa quién pidió'); $('name').focus(); b.disabled = false; return; }
         try { localStorage.setItem('mz_name', nm); } catch (e) {}
-        try { const k = await api('api/request', {id: r.id, name: nm}); say(k.msg); if (k.ok) b.textContent = '✓'; else b.disabled = false; }
+        try { const k = await api('api/request', {id: r.id, name: nm}); say(k.msg); if (k.ok) { b.textContent = '✓'; setTimeout(() => go('mine'), 900); } else b.disabled = false; }
         catch (e) { say('No se pudo enviar, probá de nuevo'); b.disabled = false; }
         poll();
       };
-      li.append(img, t, b); $('res').appendChild(li);
+      li.append(cover(r.thumb, r.dur), t, b); $('res').appendChild(li);
     });
   } catch (e) { say('No se pudo conectar con el DJ'); }
   finally { $('go').disabled = false; }
@@ -939,14 +1012,18 @@ async function poll() {
   try {
     const j = await api('api/state');
     $('now').textContent = j.now || '—';
+    const mc = $('mcv'); mc.onerror = () => { mc.hidden = true; }; if (j.thumb) { if (mc.getAttribute('src') !== j.thumb) mc.src = j.thumb; mc.hidden = false; } else mc.hidden = true;
+    $('eq').classList.toggle('off', !j.now);
     NAMEREQ = j.name_required !== false; $('name').placeholder = NAMEREQ ? 'Tu nombre (obligatorio)' : 'Tu nombre (opcional)';
     const cl = $('closed'); cl.hidden = j.open; cl.textContent = j.open ? '' : 'Los pedidos están cerrados por ahora.';
     const nt = $('note'); nt.hidden = !j.message; nt.textContent = j.message || '';
-    const tip = $('tip');
+    const tip = $('tip'), gc = $('gchip');
     if (j.genre) { tip.hidden = false; tip.textContent = ''; const b = document.createElement('b'); b.textContent = j.genre;
-      tip.append('Hoy va con ', b, ': pedí temas de ese estilo y es más fácil que entren. Si es de otro género, el DJ decide.'); $('q').placeholder = 'Un tema de ' + j.genre + ', o link de YouTube'; }
-    else tip.hidden = true;
+      tip.append('Hoy va con ', b, ': pedí temas de ese estilo y es más fácil que entren. Si es de otro género, el DJ decide.'); $('q').placeholder = 'Un tema de ' + j.genre + ', o link de YouTube';
+      gc.hidden = false; gc.textContent = j.genre; }
+    else { tip.hidden = true; gc.hidden = true; }
     const ul = $('mine'); ul.textContent = '';
+    const mb = $('mbadge'); mb.hidden = !j.mine.length; mb.textContent = j.mine.length;
     if (!j.mine.length) { const li = document.createElement('li'); li.className = 'm'; li.textContent = 'Todavía no pediste nada'; ul.appendChild(li); }
     j.mine.slice().reverse().forEach(m => {
       const li = document.createElement('li'); li.className = 'm';
@@ -962,40 +1039,48 @@ poll(); setInterval(poll, 4000);
 """
 
 ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Panel del DJ</title><style>%s</style></head><body><div class="offb" id="off" hidden></div><main>
-<h1><b>Mezclón</b> · Panel del DJ</h1><p class="sub">Solo para vos: no compartas este link.</p>
-<div class="tabs"><button id="t_ped" class="on">Pedidos<span class="badge" id="badge" hidden></span></button><button id="t_ctl">Control</button><button id="t_lis">Lista</button><button id="t_add">Agregar</button><button id="t_qr">QR</button></div>
-
-<section class="pg on" id="p_ped">
-<div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
-<h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul>
-</section>
-
-<section class="pg" id="p_ctl">
-<div class="ctl"><div id="now" style="font-weight:600">—</div><div class="bar"><i id="prog"></i></div>
-<div class="st" id="left"></div><div class="st" id="nxt"></div></div>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="color-scheme" content="dark light">
+<title>Panel del DJ</title><style>%s</style></head><body><div class="offb" id="off" hidden></div>
+<header class="top"><div class="in"><div class="logo">MEZCL<b>Ó</b>N<small>Panel del DJ</small></div><span class="chip" id="gchip" hidden></span></div><div class="strip"></div></header>
+<main>
+<section class="pg on" id="p_ctl">
+<div class="big"><div class="cov"><img id="bcv" alt="" referrerpolicy="no-referrer" hidden></div><div class="t"><div class="b">Sonando</div><div class="a" id="now" style="font-weight:700">—</div>
+<div class="bar"><i id="prog"></i></div><div class="st" id="left"></div><div class="st" id="nxt"></div></div></div>
 <div class="grid"><button id="b_pause" class="sec">⏯ Pausar</button><button id="b_mix" class="sec">⏭ Mezclar ya</button>
 <button id="b_skip" class="sec">⤼ Saltar el próximo</button><button id="b_panic" class="red">🛑 Pausa de emergencia</button></div>
 <div class="ctl"><label>Volumen <b id="volv"></b></label><input type="range" id="vol" min="0" max="100" step="1"></div>
 <div class="ctl"><label>Género de la fiesta</label><select id="genre"></select></div>
 <div class="ctl"><div class="sw"><span>Pedidos de invitados abiertos</span><input type="checkbox" id="open"></div></div>
-<div class="ctl"><label>Mensaje para los invitados</label><div class="row"><input id="msg" maxlength="120" placeholder="Ej: Barra abierta hasta las 3"><button id="msgb">Enviar</button></div></div>
+<div class="ctl"><label>Mensaje para los invitados</label><div class="row"><input id="msg" maxlength="120" placeholder="Ej: Barra abierta hasta las 3" style="border-radius:12px"><button id="msgb" style="flex:none">Enviar</button></div></div>
 <div class="chips" id="chips"></div><div class="err" id="errs"></div>
 </section>
 
-<section class="pg" id="p_add"><p class="sub">Buscá un tema o pegá un link (de un tema o de una playlist) y agregalo directo a la lista, sin esperar pedidos.</p>
+<section class="pg" id="p_ped">
+<div class="tip" id="gen" hidden></div><button class="sec bell" id="bell">🔔 Activar avisos</button>
+<h2>Pedidos esperando</h2><div id="pend"></div><h2>Últimos</h2><ul id="done"></ul>
+</section>
+
+<section class="pg" id="p_lis"><p class="sub">▲ ▼ ordenan la fila · ⏭ lo pone como siguiente · ★ favorito · 🔇 silenciar · ✕ sacar. Los que no están en la fila los elige el DJ.</p><ul id="q"></ul></section>
+
+<section class="pg" id="p_add">
+<div class="seg"><button id="s_yt" class="on">YouTube</button><button id="s_lib">Biblioteca</button><button id="s_lst">Listas</button></div>
+<div class="msg" id="amsg"></div>
+<div id="a_yt"><p class="sub">Buscá un tema o pegá un link (de un tema o de una playlist) y agregalo directo a la lista, sin esperar pedidos.</p>
 <form id="af"><input id="aq" maxlength="150" placeholder="Nombre del tema, artista o link" autocomplete="off"><button id="ago">Buscar</button></form>
 <div class="ctl"><label>Género de lo que agregues</label><select id="agenre"></select>
-<div class="sw" style="margin-top:8px"><span>Pasar la fiesta a ese género</span><input type="checkbox" id="aswitch"></div></div>
-<div class="msg" id="amsg"></div><ul id="ares"></ul></section>
+<div class="sw" style="margin-top:8px"><span>Pasar la fiesta a ese género</span><input type="checkbox" id="aswitch"></div></div><ul id="ares"></ul></div>
+<div id="a_lib" hidden><p class="sub">Los temas de tu biblioteca de Mezclón en la compu.</p>
+<form onsubmit="return false"><input id="lq" maxlength="80" placeholder="Filtrar por título" autocomplete="off"></form><ul id="lres"></ul></div>
+<div id="a_lst" hidden><p class="sub">Tus listas guardadas. «Cargar» las suma al final de la lista que suena.</p><ul id="lsts"></ul></div>
+</section>
 
 <section class="pg" id="p_qr"><p class="sub">Mostrale este QR a los invitados: lo escanean con la cámara del celular y entran a pedir temas.</p>
 <div class="qrbox"><canvas id="qrc" width="10" height="10"></canvas></div><div class="msg" id="qmsg"></div>
 <div class="tip" id="qurl" style="word-break:break-all;user-select:all"></div><button class="sec" id="qcopy">Copiar link</button></section>
-
-<section class="pg" id="p_lis"><p class="sub">▲ ▼ ordenan la fila · ⏭ lo pone como siguiente · ★ favorito · 🔇 silenciar · ✕ sacar. Los que no están en la fila los elige el DJ.</p><ul id="q"></ul></section>
-</main><script src="app.js"></script></body></html>""" % _CSS
+</main>
+<div class="mini"><div class="cov"><img id="mcv" alt="" referrerpolicy="no-referrer" hidden></div><div class="t"><div class="a" id="mnow">—</div><div class="b" id="mleft"></div></div><div class="eq off" id="eq"><i></i><i></i><i></i></div><button id="m_pause">⏯</button><button id="m_mix">⏭</button><div class="pr" id="mpr"></div></div>
+<nav class="nav"><button id="n_ctl" class="on"><b>🎧</b>Sonando</button><button id="n_ped"><b>📥</b>Pedidos<span class="badge" id="badge" hidden></span></button><button id="n_lis"><b>🎵</b>Lista</button><button id="n_add"><b>➕</b>Agregar</button><button id="n_qr"><b>🔳</b>QR</button></nav>
+<script src="app.js"></script></body></html>""" % _CSS
 
 ADMIN_JS = r"""
 const base = location.pathname.replace(/\/$/, '') + '/';
@@ -1019,12 +1104,19 @@ async function api(path, body) {
 }
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function cover(src, dur) {
+  const c = mk('div', '', 'cov'); const img = document.createElement('img'); img.src = src || ''; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.loading = 'lazy';
+  img.onerror = () => { img.remove(); }; c.appendChild(img);
+  if (dur) c.appendChild(mk('i', dur));
+  return c;
+}
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 async function decide(rid, ok) { try { await api('api/decide', {rid, ok}); } catch (e) {} poll(); }
 async function ctl(a, v) { try { await api('api/ctl', {a, v}); } catch (e) {} poll(); }
-const TABS = [['t_ped', 'p_ped'], ['t_ctl', 'p_ctl'], ['t_lis', 'p_lis'], ['t_add', 'p_add'], ['t_qr', 'p_qr']];
+const TABS = [['n_ctl', 'p_ctl'], ['n_ped', 'p_ped'], ['n_lis', 'p_lis'], ['n_add', 'p_add'], ['n_qr', 'p_qr']];
 for (const [t, p] of TABS) {
-  $(t).onclick = () => { for (const [t2, p2] of TABS) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); } if (t === 't_qr') loadQR(); };
+  $(t).onclick = () => { for (const [t2, p2] of TABS) { $(t2).classList.toggle('on', t2 === t); $(p2).classList.toggle('on', p2 === p); }
+    window.scrollTo(0, 0); if (t === 'n_qr') loadQR(); if (t === 'n_add') showAdd(addMode); };
 }
 let qrUrl = '';
 async function loadQR() {
@@ -1058,8 +1150,8 @@ function newRequest(q) {
   clearInterval(flashT); let k = 0;
   flashT = setInterval(() => { document.title = (k++ % 2 ? baseTitle : '🎵 Nuevo pedido'); if (k > 12) { clearInterval(flashT); document.title = baseTitle; } }, 800);
 }
-$('b_pause').onclick = () => ctl('pause');
-$('b_mix').onclick = () => ctl('mix_now');
+$('b_pause').onclick = () => ctl('pause'); $('m_pause').onclick = () => ctl('pause');
+$('b_mix').onclick = () => ctl('mix_now'); $('m_mix').onclick = () => ctl('mix_now');
 $('b_skip').onclick = () => ctl('skip_next');
 $('b_panic').onclick = () => ctl('panic');
 $('open').onchange = () => ctl('open', $('open').checked);
@@ -1070,11 +1162,18 @@ $('vol').oninput = () => { dragVol = true; $('volv').textContent = $('vol').valu
 $('vol').onchange = async () => { await api('api/ctl', {a: 'volume', v: $('vol').value / 100}); dragVol = false; };
 
 const asay = t => { $('amsg').textContent = t; };
+let addMode = 's_yt';
+const MODES = {s_yt: 'a_yt', s_lib: 'a_lib', s_lst: 'a_lst'};
+function showAdd(m) {
+  addMode = m; asay('');
+  for (const k in MODES) { $(k).classList.toggle('on', k === m); $(MODES[k]).hidden = k !== m; }
+  if (m === 's_lib') loadLib(); if (m === 's_lst') loadLists();
+}
+for (const k in MODES) $(k).onclick = () => showAdd(k);
 function addResult(r) {
   const li = mk('li', '', 'r');
-  const im = document.createElement('img'); im.src = r.thumb || ''; im.alt = ''; li.appendChild(im);
   const t = mk('div', '', 't'); t.appendChild(div('a', r.title));
-  t.appendChild(div('b', r.channel + ' · ' + r.dur + (r.genre ? ' · ' + r.genre : ''))); li.appendChild(t);
+  t.appendChild(div('b', r.channel + (r.genre ? ' · ' + r.genre : ''))); li.append(cover(r.thumb, r.dur), t);
   const b = mk('button', 'Agregar');
   b.onclick = async () => {
     b.disabled = true;
@@ -1103,12 +1202,51 @@ $('af').onsubmit = async ev => {
   } catch (e) { asay('No pude buscar, probá de nuevo'); }
   go.disabled = false;
 };
-function renderCtl(c) {
-  $('now').textContent = c.now || '—';
-  $('prog').style.width = (c.dur ? Math.min(100, 100 * c.pos / c.dur) : 0) + '%';
-  $('left').textContent = c.dur ? 'Faltan ' + fmt(c.left) + (c.mixing ? ' · mezclando' : '') : '';
+let lqT = null;
+async function loadLib() {
+  const ul = $('lres');
+  try {
+    const j = await api('api/blist', {q: $('lq').value.trim()});
+    ul.textContent = '';
+    if (!j.ok) { asay(j.msg); return; }
+    if (!j.items.length) ul.appendChild(div('sub', 'No hay temas en la biblioteca con eso.'));
+    j.items.forEach(it => {
+      const li = mk('li', '', 'r'); const t = mk('div', '', 't'); t.appendChild(div('a', it.title));
+      t.appendChild(div('b', [it.bpm ? it.bpm + ' BPM' : '', it.key, it.offline ? '📌 offline' : ''].filter(Boolean).join(' · ') || 'sin analizar')); li.append(cover(it.thumb, it.dur), t);
+      const b = mk('button', 'Agregar');
+      b.onclick = async () => { b.disabled = true;
+        try { const k = await api('api/badd', {id: it.id}); asay(k.msg); b.textContent = k.ok ? '✓' : 'Agregar'; if (!k.ok) b.disabled = false; poll(); }
+        catch (e) { asay('No pude agregarlo, probá de nuevo'); b.disabled = false; } };
+      li.appendChild(b); ul.appendChild(li);
+    });
+  } catch (e) { asay('No pude cargar la biblioteca'); }
+}
+$('lq').oninput = () => { clearTimeout(lqT); lqT = setTimeout(loadLib, 350); };
+async function loadLists() {
+  const ul = $('lsts');
+  try {
+    const j = await api('api/lists'); ul.textContent = '';
+    if (!j.lists.length) ul.appendChild(div('sub', 'Todavía no hay listas guardadas. Se crean en la compu, en «Listas».'));
+    j.lists.forEach(l => {
+      const li = mk('li', '', 'm'); li.appendChild(mk('span', l.name + ' · ' + l.count));
+      const b = mk('button', 'Cargar');
+      b.onclick = async () => { b.disabled = true;
+        try { const k = await api('api/lload', {name: l.name}); asay(k.msg); b.textContent = k.ok ? '✓' : 'Cargar'; if (!k.ok) b.disabled = false; poll(); }
+        catch (e) { asay('No pude cargar la lista'); b.disabled = false; } };
+      li.appendChild(b); ul.appendChild(li);
+    });
+  } catch (e) { asay('No pude cargar las listas'); }
+}
+function renderCtl(c, thumb) {
+  $('now').textContent = c.now || '—'; $('mnow').textContent = c.now || '—';
+  const pr = (c.dur ? Math.min(100, 100 * c.pos / c.dur) : 0) + '%';
+  $('prog').style.width = pr; $('mpr').style.width = pr;
+  const left = c.dur ? 'Faltan ' + fmt(c.left) + (c.mixing ? ' · mezclando' : '') : '';
+  $('left').textContent = left; $('mleft').textContent = left || (c.next ? 'Sigue: ' + c.next : '');
   $('nxt').textContent = c.next ? 'Sigue: ' + c.next : '';
-  $('b_pause').textContent = c.paused ? '▶ Reanudar' : '⏯ Pausar';
+  $('eq').classList.toggle('off', !c.now || c.paused);
+  for (const id of ['bcv', 'mcv']) { const im = $(id); im.onerror = () => { im.hidden = true; }; if (thumb) { if (im.getAttribute('src') !== thumb) im.src = thumb; im.hidden = false; } else im.hidden = true; }
+  $('b_pause').textContent = c.paused ? '▶ Reanudar' : '⏯ Pausar'; $('m_pause').textContent = c.paused ? '▶' : '⏯';
   $('b_panic').textContent = c.panic ? '▶ Volver de la pausa' : '🛑 Pausa de emergencia';
   if (!dragVol) { $('vol').value = Math.round(c.volume * 100); $('volv').textContent = Math.round(c.volume * 100) + ' %'; }
   const g = $('genre');
@@ -1146,8 +1284,8 @@ function renderQueue(items) {
 async function poll() {
   try {
     const j = await api('api/state');
-    const gen = $('gen');
-    if (j.genre) { gen.hidden = false; gen.textContent = 'Género de la fiesta: ' + j.genre; } else gen.hidden = true;
+    const gen = $('gen'), gc = $('gchip');
+    if (j.genre) { gen.hidden = false; gen.textContent = 'Género de la fiesta: ' + j.genre; gc.hidden = false; gc.textContent = j.genre; } else { gen.hidden = true; gc.hidden = true; }
     const ids = new Set(j.pending.map(q => q.rid));
     if (seen !== null) j.pending.forEach(q => { if (!seen.has(q.rid)) newRequest(q); });
     seen = ids;
@@ -1172,7 +1310,7 @@ async function poll() {
       const s = document.createElement('span'); s.className = 'st ' + (m.status.startsWith('aceptado') ? 'ok' : 'no'); s.textContent = m.status;
       li.append(a, s); d.appendChild(li);
     });
-    if (j.ctl) renderCtl(j.ctl);
+    if (j.ctl) renderCtl(j.ctl, j.thumb);
     if (j.queue) renderQueue(j.queue);
     link(true);
   } catch (e) { link(false); }

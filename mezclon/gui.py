@@ -1323,6 +1323,8 @@ def run_gui():
                                     text=tr("Mezclón ahora es un reproductor: Inicio, Buscar, Biblioteca, Listas y Sonando (la mesa del DJ de siempre). Tus listas guardadas están abajo."))),
             ("0.28.0", "modo_dj", dict(target=djsw, title=tr("Nuevo: Modo DJ"),
                                        text=tr("Prendido, Mezclón mezcla los temas como siempre. Apagado, suenan uno detrás del otro con un fundido corto, como un reproductor común."))),
+            ("0.29.0", "atajos", dict(target=None, title=tr("Nuevo: atajos y portadas"),
+                                      text=tr("Ctrl + 1 a 5 cambia de pantalla, Ctrl + F busca en la pantalla donde estés y Ctrl + D prende o apaga el Modo DJ (F1 muestra todos). Ahora las canciones tienen portada en Inicio, Biblioteca y Listas."))),
             ("", "genre", dict(target=genre, title=tr("2. El género"),
                                text=tr("«Automático» funciona bien: Mezclón se da cuenta por la carpeta. Si querés, elegí un género para ajustar cómo mezcla."))),
             ("", "list", dict(target=tree, title=tr("3. Tu lista"),
@@ -2205,6 +2207,48 @@ def run_gui():
             ttk.Button(brow, text=tr("Ver la última sesión"), command=lambda: (w.destroy(), show_wrapped(last))).pack(side="left")
         ttk.Button(brow, text=tr("Cerrar"), command=w.destroy).pack(side="right")
 
+    # ---- portadas: se bajan en segundo plano, quedan guardadas en disco y se reutilizan en todas las pantallas
+    covers, cov_want, cov_fail, cov_inbox = {}, set(), {}, queue.Queue()
+    cov_hook = {"fn": lambda: None}
+
+    def cover(vid, size=(96, 54)):
+        return covers.get((vid,) + tuple(size))
+
+    def want_covers(vids, size=(96, 54)):
+        size = tuple(size)
+        now_ = time.time()
+        todo = [v for v in dict.fromkeys(vids) if v and (v,) + size not in covers and (v,) + size not in cov_want
+                and now_ - cov_fail.get((v,) + size, 0) > 300][:60]
+        if not todo:
+            return
+        cov_want.update((v,) + size for v in todo)
+
+        def work():
+            for v in todo:
+                cov_inbox.put((v, size, thumb_png(v, size, timeout=2 if net.offline() else 8)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def cov_pump():
+        got = False
+        try:
+            while True:
+                v, size, png = cov_inbox.get_nowait()
+                cov_want.discard((v,) + size)
+                if png:
+                    try:
+                        covers[(v,) + size] = tk.PhotoImage(data=png)
+                        got = True
+                    except tk.TclError:
+                        cov_fail[(v,) + size] = time.time()
+                else:
+                    cov_fail[(v,) + size] = time.time()
+        except queue.Empty:
+            pass
+        if got:
+            cov_hook["fn"]()
+        root.after(400, cov_pump)
+    root.after(400, cov_pump)
+
     libpage = ttk.Frame(root)
     libapi = {"built": False, "nb": None, "search": None, "fill": None}
 
@@ -2228,7 +2272,9 @@ def run_gui():
         fr = ttk.Frame(tab1, padding=(8, 0))
         fr.pack(fill="both", expand=True)
         cols = (("t", tr("Título"), 340), ("b", "BPM", 60), ("k", tr("Tono"), 55), ("s", tr("Estado"), 120), ("p", tr("Veces"), 55))
-        tv = ttk.Treeview(fr, columns=[c[0] for c in cols], show="headings", selectmode="extended")
+        tv = ttk.Treeview(fr, columns=[c[0] for c in cols], show="tree headings", selectmode="extended", style="Cov.Treeview")
+        tv.heading("#0", text="")
+        tv.column("#0", width=112, stretch=False)
         for k, txt, wd in cols:
             tv.heading(k, text=txt)
             tv.column(k, width=wd, anchor="w" if k == "t" else "center", stretch=(k == "t"))
@@ -2250,7 +2296,10 @@ def run_gui():
             tv.delete(*tv.get_children())
             rows = dj.bib.listing(q.get())
             for it in rows:
-                tv.insert("", "end", iid=it["id"], values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–", state(it), it.get("plays", 0)))
+                img = cover(it["id"])
+                tv.insert("", "end", iid=it["id"], values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–", state(it), it.get("plays", 0)),
+                          **({"image": img} if img else {}))
+            want_covers([it["id"] for it in rows[:60]])
             tv.selection_set([i for i in sel if tv.exists(i)])
             n = len(dj.bib.items)
             info.config(text=tr("%d temas · caché %s") % (n, human(dj.bib.cache_bytes())))
@@ -2426,7 +2475,7 @@ def run_gui():
             nb.select(1)
             sq.set(text)
             do_search()
-        libapi.update(built=True, nb=nb, search=search_for, fill=fill)
+        libapi.update(built=True, nb=nb, search=search_for, fill=fill, ent=ent, sent=sent)
 
     def show_biblioteca(tab=0):
         goto("search" if tab else "bib")
@@ -2600,15 +2649,21 @@ def run_gui():
     hbody = ttk.Frame(homef)
     hbody.pack(fill="both", expand=True, pady=(6, 0))
 
-    def tile(parent, title, sub, cmd, col):
-        f = tk.Frame(parent, bg=tile_color(title), width=150, height=84, cursor="hand2")
+    TILE = (150, 84)
+
+    def tile(parent, title, sub, cmd, vid=None):
+        bg = tile_color(title)
+        f = tk.Frame(parent, bg=bg, width=150, height=84 + 62, cursor="hand2")
         f.pack_propagate(False)
         f.pack(side="left", padx=(0, 10))
-        a = tk.Label(f, text=title, fg=TXT, bg=tile_color(title), anchor="w", justify="left", wraplength=136, font=("TkDefaultFont", 9, "bold"))
-        a.pack(fill="x", padx=8, pady=(10, 0))
-        b = tk.Label(f, text=sub, fg=T("#cfd6e4"), bg=tile_color(title), anchor="w", font=("TkDefaultFont", 8))
+        img = cover(vid, TILE) if vid else None
+        im = tk.Label(f, image=img, bg=bg, width=150, height=84) if img else tk.Label(f, text="♫", fg=T("#cfd6e4"), bg=bg, width=14, height=4)
+        im.pack()
+        a = tk.Label(f, text=title, fg=TXT, bg=bg, anchor="w", justify="left", wraplength=136, font=("TkDefaultFont", 9, "bold"))
+        a.pack(fill="x", padx=8, pady=(4, 0))
+        b = tk.Label(f, text=sub, fg=T("#cfd6e4"), bg=bg, anchor="w", font=("TkDefaultFont", 8))
         b.pack(fill="x", padx=8)
-        for x in (f, a, b):
+        for x in (f, im, a, b):
             x.bind("<Button-1>", lambda e: cmd())
 
     def refresh_home():
@@ -2622,16 +2677,19 @@ def run_gui():
         names = dj.listas.names()
         if not names:
             ttk.Label(row, text=tr("Todavía no tenés listas. En «Listas» podés guardar lo que hay en la cola de Sonando."), foreground=DESC).pack(anchor="w")
-        for n in names[:5]:
-            tile(row, n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), 0)
+        firsts = [(dj.listas.get(n) or [None])[0] for n in names[:5]]
+        want_covers([v for v in firsts if v], TILE)
+        for n, v0 in zip(names[:5], firsts):
+            tile(row, n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0)
         ttk.Label(hbody, text=tr("Escuchado hace poco"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 4))
         row = ttk.Frame(hbody)
         row.pack(fill="x")
         recent = sorted((i for i in dj.bib.items.values() if i.get("last")), key=lambda i: -i["last"])[:5]
         if not recent:
             ttk.Label(row, text=tr("Cuando escuches algo, aparece acá. Tocá un tema para sumarlo a la lista."), foreground=DESC).pack(anchor="w")
+        want_covers([it["id"] for it in recent], TILE)
         for it in recent:
-            tile(row, it["title"][:40], tr("tocá para sumar"), lambda v=it["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)), 0)
+            tile(row, it["title"][:40], tr("tocá para sumar"), lambda v=it["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)), it["id"])
         ttk.Label(hbody, text=tr("Mejor para mezclar ahora"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 2))
         cur = dj.now.info if (dj.now is not None and dj.now.info is not None) else None
         if cur is None:
@@ -2653,6 +2711,18 @@ def run_gui():
                 ttk.Button(r_, text=tr("Agregar"), command=lambda v=it["id"]: (dj.bib_add([v]), refresh_home())).pack(side="right")
                 ttk.Label(r_, text="%s   ·   %d BPM · %s" % (it["title"][:70], round(it["bpm"]), it.get("key") or "–")).pack(side="left")
 
+    def on_new_cover():
+        c = nav["cur"]
+        if c == "home":
+            refresh_home()
+        elif c in ("bib", "search"):
+            libapi["fill"]()
+        elif c == "lists":
+            keep = ltv.selection()
+            show_list()
+            ltv.selection_set([i for i in keep if ltv.exists(i)])
+    cov_hook["fn"] = on_new_cover
+
     def home_tick():
         if nav["cur"] == "home":
             refresh_home()
@@ -2670,7 +2740,10 @@ def run_gui():
     lnames = tk.Listbox(lbody, width=26, exportselection=False, bg=PANEL, fg=TXT, selectbackground=T("#15485c"), selectforeground=TXT,
                         highlightthickness=0, borderwidth=0, activestyle="none")
     lnames.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
-    ltv = ttk.Treeview(lbody, columns=("t", "b", "k"), show="headings", selectmode="extended")
+    st.configure("Cov.Treeview", rowheight=58)
+    ltv = ttk.Treeview(lbody, columns=("t", "b", "k"), show="tree headings", selectmode="extended", style="Cov.Treeview")
+    ltv.heading("#0", text="")
+    ltv.column("#0", width=112, stretch=False)
     for k, txt, wd in (("t", tr("Título"), 420), ("b", "BPM", 60), ("k", tr("Tono"), 55)):
         ltv.heading(k, text=txt)
         ltv.column(k, width=wd, anchor="w" if k == "t" else "center", stretch=(k == "t"))
@@ -2699,7 +2772,10 @@ def run_gui():
         ltv.delete(*ltv.get_children())
         for v in dj.listas.get(lsel["name"]) if lsel["name"] else []:
             it = dj.bib.items.get(v) or {"title": v}
-            ltv.insert("", "end", iid=v, values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–"))
+            img = cover(v)
+            ltv.insert("", "end", iid=v, values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–"),
+                       **({"image": img} if img else {}))
+        want_covers(dj.listas.get(lsel["name"]) if lsel["name"] else [])
 
     def open_list(name):
         goto("lists")
@@ -3057,7 +3133,9 @@ def run_gui():
     # ---- atajos de teclado (no funcionan en modo fiesta ni mientras escribís en una casilla)
     SHORTCUTS = [("Espacio", tr("Pausar / reanudar")), ("N", tr("Mezclar ya")), ("S", tr("Saltar el próximo (el DJ elige otro)")),
                  ("F", tr("Favorito (★) en la selección")), ("M", tr("Silenciar / volver a sonar la selección")),
-                 ("Intro", tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar en la lista")),
+                 ("Intro", tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar (en la pantalla donde estés)")),
+                 (tr("Ctrl + 1 … 5"), tr("Ir a Inicio, Buscar, Biblioteca, Listas o Sonando")), (tr("Ctrl + ,"), tr("Configuración")),
+                 (tr("Ctrl + D"), tr("Prender / apagar el Modo DJ")), (tr("Ctrl + →"), tr("Mezclar ya")),
                  (tr("Ctrl + ↑ / ↓"), tr("Subir / bajar el volumen")), (tr("Ctrl + P"), tr("Pausa de emergencia (baja a cero y pausa)")),
                  ("Supr", tr("Quitar de la lista")), ("F11", tr("Pantalla completa")), ("F1", tr("Esta ayuda"))]
 
@@ -3085,7 +3163,25 @@ def run_gui():
     root.bind("<f>", key(act_fav))
     root.bind("<m>", key(act_mute))
     root.bind("<Return>", key(act_next))
-    root.bind("<Control-f>", lambda ev: (fentry.focus_set(), "break")[-1] if not party["on"] else None)
+    def find_here():
+        tgt = {"home": hent, "bib": libapi.get("ent"), "search": libapi.get("sent"), "now": fentry}.get(nav["cur"])
+        if tgt is not None:
+            tgt.focus_set()
+            try:
+                tgt.selection_range(0, "end")
+            except tk.TclError:
+                pass
+
+    def toggle_djmode():
+        djv.set(not djv.get())
+        on_djmode()
+
+    root.bind("<Control-f>", lambda ev: (find_here(), "break")[-1] if not party["on"] else None)
+    for i_, k_ in enumerate(("home", "search", "bib", "lists", "now")):
+        root.bind("<Control-Key-%d>" % (i_ + 1), lambda ev, k_=k_: (goto(k_), "break")[-1] if not party["on"] else None)
+    root.bind("<Control-comma>", lambda ev: (show_settings(not view["settings"]), "break")[-1] if not party["on"] else None)
+    root.bind("<Control-d>", lambda ev: (toggle_djmode(), "break")[-1] if not party["on"] else None)
+    root.bind("<Control-Right>", lambda ev: (dj.mix_now(), "break")[-1] if not party["on"] else None)
     root.bind("<Control-Up>", lambda ev: (vol_step(0.05), "break")[-1] if not party["on"] else None)
     root.bind("<Control-Down>", lambda ev: (vol_step(-0.05), "break")[-1] if not party["on"] else None)
     root.bind("<Control-p>", lambda ev: (dj.panic_toggle(), "break")[-1] if not party["on"] else None)

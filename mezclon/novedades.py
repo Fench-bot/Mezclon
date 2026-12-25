@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.29.0': ('Portadas y páginas nuevas',
+        'Portadas, atajos y páginas del celular renovadas.\n\n- portadas de YouTube en Inicio, Biblioteca y Listas (se guardan en tu compu, pesan muy poco)\n- atajos nuevos: Ctrl + 1 a 5 cambia de pantalla, Ctrl + F busca donde estés, Ctrl + D prende o apaga el Modo DJ, Ctrl + , abre Configuración\n- páginas del celular rediseñadas como el reproductor: barra de abajo, mini reproductor con lo que suena, portada y duración en los resultados\n- se adaptan solas al modo claro u oscuro del celular\n- panel del DJ: ahora podés agregar temas de tu biblioteca y cargar tus listas guardadas desde el celular'),
     '0.28.1': ('Configuración ordenada',
         'Configuración ahora está ordenada por secciones.\n\n- pestañas: Audio, Ecualizador, DJ y mezcla, Biblioteca y caché, Invitados y pedidos, Apariencia y Avanzado\n- buscador de opciones arriba a la derecha: escribís una palabra (por ejemplo «tema» o «internet») y te lleva a la pestaña donde está\n- «Mi música» y «Pendrive» pasaron a Biblioteca y caché; Pedidos se unió con Invitados'),
     '0.28.0': ('Reproductor',

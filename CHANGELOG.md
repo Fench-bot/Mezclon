@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.29.0 «Portadas y páginas nuevas»
+- Portadas de YouTube en Inicio, Biblioteca y Listas; se guardan en `DATA_DIR/thumbs` (máx. 600, ~10-20 KB cada una).
+- Atajos: Ctrl+1…5 (pantallas), Ctrl+F según la pantalla, Ctrl+D (Modo DJ), Ctrl+, (Configuración), Ctrl+→ (mezclar ya).
+- Páginas del celular rediseñadas (invitados y administrador): barra inferior, mini reproductor con portada, resultados con portada y duración, modo claro/oscuro automático.
+- Panel del DJ: «Agregar» ahora tiene YouTube, Biblioteca y Listas guardadas.
+
 ## 0.28.1 «Configuración ordenada»
 - Configuración por secciones: Audio, Ecualizador, DJ y mezcla, Biblioteca y caché, Invitados y pedidos, Apariencia y Avanzado.
 - Buscador de opciones (arriba a la derecha): te lleva a la pestaña donde está lo que buscás.

@@ -205,10 +205,31 @@ def search(query, n=15):
     return normalize_results(guests.yt_search(query, n))[:n]
 
 
-def thumb_png(vid, size=(96, 54), timeout=8):
-    """Miniatura del video como PNG (bytes) para mostrar en la lista, o None si no se pudo bajar."""
+THUMBS = os.path.join(os.path.dirname(BIB_PATH), "thumbs")
+THUMBS_MAX = 600                     # cantidad de portadas guardadas (cada una pesa ~10-20 KB)
+
+
+def _prune_thumbs(folder, keep=THUMBS_MAX):
+    try:
+        fs = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder) if f.endswith(".png"))
+        for _t, f in fs[:max(0, len(fs) - keep)]:
+            os.remove(os.path.join(folder, f))
+    except OSError:
+        pass
+
+
+def thumb_png(vid, size=(96, 54), timeout=8, folder=None):
+    """Portada del video como PNG (bytes), o None si no se pudo bajar. Queda guardada en disco: la segunda vez no usa internet."""
     import io
     import urllib.request
+    folder = folder or THUMBS
+    path = os.path.join(folder, "%s_%dx%d.png" % (vid, size[0], size[1])) if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid or "") else None
+    if path:
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
     try:
         from PIL import Image
         req = urllib.request.Request("https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, headers={"User-Agent": "Mozilla/5.0"})
@@ -217,6 +238,15 @@ def thumb_png(vid, size=(96, 54), timeout=8):
         im = im.resize(size, Image.LANCZOS)
         b = io.BytesIO()
         im.save(b, "PNG")
-        return b.getvalue()
+        data = b.getvalue()
     except Exception:
         return None
+    if path:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            _prune_thumbs(folder)
+        except OSError:
+            pass
+    return data

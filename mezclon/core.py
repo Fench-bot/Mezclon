@@ -201,6 +201,27 @@ class DJ:
         if g and switch:
             self.set_genre(g)
 
+    # ---- biblioteca y listas, desde el panel del celular
+    def phone_lib_list(self, q):
+        rows = self.bib.listing(q)[:40]
+        return [dict(id=r["id"], title=r["title"], bpm=int(round(r["bpm"])) if r.get("bpm") else 0, key=r.get("key") or "",
+                     dur=r.get("dur") or 0, offline=bool(r.get("pin"))) for r in rows]
+
+    def phone_lib_add(self, vid):
+        n = self.bib_add([vid])
+        if n:
+            self.log(tr("Celular: agregué «%s» de la biblioteca") % self.bib.items[vid]["title"][:50])
+        return bool(n)
+
+    def phone_lists(self):
+        return [dict(name=n, count=len(self.listas.get(n))) for n in self.listas.names()]
+
+    def phone_list_load(self, name):
+        n = self.bib_add(self.listas.get(name))
+        if n:
+            self.log(tr("Celular: cargué la lista «%s»") % name[:40])
+        return n
+
     # ---- biblioteca y caché
     def trim_cache(self):
         """Mantiene la caché de YouTube dentro del tope elegido (sin tocar lo que está en la lista ni lo marcado offline)."""
@@ -854,6 +875,8 @@ class DJ:
             gs = guests.GuestSession(get_max_min=lambda: self.guest_max.get(self.session_genre(), 7),
                                      on_approve=self._guest_approved,
                                      now_playing=lambda: self.now.title if self.now is not None else "",
+                                     now_thumb=lambda: net.thumb(self.now.vid) if (self.now is not None and self.now.vid) else "",
+                                     phone_lib=(self.phone_lib_list, self.phone_lib_add, self.phone_lists, self.phone_list_load),
                                      skip=self.mix_now, get_genre=self._guest_genre,
                                      remote=Remote(self), track_state=self.track_state,
                                      is_open=lambda: self.guests_open,

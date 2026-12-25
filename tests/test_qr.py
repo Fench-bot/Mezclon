@@ -20,7 +20,7 @@ try:
     assert get("/g/%s/api/qr" % gs.guest_tok)[0] == 404
     assert get("/a/otraclaveXXXXXXXXXXXX/api/qr")[0] == 404
     # la página del administrador trae la pestaña y el dibujo del QR
-    st, page = get("/a/%s/" % gs.admin_tok); assert st == 200 and 'id="t_qr"' in page and 'id="p_qr"' in page and 'id="qrc"' in page
+    st, page = get("/a/%s/" % gs.admin_tok); assert st == 200 and 'id="n_qr"' in page and 'id="p_qr"' in page and 'id="qrc"' in page
     st, js = get("/a/%s/app.js" % gs.admin_tok); assert "api/qr" in js and "loadQR" in js
     st, page = get("/g/%s/" % gs.guest_tok); assert 'id="p_qr"' not in page                     # los invitados no ven nada de esto
 finally:
