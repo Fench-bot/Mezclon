@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.34.0': ('Tu lista, a tu manera',
+        'Reordená la lista arrastrando y compartí listas con tus amigos.\n\n- arrastrá un tema en la lista de Sonando para cambiar su lugar: suena según el orden que dejes (el que suena y el siguiente quedan fijos)\n- compartir listas: clic derecho en una lista > Compartir (copiar código); tu amigo lo pega en el buscador o en ＋ Agregar música > Lista compartida\n- el código lleva nombre, descripción, orden, temas de YouTube y la portada propia, sin datos de tu compu\n- el aviso de errores ya no muestra los que tienen más de una semana'),
     '0.33.0': ('Identidad propia',
         'Íconos propios, ventana a tono con el tema y mejor uso de la pantalla.\n\n- íconos dibujados por Mezclón en lugar de emojis (menú lateral, barra de abajo, botones y menús)\n- la barra de título y el borde de la ventana toman los colores del tema, oscuro o claro (Windows)\n- en pantalla completa los decks ya no se agrandan sin límite: la lista de canciones tiene más lugar\n- F11 pantalla completa; la ventana recuerda tamaño y posición\n- el título de la ventana dice qué suena\n- al cerrar con música sonando, pregunta si querés cortarla'),
     '0.32.0': ('Ordenado',

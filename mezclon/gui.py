@@ -29,6 +29,7 @@ from .stats import STATS_PATH, fmt_minutes, load_stats, save_stats
 from . import theme
 from . import iconos
 from . import winframe
+from . import compartir
 from .legal import license_line, license_status
 from .theme import MESA as M, T, _G, blend
 from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program, verify_copy, ytdlp_version
@@ -152,8 +153,8 @@ def run_gui():
         return b
 
     def mi(name, text):
-        """Opciones de un menú contextual: ícono propio (oscuro, porque el menú de Windows es claro) y texto sin emoji."""
-        return dict(label=iconos.strip(text), image=ic(name, "#1b2130", 15), compound="left")
+        """Opciones de un menú contextual: ícono propio con el color del texto del tema y texto sin emoji."""
+        return dict(label=iconos.strip(text), image=ic(name, TXT, 15), compound="left")
 
     def bset(btn, name, text, fg=None):
         """Igual que seticon, para botones ttk (no tienen color de texto propio: se usa el del tema o el del botón destacado)."""
@@ -212,6 +213,8 @@ def run_gui():
         if not t:
             return
         navq.set("")
+        if compartir.es_codigo(t):                                  # pegaste el código de una lista que te compartieron
+            return import_shared(t)
         goto("search")
         libapi["search"](t)
     nent.bind("<Return>", nav_search)
@@ -523,7 +526,8 @@ def run_gui():
     addbtn.pack(fill="x", padx=14, pady=(10, 4))
     addmenu = tk.Menu(root, tearoff=0)
     for lbl_, cmd_ in ((tr("Link o playlist de YouTube"), lambda: add_url()), (tr("Archivos sueltos"), lambda: add_files()),
-                       (tr("Carpeta"), lambda: add_folder()), (tr("Mi música (carpeta de música)"), lambda: load_library())):
+                       (tr("Carpeta"), lambda: add_folder()), (tr("Mi música (carpeta de música)"), lambda: load_library()),
+                       (tr("Lista compartida (código)"), lambda: import_shared())):
         addmenu.add_command(label=lbl_, command=cmd_)
     addbtn.bind("<Button-1>", lambda e: addmenu.tk_popup(addbtn.winfo_rootx(), addbtn.winfo_rooty() + addbtn.winfo_height()))
     addbtns = [addbtn]
@@ -767,6 +771,66 @@ def run_gui():
         if e is not None and not dj.start_from(e):
             dj.log(tr("«%s» todavía no está lista para sonar") % e.title[:40])
 
+    # ---- arrastrar y soltar un tema para cambiar su lugar (el que suena y el siguiente quedan fijos)
+    drag = {"iid": None, "y0": 0, "on": False, "line": None}
+
+    def drag_line(y=None):
+        if drag["line"] is None:
+            drag["line"] = tk.Frame(tree, bg=ACC, height=2)
+        if y is None:
+            drag["line"].place_forget()
+        else:
+            drag["line"].place(x=0, y=y, relwidth=1)
+
+    def drag_target(y):
+        """Fila destino y si se suelta en su mitad de abajo."""
+        iid = tree.identify_row(y)
+        if not iid:
+            kids = tree.get_children("")
+            return (kids[-1], True) if kids else (None, False)
+        bb = tree.bbox(iid)
+        return iid, bool(bb) and y > bb[1] + bb[3] / 2
+
+    def drag_press(ev):
+        drag.update(iid=tree.identify_row(ev.y) if tree.identify_region(ev.x, ev.y) == "cell" else None, y0=ev.y, on=False)
+
+    def drag_move(ev):
+        if not drag["iid"] or party["on"]:
+            return
+        if not drag["on"]:
+            if abs(ev.y - drag["y0"]) < 6:
+                return
+            if sortst["col"] or filterv.get().strip():
+                drag["iid"] = None
+                dj.log(tr("Para arrastrar temas quitá el orden por columna y el filtro"))
+                return
+            drag["on"] = True
+            tree.config(cursor="fleur")
+        h = tree.winfo_height()
+        if ev.y < 24:
+            tree.yview_scroll(-1, "units")
+        elif ev.y > h - 24:
+            tree.yview_scroll(1, "units")
+        iid, below = drag_target(ev.y)
+        bb = tree.bbox(iid) if iid else None
+        drag_line(bb[1] + (bb[3] if below else 0) - 1 if bb else None)
+
+    def drag_release(ev):
+        if drag["on"]:
+            iid, below = drag_target(ev.y)
+            src = next((x for x in dj.entries if x.id == drag["iid"]), None)
+            dst = next((x for x in dj.entries if x.id == iid), None)
+            if src is not None and dst is not None and not dj.move_entry(src, dst, below):
+                dj.log(tr("Ese tema no se puede mover: está sonando o es el siguiente"))
+            refresh_now()
+            tree.selection_set(drag["iid"])
+        drag_line(None)
+        tree.config(cursor="")
+        drag.update(iid=None, on=False)
+        return "break" if drag["on"] else None
+    tree.bind("<ButtonPress-1>", drag_press, add="+")
+    tree.bind("<B1-Motion>", drag_move, add="+")
+    tree.bind("<ButtonRelease-1>", drag_release, add="+")
     tree.bind("<Double-1>", dbl)
     tree.bind("<Button-3>", popup)
     tree.bind("<Button-2>", popup)
@@ -3277,6 +3341,84 @@ def run_gui():
             if nav["cur"] == "home":
                 refresh_home()
 
+    def share_list(name):
+        """Copia al portapapeles un código con la lista para pegarlo en el Mezclón de un amigo."""
+        vids = dj.listas.get(name)
+        if not vids:
+            return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
+        temas = [(v, (dj.bib.items.get(v) or {}).get("title") or v) for v in vids]
+        cov = dj.listas.info(name).get("cover") or ""
+        code = compartir.codificar(name, dj.listas.info(name).get("desc") or "", temas, cov if os.path.isfile(cov) else "")
+        root.clipboard_clear()
+        root.clipboard_append(code)
+        messagebox.showinfo(tr("Compartir lista"),
+                            tr("Copié el código de «%s» (%d temas). Mandalo por WhatsApp, y tu amigo lo pega en Mezclón: ＋ Agregar música > Lista compartida.") % (name, len(temas)),
+                            parent=root)
+
+    def import_shared(prefill=""):
+        """Ventana para pegar un código de lista compartida y agregarla a Biblioteca > Listas."""
+        w = tk.Toplevel(root)
+        w.title(tr("Lista compartida"))
+        w.transient(root)
+        w.configure(bg=BG)
+        w.geometry("520x380+%d+%d" % (root.winfo_rootx() + 80, root.winfo_rooty() + 80))
+        ttk.Label(w, text=tr("Pegá acá el código que te pasó tu amigo:")).pack(anchor="w", padx=14, pady=(12, 4))
+        box = tk.Text(w, height=6, wrap="char", bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat")
+        box.pack(fill="x", padx=14)
+        info = ttk.Label(w, text="", wraplength=490, justify="left")
+        info.pack(anchor="w", padx=14, pady=8)
+        st_ = {"d": None}
+        bt = ttk.Frame(w)
+        bt.pack(side="bottom", fill="x", padx=14, pady=12)
+        okb = ttk.Button(bt, text=tr("Importar lista"), state="disabled")
+        okb.pack(side="left")
+        ttk.Button(bt, text=tr("Cancelar"), command=w.destroy).pack(side="right")
+
+        def check(*_):
+            txt = box.get("1.0", "end").strip()
+            st_["d"] = None
+            okb.config(state="disabled")
+            if not txt:
+                return info.config(text="")
+            try:
+                d = compartir.decodificar(txt)
+            except ValueError as ex:
+                return info.config(text=str(ex), foreground=ACC2)
+            st_["d"] = d
+            info.config(text=tr("«%s»: %d temas. Se bajan y se analizan en tu compu cuando los toques.") % (d["nombre"], len(d["temas"])), foreground=TXT)
+            okb.config(state="normal")
+
+        def do_import():
+            import hashlib
+            d = st_["d"]
+            if not d:
+                return
+            name_, i_ = d["nombre"], 2
+            while name_ in dj.listas.items:
+                name_, i_ = "%s (%d)" % (d["nombre"], i_), i_ + 1
+            for v, t in d["temas"]:
+                dj.bib.upsert(v, t)
+            n_ = dj.listas.put(name_, [v for v, _ in d["temas"]])
+            cov_ = ""
+            if d["portada"]:
+                folder = os.path.join(DATA_DIR, "portadas")
+                os.makedirs(folder, exist_ok=True)
+                cov_ = os.path.join(folder, "lista_%s.jpg" % hashlib.md5(name_.encode("utf-8")).hexdigest()[:10])
+                with open(cov_, "wb") as f:
+                    f.write(d["portada"])
+            dj.listas.set_meta(n_, desc=d["desc"], cover=cov_)
+            dj.log(tr("Lista compartida «%s» importada (%d temas)") % (n_, len(d["temas"])))
+            w.destroy()
+            refresh_lists(n_)
+            goto("lists")
+        okb.config(command=do_import)
+        box.bind("<<Paste>>", lambda e: w.after(50, check))
+        box.bind("<KeyRelease>", check)
+        if prefill:
+            box.insert("1.0", prefill)
+            check()
+        box.focus_set()
+
     def dup_list(name):
         n_ = dj.listas.duplicate(name)
         if n_:
@@ -3380,6 +3522,7 @@ def run_gui():
         m.add_command(**mi("lapiz", tr("✎ Editar detalles")), command=lambda: edit_list(name))
         m.add_command(**mi("pin", tr("📌 Soltar de arriba") if pin else tr("📌 Fijar arriba")), command=lambda: toggle_pin(name))
         m.add_command(label=tr("Duplicar"), command=lambda: dup_list(name))
+        m.add_command(label=tr("Compartir (copiar código)"), command=lambda: share_list(name))
         m.add_separator()
         m.add_command(label=tr("Eliminar"), command=lambda: del_named(name))
         m.tk_popup(ev.x_root, ev.y_root)

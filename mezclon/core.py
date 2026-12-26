@@ -1019,6 +1019,37 @@ class DJ:
                 self._drop_next_if_other(e)
         return True
 
+    def _fixed(self, e):
+        """El tema que suena y el que ya está cargado como siguiente no se mueven: mover uno rompería la mezcla en curso."""
+        return e is self.now or e.status in ("sonando", "siguiente")
+
+    def move_entry(self, e, target, after=False):
+        """Arrastrar y soltar en la lista: pone `e` antes (o después, si after) de `target`.
+        Además lo anota en la fila para que suene según ese lugar: la fila queda ordenada igual que la lista.
+        El que suena y el siguiente no se mueven, y nada se puede poner antes de ellos."""
+        if e is None or target is None or e is target or e.removed or target.removed or self._fixed(e):
+            return False
+        if e not in self.entries or target not in self.entries:
+            return False
+        if self._fixed(target) and not after:
+            after = True                                   # no se cuela por delante de lo que está sonando o por sonar
+        self.entries.remove(e)
+        i = self.entries.index(target) + (1 if after else 0)
+        # lo que está fijo arriba (sonando / siguiente) siempre va antes que lo movido
+        last_fixed = max([k for k, x in enumerate(self.entries) if self._fixed(x)], default=-1)
+        i = max(i, last_fixed + 1)
+        self.entries.insert(i, e)
+        for o, x in zip(sorted(x.order for x in self.entries), self.entries):    # los números de orden siguen la lista
+            x.order = o
+        if e.info is not None and e.status in ("listo", "tocada"):
+            e.muted = False
+            if e not in self.queue:
+                self.queue.append(e)
+            self.queue.sort(key=self.entries.index)
+            if self.queue and self.queue[0] is e:
+                self._drop_next_if_other(e)
+        return True
+
     def toggle_fav(self, e):
         if e is not None:
             e.fav = not e.fav

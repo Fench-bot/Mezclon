@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.34.0 «Tu lista, a tu manera»
+- Cola editable: arrastrar y soltar un tema en la lista cambia su lugar (`DJ.move_entry`); lo anota en la fila, que queda ordenada como la lista. El tema que suena y el siguiente quedan fijos y nada se cuela antes de ellos. Con orden por columna o filtro activos no se arrastra (avisa).
+- Compartir listas por código (`mezclon/compartir.py`): `MEZCLON1:` + JSON comprimido con nombre, descripción, orden, id y título de cada tema y miniatura de la portada propia. Importar desde el buscador de arriba (pegar el código) o desde ＋ Agregar música > Lista compartida. Se valida todo lo que llega (tamaños máximos, ids de YouTube, JPEG real, protección contra «bombas» de compresión).
+- El aviso de errores ignora los de más de 7 días.
+- Pruebas nuevas: test_compartir, test_compartir_gui, test_arrastrar_gui; test_core cubre `move_entry`.
+
 ## 0.33.0 «Identidad propia»
 - Íconos propios (`mezclon/iconos.py`, 42 íconos dibujados con PIL en el color del tema y un detalle de acento) en lugar de emojis en el menú lateral, la barra de arriba, la barra de abajo, los botones y los menús contextuales.
 - Barra de título y borde nativos pintados con los colores del tema (Windows 11: color de barra, texto y borde; Windows 10: barra clara u oscura).

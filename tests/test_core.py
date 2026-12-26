@@ -18,6 +18,25 @@ d.now = None
 d.queue_front(E[2])
 assert d.pick(E[0].info) is E[2] and d.queue == []
 
+# arrastrar y soltar en la lista
+X = list(d.entries)
+d.queue = []
+d.now = None
+X[0].status, X[1].status, X[2].status = "sonando", "listo", "listo"
+d.now = X[0]
+assert not d.move_entry(X[0], X[2])                                   # el que suena no se mueve
+assert d.move_entry(X[2], X[0])                                       # no se cuela antes del que suena
+assert d.entries == [X[0], X[2], X[1]] and d.queue == [X[2]]
+assert d.move_entry(X[1], X[2]) and d.entries == [X[0], X[1], X[2]]   # sube antes que X[2]
+assert d.queue == [X[1], X[2]]                                        # la fila sigue el orden de la lista
+assert d.move_entry(X[1], X[2], after=True) and d.queue == [X[2], X[1]]
+X[1].status = "siguiente"
+assert not d.move_entry(X[1], X[2])
+d.queue, d.now = [], None
+for e in X:
+    e.status = "listo"
+d.entries[:] = X
+
 # silenciar / favorito
 assert d.toggle_mute(E[0]) is True
 for _ in range(20):

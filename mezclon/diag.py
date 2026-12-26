@@ -127,6 +127,12 @@ def pending_crash():
     for head, txt in reversed(bl):
         if head == seen:
             return None
+        try:                                                # errores de hace más de una semana ya no se ofrecen (ni al actualizar)
+            import datetime
+            if (datetime.datetime.now() - datetime.datetime.strptime(head.strip("- "), "%Y-%m-%d %H:%M:%S")).days > 7:
+                return None
+        except ValueError:
+            pass
         if txt and any(b in txt.lower() for b in _BAD):
             return head, _mask(txt)[-6000:]
     return None
