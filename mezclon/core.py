@@ -571,8 +571,12 @@ class DJ:
                     net.record_fail()
                 if perm or attempt == 3:
                     e.status, e.net_fail = "error", not perm
-                    self.log(tr("Error con %s: %s") % (e.title[:50], str(ex).replace("ERROR: ", "")[:120]) +
-                             ("" if perm else tr(" (sin conexión estable; lo reintento solo más tarde)")))
+                    low = str(ex).lower()
+                    if perm and ("video unavailable" in low or "private video" in low or "not available" in low):
+                        self.log(tr("«%s» ya no está disponible en YouTube (privado o borrado): la saco de la lista") % e.title[:50])
+                    else:
+                        self.log(tr("Error con %s: %s") % (e.title[:50], str(ex).replace("ERROR: ", "")[:120]) +
+                                 ("" if perm else tr(" (sin conexión estable; lo reintento solo más tarde)")))
                     return
                 self.log(tr("Conexión floja: reintento (%d/3) de «%s»") % (attempt + 1, e.title[:40]))
                 end = time.time() + self.RETRY_WAIT * attempt * attempt          # espera 4 s y después 16 s, cancelable

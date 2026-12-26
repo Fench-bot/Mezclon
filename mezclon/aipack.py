@@ -256,7 +256,7 @@ def _ensure_runtime(progress=None, cancel=None, done=0):
         if got:
             break
     if not got:
-        raise RuntimeError(tr("No hay motor de IA para esta PC"))
+        raise RuntimeError(tr("No hay motor de IA para esta PC") + " (Python %s.%s)" % sys.version_info[:2])
     ver, wurl, wsha, wsize = got
     whl = _p("runtime.whl")
     _download(wurl, whl, wsha, progress, cancel, done, done + wsize)

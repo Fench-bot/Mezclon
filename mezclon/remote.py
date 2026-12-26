@@ -29,7 +29,7 @@ def battery_status():
 from .net import internet_ok  # noqa: E402,F401  (se usa desde el panel del celular)
 
 
-def play_test_tone(volume=0.9):
+def play_test_tone(volume=0.5):
     """Un acorde corto para probar parlantes y volumen. Devuelve None si sonó o un texto con el problema."""
     try:
         import sounddevice as sd

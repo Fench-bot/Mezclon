@@ -91,6 +91,9 @@ def run_gui():
                  bordercolor=T("#2f3548"), lightcolor=PANEL, darkcolor=PANEL)
     st.configure("Treeview.Heading", background=T("#1d2430"), foreground=ACC, bordercolor=T("#2f3548"))
     st.map("Treeview", background=[("selected", T("#15485c"))], foreground=[("selected", TXT)])
+    st.configure("TNotebook", background=BG, bordercolor=T("#2f3548"), tabmargins=(0, 4, 0, 0))
+    st.configure("TNotebook.Tab", background=PANEL, foreground=DIM, padding=(16, 6), bordercolor=T("#2f3548"))
+    st.map("TNotebook.Tab", background=[("selected", BG), ("active", T("#232a3a"))], foreground=[("selected", ACC), ("active", TXT)])
     st.configure("Horizontal.TScale", background=ACC, troughcolor=T("#252a38"), bordercolor=T("#2f3548"), lightcolor=ACC, darkcolor=ACC)
     st.configure("Vertical.TScrollbar", background=T("#2a3447"), troughcolor=BG, bordercolor=BG, arrowcolor=ACC, lightcolor=T("#2a3447"), darkcolor=T("#2a3447"))
     st.map("Vertical.TScrollbar", background=[("active", T("#35506a"))])
@@ -164,15 +167,7 @@ def run_gui():
         goto("search")
         libapi["search"](t)
     nent.bind("<Return>", nav_search)
-    addbtns = [ttk.Button(top, text=tr("Agregar archivos"), command=lambda: add_files()),
-               ttk.Button(top, text=tr("Agregar carpeta"), command=lambda: add_folder()),
-               ttk.Button(top, text=tr("Link YouTube / Playlist"), command=lambda: add_url()),
-               ttk.Button(top, text=tr("🎵 Mi música"), command=lambda: load_library())]
-    for b_ in addbtns:
-        b_.pack(side="left", padx=2)
-
     cfgbtn = ttk.Button(nbar, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
-    cfgbtn.pack(side="right")
     names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
     genre = ttk.Combobox(top, values=names, state="readonly", width=22)
@@ -221,6 +216,7 @@ def run_gui():
     namev = tk.BooleanVar(value=cfg["name_required"])
     wrapv = tk.BooleanVar(value=cfg["wrapped_on"])
     langv = tk.StringVar(value=LANGS[i18n.get_lang()])
+    ecov = tk.BooleanVar(value=bool(cfg.get("eco", False)))
     themev = tk.StringVar(value=tr("Claro") if cfg["theme"] == "light" else tr("Oscuro"))
     filterv = tk.StringVar()
     sortst = {"col": None, "rev": False}
@@ -247,7 +243,7 @@ def run_gui():
                      "guest_boost": dj.guest_boost, "notify_host": dj.notify_host, "ntfy_on": dj.ntfy_on,
                      "ntfy_topic": dj.ntfy_topic, "recent_starts": list(dj.recent_starts), "seen_version": seen["v"],
                      "eq": list(eq_vals), "theme": "light" if themev.get() == tr("Claro") else "dark",
-                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "preview_dev": dj.preview_dev, "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400], "dj_mode": djv.get()})
+                     "music_root": lib["root"], "setup_done": lib["done"], "guest_msg": dj.guest_msg, "name_required": namev.get(), "wrapped_on": wrapv.get(), "wr_preset": wrp["v"], "preview_dev": dj.preview_dev, "lang": next((k for k, v in LANGS.items() if v == langv.get()), "es"), "favs": sorted(favset)[:400], "dj_mode": djv.get(), "eco": ecov.get()})
 
     # ---- barra inferior (siempre visible) y zona central elástica: mesa + lista
     strip = tk.Canvas(root, height=3, bg=BG, highlightthickness=0)
@@ -364,10 +360,19 @@ def run_gui():
         persist()
     djsw = ttk.Checkbutton(rrow1, text=tr("Modo DJ"), variable=djv, command=on_djmode)
     djsw.pack(side="right", padx=(10, 2))
-    vol = ttk.Scale(rrow1, from_=0, to=1, value=0.9, length=60,
-                    command=lambda v: setattr(dj.engine, "volume", float(v)))
-    vol.pack(side="right", padx=6)
-    tk.Label(rrow1, text="🔊", fg=DIM, bg=PANEL).pack(side="right")
+    volv = tk.Label(rrow1, text="50", fg=DIM, bg=PANEL, width=3, anchor="w")
+    volv.pack(side="right")
+
+    def on_vol(v):
+        n = int(round(float(v)))
+        volv.config(text=str(n))
+        dj.engine.volume = n / 100.0
+    vol = ttk.Scale(rrow1, from_=0, to=100, value=50, length=110, command=on_vol)
+    vol.pack(side="right", padx=4)
+    vol.bind("<MouseWheel>", lambda e: (vol.set(max(0, min(100, float(vol.get()) + (2 if e.delta > 0 else -2)))), "break")[-1])
+    vol.bind("<Button-4>", lambda e: (vol.set(min(100, float(vol.get()) + 2)), "break")[-1])
+    vol.bind("<Button-5>", lambda e: (vol.set(max(0, float(vol.get()) - 2)), "break")[-1])
+    tk.Label(rrow1, text=tr("Vol."), fg=DIM, bg=PANEL).pack(side="right")
     rrow2 = tk.Frame(zr, bg=PANEL)
     rrow2.pack(anchor="e", pady=(6, 0))
     prevbtn = ttk.Button(rrow2, text=tr("🎧 Vista previa"), width=11, command=lambda: show_preview())
@@ -433,12 +438,20 @@ def run_gui():
         return lb
 
     def nav_key():
-        return {"guests": "now"}.get(nav["cur"], nav["cur"])
+        return {"guests": "now", "lists": "bib"}.get(nav["cur"], nav["cur"])
 
     sidelogo = tk.Label(side, text="MEZCLÓN", fg=ACC, bg=PANEL, font=("TkDefaultFont", 13, "bold"), anchor="w", padx=18)
     sidelogo.pack(fill="x", pady=(10, 8))
-    for key, text in (("home", tr("🏠 Inicio")), ("search", tr("🔎 Buscar")), ("bib", tr("📚 Biblioteca")), ("lists", tr("🎵 Listas")), ("now", tr("🎧 Sonando"))):
+    for key, text in (("home", tr("🏠 Inicio")), ("search", tr("🔎 Buscar")), ("bib", tr("📚 Biblioteca")), ("now", tr("🎧 Sonando"))):
         nav_item(key, text, lambda k=key: goto(k))
+    addbtn = tk.Label(side, text=tr("＋ Agregar música"), fg=T("#06222a"), bg=ACC, pady=7, cursor="hand2", font=("TkDefaultFont", 10, "bold"))
+    addbtn.pack(fill="x", padx=14, pady=(10, 4))
+    addmenu = tk.Menu(root, tearoff=0)
+    for lbl_, cmd_ in ((tr("Link o playlist de YouTube"), lambda: add_url()), (tr("Archivos sueltos"), lambda: add_files()),
+                       (tr("Carpeta"), lambda: add_folder()), (tr("Mi música (carpeta de música)"), lambda: load_library())):
+        addmenu.add_command(label=lbl_, command=cmd_)
+    addbtn.bind("<Button-1>", lambda e: addmenu.tk_popup(addbtn.winfo_rootx(), addbtn.winfo_rooty() + addbtn.winfo_height()))
+    addbtns = [addbtn]
     tk.Frame(side, bg=T("#1d2230"), height=1).pack(fill="x", padx=12, pady=8)
     nav_item("cfg", tr("⚙ Configuración"), lambda: show_settings(not view["settings"]), pady=8).pack_configure(side="bottom")
     # --- Tu biblioteca (estilo Spotify): filtros, orden, vista lista/cuadrícula y colapsable
@@ -476,7 +489,6 @@ def run_gui():
     libwin = libcv.create_window(0, 0, window=sidelists, anchor="nw")
     sidelists.bind("<Configure>", lambda e: libcv.configure(scrollregion=libcv.bbox("all")))
     libcv.bind("<Configure>", lambda e: libcv.itemconfigure(libwin, width=e.width))
-    libcv.bind_all("<MouseWheel>", lambda e: libcv.yview_scroll(-1 if e.delta > 0 else 1, "units") if str(e.widget).startswith(str(libwrap)) else None, add="+")
 
     mid = ttk.Frame(root)
     mid.pack(fill="both", expand=True, padx=10, pady=4)
@@ -722,24 +734,43 @@ def run_gui():
         outer.cv = cv
         return outer, inner
 
+    wheel = {"acc": 0.0}
+
+    def find_scroll(w):
+        """El widget con barra de desplazamiento vertical más cercano al puntero (él mismo o alguno de sus padres)."""
+        while isinstance(w, tk.Misc):
+            try:
+                if isinstance(w, (tk.Text, tk.Listbox, ttk.Treeview)):
+                    return w
+                if isinstance(w, tk.Canvas) and str(w.cget("yscrollcommand")) and w.yview() != (0.0, 1.0):
+                    return w
+            except tk.TclError:
+                pass
+            w = w.master
+        return None
+
     def on_wheel(ev):
-        cv = scr["cv"]
-        if cv is None or not setf.winfo_ismapped():
+        """Rueda del mouse y touchpad (dos dedos) en TODOS los menús: el touchpad manda saltos chicos, así que se acumulan hasta llegar a una línea."""
+        num = getattr(ev, "num", 0)
+        d = 120 if num == 4 else -120 if num == 5 else int(getattr(ev, "delta", 0) or 0)
+        w = find_scroll(ev.widget)
+        if w is None or not d:
             return None
-        try:
-            if cv.yview() == (0.0, 1.0):
-                return "break"
-            d = -1 if (getattr(ev, "num", 0) == 4 or getattr(ev, "delta", 0) > 0) else 1
-            cv.yview_scroll(d * 3, "units")
-        except Exception:
-            pass
-        return "break"                     # también evita que la rueda cambie, sin querer, el valor de un desplegable
-    root.bind_all("<MouseWheel>", on_wheel, add="+")
-    root.bind_all("<Button-4>", on_wheel, add="+")
-    root.bind_all("<Button-5>", on_wheel, add="+")
-    for cls in ("TCombobox", "TSpinbox"):
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        wheel["acc"] += -d / 120.0 * 3
+        n = int(wheel["acc"])
+        wheel["acc"] -= n
+        if n:
+            try:
+                w.yview_scroll(n, "units")
+            except tk.TclError:
+                pass
+        return "break"
+    for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        root.bind_all(seq, on_wheel, add="+")
+        for cls in ("Treeview", "Listbox", "Text", "Canvas"):
             root.bind_class(cls, seq, on_wheel)
+        for cls in ("TCombobox", "TSpinbox"):
+            root.bind_class(cls, seq, lambda ev: on_wheel(ev) or "break")      # que la rueda no cambie, sin querer, el valor de un desplegable
 
     ttk.Label(setf, text=tr("Configuración"), font=fh1).grid(row=0, column=0, sticky="w", padx=14, pady=(6, 0))
     setf.rowconfigure(2, weight=1)
@@ -1079,6 +1110,10 @@ def run_gui():
         persist()
         messagebox.showinfo(tr("Apariencia"), tr("El tema nuevo se ve la próxima vez que abras Mezclón."))
     tbox.bind("<<ComboboxSelected>>", on_theme)
+    ecorow = ttk.Frame(appf)
+    ecorow.pack(anchor="w", pady=(8, 0))
+    option(ecorow, tr("Modo ahorro de energía"), ecov,
+           tr("Para notebooks con batería: la mesa se dibuja menos veces por segundo y se frenan las tareas de fondo. El sonido no cambia."), persist)
     lrow = ttk.Frame(appf)
     lrow.pack(anchor="w", pady=(6, 0))
     ttk.Label(lrow, text="Idioma / Language:").pack(side="left")
@@ -1477,17 +1512,17 @@ def run_gui():
             ("", "welcome", dict(target=None, title=tr("¡Bienvenido a Mezclón!"),
                                  text=tr("Es un DJ que mezcla tus canciones solo. Ya viene listo para usar: no hace falta configurar nada. Te muestro lo básico en un minuto."))),
             ("", "add", dict(target=addbtns, title=tr("1. Sumá música"),
-                             text=tr("Arrastrá archivos a la ventana o usá estos botones: archivos sueltos, una carpeta entera, un link o playlist de YouTube, o «Mi música»."))),
+                             text=tr("Arrastrá archivos a la ventana o usá este botón: archivos sueltos, una carpeta entera, un link o playlist de YouTube, o «Mi música»."))),
             ("0.26.0", "biblioteca", dict(target=lambda: [navbtn["bib"]], title=tr("Nuevo: la biblioteca"),
                                           text=tr("Todo lo que agregás por link queda guardado acá aunque cierres el programa. Podés buscarlo, mandarlo a la lista y marcarlo «offline» para escucharlo sin internet. La música no ocupa lugar en tu compu: solo se guarda temporalmente, con el tope que elijas en Configuración."))),
             ("0.27.0", "buscador", dict(target=lambda: [navbtn["search"]], title=tr("Nuevo: buscar en YouTube"),
                                         text=tr("En «Buscar» (o dentro de la Biblioteca) podés buscar en YouTube por nombre: ves portada, canal y duración, y lo mandás a la lista o solo a tu biblioteca."))),
             ("0.28.0", "menu", dict(target=lambda: [side], title=tr("Nuevo: el menú lateral"),
-                                    text=tr("Mezclón ahora es un reproductor: Inicio, Buscar, Biblioteca, Listas y Sonando (la mesa del DJ de siempre). Tus listas guardadas están abajo."))),
+                                    text=tr("Mezclón ahora es un reproductor: Inicio, Buscar, Biblioteca (con tus listas adentro) y Sonando (la mesa del DJ de siempre). Tus listas guardadas están abajo."))),
             ("0.28.0", "modo_dj", dict(target=djsw, title=tr("Nuevo: Modo DJ"),
                                        text=tr("Prendido, Mezclón mezcla los temas como siempre. Apagado, suenan uno detrás del otro con un fundido corto, como un reproductor común."))),
             ("0.29.0", "atajos", dict(target=None, title=tr("Nuevo: atajos y portadas"),
-                                      text=tr("Ctrl + 1 a 5 cambia de pantalla, Ctrl + F busca en la pantalla donde estés y Ctrl + D prende o apaga el Modo DJ (F1 muestra todos). Ahora las canciones tienen portada en Inicio, Biblioteca y Listas."))),
+                                      text=tr("Ctrl + 1 a 4 cambia de pantalla, Ctrl + F busca en la pantalla donde estés y Ctrl + D prende o apaga el Modo DJ (F1 muestra todos). Ahora las canciones tienen portada en Inicio y Biblioteca."))),
             ("0.30.0", "spotify", dict(target=None, title=tr("Nuevo: estilo reproductor"),
                                        text=tr("Arriba tenés atrás, adelante, inicio y el buscador; a la izquierda tu biblioteca con filtros; abajo, lo que suena y los controles. Clic derecho en una lista para editarla o fijarla."))),
             ("", "genre", dict(target=genre, title=tr("2. El género"),
@@ -2411,21 +2446,22 @@ def run_gui():
             pass
         if got:
             cov_hook["fn"]()
-        root.after(400, cov_pump)
+        root.after(1500 if ecov.get() else 400, cov_pump)
     root.after(400, cov_pump)
 
     libpage = ttk.Frame(root)
-    libapi = {"built": False, "nb": None, "search": None, "fill": None}
+    libnb = ttk.Notebook(libpage)                                       # Biblioteca: Listas · Canciones · YouTube, todo en un solo lugar
+    libnb.pack(fill="both", expand=True)
+    libapi = {"built": False, "nb": libnb, "search": None, "fill": None}
 
     def build_biblioteca():
         """Biblioteca permanente: todo lo que agregaste por link queda acá aunque cierres el programa."""
         w = libpage
         st.configure("Cov.Treeview", rowheight=58)
-        nb = ttk.Notebook(w)
-        nb.pack(fill="both", expand=True)
+        nb = libnb
         tab1, tab2 = ttk.Frame(nb), ttk.Frame(nb)
-        nb.add(tab1, text=tr("Mi biblioteca"))
-        nb.add(tab2, text=tr("🔎 Buscar en YouTube"))
+        nb.add(tab1, text=tr("Canciones"))
+        nb.add(tab2, text=tr("Buscar en YouTube"))
         bar = ttk.Frame(tab1, padding=8)
         bar.pack(fill="x")
         q = tk.StringVar()
@@ -2634,10 +2670,10 @@ def run_gui():
                 w.after(4000, tick)
         fill()
         w.after(4000, tick)
-        nb.bind("<<NotebookTabChanged>>", lambda e: (sent if nb.index("current") else ent).focus_set())
+        nb.bind("<<NotebookTabChanged>>", lambda e: (sent if nb.index("current") == 2 else ent if nb.index("current") == 1 else nb).focus_set())
 
         def search_for(text):
-            nb.select(1)
+            nb.select(2)
             sq.set(text)
             do_search()
         libapi.update(built=True, nb=nb, search=search_for, fill=fill, ent=ent, sent=sent)
@@ -2748,8 +2784,9 @@ def run_gui():
 
     # ---------- páginas del reproductor: Inicio y Listas
     homef = ttk.Frame(root)
-    listsf = ttk.Frame(root)
-    pages = {"now": mid, "cfg": setf, "guests": guestf, "home": homef, "bib": libpage, "search": libpage, "lists": listsf}
+    listsf = ttk.Frame(libnb)
+    libnb.add(listsf, text=tr("Listas"))
+    pages = {"now": mid, "cfg": setf, "guests": guestf, "home": homef, "bib": libpage, "search": libpage, "lists": libpage}
 
     def tile_color(name):
         h = sum((i + 1) * ord(c) for i, c in enumerate(name)) % 100 / 100.0
@@ -2894,7 +2931,7 @@ def run_gui():
     slib["q"].trace_add("write", lambda *a: side_refresh())
 
     def goto(name):
-        if name in ("bib", "search") and not libapi["built"]:
+        if name in ("bib", "search", "lists") and not libapi["built"]:
             build_biblioteca()
         if not hist["skip"] and hist["st"][hist["i"]] != name:
             hist["st"] = hist["st"][:hist["i"] + 1] + [name]
@@ -2911,12 +2948,12 @@ def run_gui():
         cfgbtn.config(text=tr("← Volver") if name == "cfg" else tr("⚙ Configuración"))
         navbtn["cfg"].config(text=tr("← Volver") if name == "cfg" else tr("⚙ Configuración"))
         pages[name].pack(fill="both", expand=True, padx=10, pady=4)
-        if name in ("bib", "search"):
-            libapi["nb"].select(1 if name == "search" else 0)
+        if name in ("bib", "search", "lists"):
+            libapi["nb"].select({"lists": 0, "bib": 1, "search": 2}[name])
             libapi["fill"]()
         elif name == "home":
             refresh_home()
-        elif name == "lists":
+        if name == "lists":
             refresh_lists()
         for k, lb in navbtn.items():
             lb.config(fg=ACC if k == nav_key() else DIM, bg=T("#1a2030") if k == nav_key() else PANEL)
@@ -2977,7 +3014,7 @@ def run_gui():
         row.pack(fill="x")
         names = dj.listas.names()
         if not names:
-            ttk.Label(row, text=tr("Todavía no tenés listas. En «Listas» podés guardar lo que hay en la cola de Sonando."), foreground=DESC).pack(anchor="w")
+            ttk.Label(row, text=tr("Todavía no tenés listas. En Biblioteca > Listas podés guardar lo que hay en la cola de Sonando."), foreground=DESC).pack(anchor="w")
         want_covers([list_cover(n, TILE)[1] for n in names[:5] if list_cover(n, TILE)[1]], TILE)
         for n in names[:5]:
             img_, v0 = list_cover(n, TILE)
@@ -3030,7 +3067,7 @@ def run_gui():
     def home_tick():
         if nav["cur"] == "home":
             refresh_home()
-        root.after(8000, home_tick)
+        root.after(20000 if ecov.get() else 8000, home_tick)
     root.after(8000, home_tick)
 
     # --- Listas propias
@@ -3456,7 +3493,7 @@ def run_gui():
                     delay = 120
         except Exception:
             pass
-        root.after(delay, refresh_table)
+        root.after(max(delay, 130) if ecov.get() else delay, refresh_table)           # modo ahorro: la mesa se redibuja unas 8 veces por segundo en vez de 25
 
     def refresh_list():
         try:
@@ -3467,8 +3504,8 @@ def run_gui():
         sync_list()
         eng = dj.engine
         try:
-            if abs(float(vol.get()) - eng.volume) > 0.012:        # el celular también mueve el volumen
-                vol.set(eng.volume)
+            if abs(float(vol.get()) / 100.0 - eng.volume) > 0.006:        # el celular también mueve el volumen
+                vol.set(eng.volume * 100.0)
             gi = (["auto"] + list(PROFILES)).index(dj.genre_sel)
             if genre.current() != gi:
                 genre.current(gi)
@@ -3661,7 +3698,7 @@ def run_gui():
     SHORTCUTS = [("Espacio", tr("Pausar / reanudar")), ("N", tr("Mezclar ya")), ("S", tr("Saltar el próximo (el DJ elige otro)")),
                  ("F", tr("Favorito (★) en la selección")), ("M", tr("Silenciar / volver a sonar la selección")),
                  ("Intro", tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar (en la pantalla donde estés)")),
-                 (tr("Ctrl + 1 … 5"), tr("Ir a Inicio, Buscar, Biblioteca, Listas o Sonando")), (tr("Ctrl + ,"), tr("Configuración")),
+                 (tr("Ctrl + 1 … 4"), tr("Ir a Inicio, Buscar, Biblioteca o Sonando")), (tr("Ctrl + ,"), tr("Configuración")),
                  (tr("Ctrl + K"), tr("Ir al buscador de arriba")), (tr("Alt + ← / →"), tr("Pantalla anterior / siguiente")),
                  (tr("Ctrl + D"), tr("Prender / apagar el Modo DJ")), (tr("Ctrl + →"), tr("Mezclar ya")),
                  (tr("Ctrl + ↑ / ↓"), tr("Subir / bajar el volumen")), (tr("Ctrl + P"), tr("Pausa de emergencia (baja a cero y pausa)")),
@@ -3705,7 +3742,7 @@ def run_gui():
         on_djmode()
 
     root.bind("<Control-f>", lambda ev: (find_here(), "break")[-1] if not party["on"] else None)
-    for i_, k_ in enumerate(("home", "search", "bib", "lists", "now")):
+    for i_, k_ in enumerate(("home", "search", "bib", "now")):
         root.bind("<Control-Key-%d>" % (i_ + 1), lambda ev, k_=k_: (goto(k_), "break")[-1] if not party["on"] else None)
     root.bind("<Alt-Left>", lambda ev: (hist_go(-1), "break")[-1])
     root.bind("<Alt-Right>", lambda ev: (hist_go(1), "break")[-1])
@@ -3713,8 +3750,8 @@ def run_gui():
     root.bind("<Control-comma>", lambda ev: (show_settings(not view["settings"]), "break")[-1] if not party["on"] else None)
     root.bind("<Control-d>", lambda ev: (toggle_djmode(), "break")[-1] if not party["on"] else None)
     root.bind("<Control-Right>", lambda ev: (dj.mix_now(), "break")[-1] if not party["on"] else None)
-    root.bind("<Control-Up>", lambda ev: (vol_step(0.05), "break")[-1] if not party["on"] else None)
-    root.bind("<Control-Down>", lambda ev: (vol_step(-0.05), "break")[-1] if not party["on"] else None)
+    root.bind("<Control-Up>", lambda ev: (vol_step(0.02), "break")[-1] if not party["on"] else None)
+    root.bind("<Control-Down>", lambda ev: (vol_step(-0.02), "break")[-1] if not party["on"] else None)
     root.bind("<Control-p>", lambda ev: (dj.panic_toggle(), "break")[-1] if not party["on"] else None)
     root.bind("<F1>", lambda ev: show_keys())
     tree.bind("<space>", key(lambda: dj.pause()))          # el Treeview usaría la barra para otra cosa
@@ -3808,6 +3845,46 @@ def run_gui():
     refresh_table()
     refresh_list()
     refresh_guests()
+    def ask_crash_report():
+        """Si la última vez el programa se cerró por un error, lo muestra y pregunta si querés mandarlo a GitHub. Nada se envía solo."""
+        from . import diag
+        try:
+            found = diag.pending_crash()
+        except Exception:
+            found = None
+        if not found:
+            return
+        key, txt = found
+        w = tk.Toplevel(root)
+        w.title(tr("Mezclón se cerró por un error"))
+        w.transient(root)
+        w.geometry("640x420")
+        ttk.Label(w, text=tr("La última vez Mezclón se cerró por un error. Si querés, lo mandás a GitHub para que se arregle. No se envía nada solo: se abre una página con el informe ya escrito y lo mandás vos. No incluye tu nombre ni tus carpetas."),
+                  wraplength=600, justify="left").pack(anchor="w", padx=14, pady=(12, 6))
+        box = tk.Text(w, height=12, wrap="none", bg=PANEL, fg=TXT, relief="flat")
+        box.pack(fill="both", expand=True, padx=14)
+        box.insert("1.0", diag.issue_text(txt))
+        box.config(state="disabled")
+        bt = ttk.Frame(w)
+        bt.pack(fill="x", padx=14, pady=10)
+
+        def close():
+            diag.mark_seen(key)
+            w.destroy()
+
+        def send():
+            import webbrowser
+            try:
+                root.clipboard_clear()
+                root.clipboard_append(diag.issue_text(txt))
+            except tk.TclError:
+                pass
+            webbrowser.open(diag.issue_url(txt))
+            close()
+        ttk.Button(bt, text=tr("Abrir informe en GitHub"), command=send).pack(side="left")
+        ttk.Button(bt, text=tr("Ahora no"), command=close).pack(side="right")
+        w.protocol("WM_DELETE_WINDOW", close)
+    root.after(2500, ask_crash_report)
     root.after(300, maybe_show_notes)
     goto("now" if first_run else "home")
     root.after(25000, dj.prefetch_pinned)                              # temas marcados offline que falten en la caché

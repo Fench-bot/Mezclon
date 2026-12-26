@@ -14,12 +14,12 @@ _MESA_DARK = {"canvas": "#101218", "panel": "#1a1d26", "mixer": "#161922", "edge
               "dim": "#6f7788", "on_txt": "#101218", "warn": "#ffd23b", "hot": "#ff7a3b", "side": ("#19e6ff", "#ff3bd4")}
 _MESA_LIGHT = {"canvas": "#eef1f7", "panel": "#ffffff", "mixer": "#f6f8fc", "edge": "#c9d1e0", "off": "#e3e8f1",
                "slot": "#c4ccdb", "knob": "#e9edf5", "fader": "#ffffff", "fader_edge": "#98a2b8", "txt": "#1b2130",
-               "dim": "#6b7385", "on_txt": "#ffffff", "warn": "#b7791f", "hot": "#d9480f", "side": ("#0891b2", "#c0148f")}
+               "dim": "#4a5368", "on_txt": "#ffffff", "warn": "#8a5a00", "hot": "#b83a06", "side": ("#006a85", "#a0107a")}
 MESA = dict(_MESA_DARK)
 
-_LIGHT_MAP = {"#19e6ff": "#0891b2", "#ff3bd4": "#c0148f", "#06222a": "#ffffff", "#6ff1ff": "#22b8d6",
-              "#ff8a8a": "#c62828", "#101218": "#f3f5f9", "#1a1d26": "#ffffff", "#e9ecf2": "#1b2130",
-              "#15485c": "#bfe6f2", "#9aa3b5": "#59627a", "#6f7788": "#6b7385"}
+_LIGHT_MAP = {"#19e6ff": "#006a85", "#ff3bd4": "#a0107a", "#06222a": "#ffffff", "#6ff1ff": "#22b8d6",
+              "#ff8a8a": "#c62828", "#101218": "#f3f5f9", "#1a1d26": "#ffffff", "#e9ecf2": "#141a28",
+              "#15485c": "#bfe6f2", "#9aa3b5": "#4a5368", "#6f7788": "#4a5368"}
 
 
 def set_theme(name):
@@ -27,7 +27,7 @@ def set_theme(name):
     global BG, PANEL, TXT, DIM, SIDE_COLOR, ACC, ACC2
     THEME["name"] = name
     if name == "light":
-        BG, PANEL, TXT, DIM = "#f3f5f9", "#ffffff", "#1b2130", "#6b7385"
+        BG, PANEL, TXT, DIM = "#f3f5f9", "#ffffff", "#141a28", "#4a5368"
         SIDE_COLOR = (_LIGHT_MAP["#19e6ff"], _LIGHT_MAP["#ff3bd4"])
         ACC, ACC2 = SIDE_COLOR
     MESA.clear()

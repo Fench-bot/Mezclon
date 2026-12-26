@@ -2,6 +2,17 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.32.0 «Ordenado»
+- Biblioteca absorbe a «Listas»: pestañas Listas · Canciones · Buscar en YouTube; el menú lateral queda en Inicio, Buscar, Biblioteca y Sonando (atajos Ctrl+1 a 4).
+- Un solo botón «Agregar música» en el menú lateral (YouTube, archivos sueltos, carpeta, Mi música) en lugar de cuatro botones en Sonando.
+- Volumen 0–100 (50 por defecto, pasos de 1; rueda ±2; Ctrl+↑/↓ ±2). El motor sigue en 0–1.
+- Modo claro: textos y colores de acento más oscuros para mejor contraste.
+- Desplazamiento con touchpad (saltos chicos acumulados) y rueda en listas, tablas, textos y páginas con barra.
+- Modo ahorro de energía (Configuración > Apariencia): la mesa se redibuja menos y las tareas de fondo se espacian.
+- Aviso de error al abrir si el programa se cerró mal: muestra el informe (sin rutas personales) y, si aceptás, abre un Issue de GitHub ya escrito. No se envía nada solo.
+- Videos no disponibles (privados o borrados): mensaje claro.
+- `build.bat` elige Python 3.13/3.12/3.11/3.14 (la 3.15 no tiene motor para el Paquete IA) y rehace el `.venv` si hace falta.
+
 ## 0.31.0 «Más liviano»
 - Mesa de DJ: no se redibuja si no se ve (otra pantalla o ventana minimizada) ni si no cambió nada; con música, la parte fija (paneles, degradé, discos) se dibuja una sola vez y los textos se reutilizan (−60 % de trabajo por cuadro).
 - Portadas: una sola descarga del original por video (los tamaños salen de ahí, `<id>_src.jpg`) y corte de 2 minutos tras 3 fallas seguidas de red.

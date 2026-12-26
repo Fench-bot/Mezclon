@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.32.0': ('Ordenado',
+        'Menos repetidos, más claro y arreglos.\n\n- «Listas» ahora está dentro de Biblioteca (pestañas Listas, Canciones y Buscar en YouTube)\n- un solo botón «Agregar música» en el menú lateral: YouTube, archivos, carpeta o Mi música\n- volumen de 0 a 100, por defecto 50, con pasos finos (rueda del mouse y Ctrl + flechas)\n- modo claro con más contraste\n- el touchpad de la notebook (dos dedos) desplaza todos los menús\n- modo ahorro de energía en Configuración > Apariencia\n- si Mezclón se cerró por un error, te ofrece mandarlo a GitHub (solo si vos querés, sin datos personales)\n- videos de YouTube borrados o privados: aviso claro y se sacan de la lista\n- Paquete IA: build.bat usa Python 3.13/3.12 para que se pueda instalar'),
     '0.31.0': ('Más liviano',
         'Revisé todo el programa para que gaste menos.\n\n- la mesa de DJ ya no se redibuja cuando estás en otra pantalla o la ventana está minimizada: el uso de procesador en reposo baja a casi cero\n- cuando suena algo, la mesa dibuja un 60 % menos de trabajo por cuadro\n- portadas: se baja una sola imagen por video (no una por tamaño) y, si internet falla, deja de insistir un rato\n- las actualizaciones se buscan como mucho dos veces por día en vez de en cada apertura\n- las páginas de invitados y admin no consultan con el celular bloqueado ni repiten lo que no cambió\n- limpieza de código que ya no se usaba'),
     '0.30.0': ('Estilo reproductor',

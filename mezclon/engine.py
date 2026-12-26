@@ -256,7 +256,7 @@ class Engine:
         self.plan = None
         self.trans = None
         self.running = False
-        self.volume = 0.9
+        self.volume = 0.5
         self.lim = Limiter()
         self.paused = False
         self.pg = 1.0               # ganancia de pausa (micro-fundido al pausar / reanudar)

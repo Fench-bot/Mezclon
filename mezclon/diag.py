@@ -82,3 +82,75 @@ def export(path, dj=None):
         for nm, txt in parts:
             z.writestr(nm, txt)
     return [nm for nm, _ in parts]
+
+
+# ---------------------------------------------------------------------------
+# Aviso de errores: solo con permiso de la persona, y sin datos personales
+# ---------------------------------------------------------------------------
+SEEN_PATH = os.path.join(DATA_DIR, "crash_seen.txt")
+_BAD = ("error:", "error en un hilo:", "fatal exception", "fatal python error")
+
+
+def _blocks():
+    """El crash.log partido en tandas (una por cada vez que se abrió el programa): [(encabezado, texto)]."""
+    try:
+        with open(os.path.join(DATA_DIR, "crash.log"), encoding="utf-8", errors="replace") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    out, head, buf = [], None, []
+    for line in raw.splitlines():
+        if line.startswith("--- ") and line.endswith(" ---"):
+            if head is not None:
+                out.append((head, "\n".join(buf).strip()))
+            head, buf = line, []
+        elif head is not None:
+            buf.append(line)
+    if head is not None:
+        out.append((head, "\n".join(buf).strip()))
+    return out
+
+
+def _seen():
+    try:
+        with open(SEEN_PATH, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def pending_crash():
+    """(clave, texto sin datos personales) del último cierre con error que todavía no se mostró, o None.
+    La tanda actual (la sesión que recién empezó) se ignora: es la que está corriendo."""
+    bl = _blocks()[:-1]
+    seen = _seen()
+    for head, txt in reversed(bl):
+        if head == seen:
+            return None
+        if txt and any(b in txt.lower() for b in _BAD):
+            return head, _mask(txt)[-6000:]
+    return None
+
+
+def mark_seen(key):
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(SEEN_PATH, "w", encoding="utf-8") as f:
+            f.write(key)
+    except OSError:
+        pass
+
+
+def issue_text(crash):
+    """Cuerpo del informe: versión y equipo (sin nombres) más el error."""
+    return "Mezclón %s · %s %s · Python %s\n\n```\n%s\n```\n" % (__version__, platform.system(), platform.release(), sys.version.split()[0], crash)
+
+
+def issue_url(crash, repo="Fench-bot/mezclon"):
+    """Dirección de GitHub con el informe ya escrito (se corta para que entre en el link; el texto completo se copia al portapapeles)."""
+    from urllib.parse import quote
+    first = next((ln.strip() for ln in reversed(crash.splitlines()) if ln.strip() and not ln.startswith(" ")), "error")[:80]
+    body = issue_text(crash)
+    while len(quote(body)) > 5500 and len(body) > 400:
+        body = body[:int(len(body) * 0.85)] + "\n```\n(recortado)"
+    return "https://github.com/%s/issues/new?title=%s&body=%s" % (repo, quote("Error: " + first), quote(body))

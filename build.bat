@@ -10,8 +10,16 @@ echo ============================================
 
 REM --- 1. Buscar Python (instalarlo con winget si no esta)
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
+set "PYOK="
+REM Preferimos Python 3.13/3.12/3.11: el Paquete IA (onnxruntime) todavia no tiene motor para versiones muy nuevas
+where py >nul 2>nul && (
+    for %%V in (3.13 3.12 3.11 3.14) do (
+        if not defined PYOK ( py -%%V -c "import sys" >nul 2>nul && ( set "PY=py -%%V" & set "PYOK=1" ) )
+    )
+)
+if not defined PY ( where py >nul 2>nul && set "PY=py -3" )
 if not defined PY ( where python >nul 2>nul && set "PY=python" )
+if not defined PYOK echo AVISO: no hay Python 3.11-3.14. Con una version mas nueva el Paquete IA no se podra instalar. Instala Python 3.13 (winget install -e --id Python.Python.3.13).
 if not defined PY (
     echo No encontre Python. Intentando instalarlo con winget...
     winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
@@ -21,7 +29,13 @@ if not defined PY (
     exit /b 1
 )
 
-REM --- 2. Entorno virtual propio (no ensucia tu Python)
+REM --- 2. Entorno virtual propio (no ensucia tu Python). Si quedo uno creado con un Python demasiado nuevo, se rehace
+if exist ".venv\Scripts\python.exe" if defined PYOK (
+    ".venv\Scripts\python.exe" -c "import sys;sys.exit(0 if sys.version_info[:2]<=(3,14) else 1)" || (
+        echo El entorno virtual usa un Python demasiado nuevo: lo rehago...
+        rmdir /s /q .venv
+    )
+)
 if not exist ".venv\Scripts\python.exe" (
     echo Creando entorno virtual...
     %PY% -m venv .venv || goto :error
