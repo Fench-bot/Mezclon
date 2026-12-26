@@ -2,6 +2,15 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.33.0 «Identidad propia»
+- Íconos propios (`mezclon/iconos.py`, 42 íconos dibujados con PIL en el color del tema y un detalle de acento) en lugar de emojis en el menú lateral, la barra de arriba, la barra de abajo, los botones y los menús contextuales.
+- Barra de título y borde nativos pintados con los colores del tema (Windows 11: color de barra, texto y borde; Windows 10: barra clara u oscura).
+- Pantalla completa: los decks tienen un alto máximo y el resto es para la lista de canciones; F11 alterna pantalla completa.
+- La ventana recuerda tamaño, posición y si estaba maximizada. Tamaño mínimo 1100 px de ancho.
+- El título de la ventana muestra el tema que suena.
+- Al cerrar con música sonando, pregunta antes de cortarla.
+- Botones de la barra de abajo más angostos para que entren con ícono.
+
 ## 0.32.0 «Ordenado»
 - Biblioteca absorbe a «Listas»: pestañas Listas · Canciones · Buscar en YouTube; el menú lateral queda en Inicio, Buscar, Biblioteca y Sonando (atajos Ctrl+1 a 4).
 - Un solo botón «Agregar música» en el menú lateral (YouTube, archivos sueltos, carpeta, Mi música) en lugar de cuatro botones en Sonando.

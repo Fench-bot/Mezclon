@@ -27,6 +27,8 @@ from .profiles import AUDIO_EXT, MOVES, PROFILES, genre_label, guess_genre
 from .remote import play_test_tone
 from .stats import STATS_PATH, fmt_minutes, load_stats, save_stats
 from . import theme
+from . import iconos
+from . import winframe
 from .legal import license_line, license_status
 from .theme import MESA as M, T, _G, blend
 from .updater import GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program, verify_copy, ytdlp_version
@@ -66,7 +68,16 @@ def run_gui():
         root.iconphoto(True, tk.PhotoImage(data=ICON_PNG))
     except Exception:
         pass
-    root.geometry("%dx%d" % (min(1060, root.winfo_screenwidth() - 20), min(760, root.winfo_screenheight() - 90)))
+    root.geometry("%dx%d" % (min(1120, root.winfo_screenwidth() - 20), min(760, root.winfo_screenheight() - 90)))
+    geom0 = _c0.get("geom") or ""
+    m_ = re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)(!z)?$", str(geom0))
+    if m_:                                                                  # vuelve donde la dejaste, si todavía entra en alguna pantalla
+        gw, gh, gx0, gy0 = (int(m_.group(i)) for i in range(1, 5))
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        if 600 <= gw <= sw + 20 and 400 <= gh <= sh + 20 and -gw + 120 < gx0 < sw - 120 and -10 < gy0 < sh - 120:
+            root.geometry("%dx%d+%d+%d" % (gw, gh, gx0, gy0))
+            if m_.group(5):
+                root.after(60, lambda: root.state("zoomed"))
     root.configure(bg=BG)
 
     st = ttk.Style()
@@ -81,6 +92,11 @@ def run_gui():
                  lightcolor=PANEL, darkcolor=PANEL, focuscolor=PANEL)
     st.map("TButton", background=[("active", T("#1c2c3a")), ("disabled", T("#13303b"))],
            bordercolor=[("active", ACC), ("disabled", ACC)], lightcolor=[("active", T("#1c2c3a"))], darkcolor=[("active", T("#1c2c3a"))])
+    st.configure("Bar.TButton", padding=(3, 5))                                     # botones de la barra de abajo: más angostos para que entren con ícono
+    st.configure("BarAccent.TButton", padding=(3, 5), background=ACC, foreground=T("#06222a"), bordercolor=ACC, lightcolor=ACC, darkcolor=ACC,
+                 font=("TkDefaultFont", 9, "bold"))
+    st.map("BarAccent.TButton", background=[("active", T("#6ff1ff"))], bordercolor=[("active", T("#ffffff"))],
+           lightcolor=[("active", T("#6ff1ff"))], darkcolor=[("active", T("#6ff1ff"))])
     st.configure("Accent.TButton", background=ACC, foreground=T("#06222a"), bordercolor=ACC, lightcolor=ACC, darkcolor=ACC,
                  padding=5, font=("TkDefaultFont", 9, "bold"))
     st.map("Accent.TButton", background=[("active", T("#6ff1ff"))], bordercolor=[("active", T("#ffffff"))],
@@ -112,6 +128,37 @@ def run_gui():
 
     first_run = not os.path.exists(CONFIG_PATH)          # primera vez que se abre en esta compu
     cfg = load_config()
+    ICPX = max(14, int(round(root.winfo_fpixels("1i") / 96.0 * 16)))
+    ACCFG = T("#06222a")
+
+    def ic(name, fg=None, px=None):
+        """Ícono propio (ver iconos.py) con el color del texto de su lugar y el detalle de acento."""
+        return iconos.photo(name, px or ICPX, fg or TXT, ACC)
+
+    def seticon(w, name, text="", fg=None, px=None, gap="  "):
+        """Pone un ícono propio a la izquierda del texto (sin emojis). Sirve para botones, etiquetas y desplegables."""
+        t = iconos.strip(text)
+        if fg is None:
+            try:
+                fg = str(w.cget("fg"))
+            except tk.TclError:
+                fg = TXT
+        w.config(image=ic(name, fg, px), text=(gap + t) if t else "", compound="left")
+
+    def ibtn(parent, name, text, **kw):
+        """Botón ttk con ícono propio. Si es el botón destacado, el ícono toma el color de su texto."""
+        b = ttk.Button(parent, **kw)
+        bset(b, name, text, ACCFG if kw.get("style") == "Accent.TButton" else None)
+        return b
+
+    def mi(name, text):
+        """Opciones de un menú contextual: ícono propio (oscuro, porque el menú de Windows es claro) y texto sin emoji."""
+        return dict(label=iconos.strip(text), image=ic(name, "#1b2130", 15), compound="left")
+
+    def bset(btn, name, text, fg=None):
+        """Igual que seticon, para botones ttk (no tienen color de texto propio: se usa el del tema o el del botón destacado)."""
+        btn.config(image=ic(name, fg or TXT, ICPX - 2), text=" " + iconos.strip(text), compound="left")
+
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
     # barra superior estilo reproductor: atrás / adelante / inicio, buscador central y Configuración
@@ -133,10 +180,11 @@ def run_gui():
     def hist_paint():
         for k, d in (("back", -1), ("fwd", 1)):
             on = 0 <= hist["i"] + d < len(hist["st"])
-            hbtn[k].config(fg=TXT if on else T("#3b4256"), cursor="hand2" if on else "arrow")
+            hbtn[k].config(image=ic(hbtn[k].ico, TXT if on else T("#3b4256")), cursor="hand2" if on else "arrow")
 
-    def round_btn(text, cmd, key=None):
-        b_ = tk.Label(nbar, text=text, fg=TXT, bg=PANEL, width=3, pady=4, cursor="hand2", font=("TkDefaultFont", 11))
+    def round_btn(icon, cmd, key=None):
+        b_ = tk.Label(nbar, image=ic(icon), bg=PANEL, width=ICPX + 18, pady=5, cursor="hand2")
+        b_.ico = icon
         b_.pack(side="left", padx=(0, 6))
         b_.bind("<Button-1>", lambda e: cmd())
         b_.bind("<Enter>", lambda e: b_.config(bg=T("#232a3a")))
@@ -144,12 +192,12 @@ def run_gui():
         if key:
             hbtn[key] = b_
         return b_
-    round_btn("‹", lambda: hist_go(-1), "back")
-    round_btn("›", lambda: hist_go(1), "fwd")
-    round_btn("⌂", lambda: goto("home"), "home")
+    round_btn("atras", lambda: hist_go(-1), "back")
+    round_btn("adelante", lambda: hist_go(1), "fwd")
+    round_btn("inicio", lambda: goto("home"), "home")
     sbox = tk.Frame(nbar, bg=PANEL, highlightthickness=1, highlightbackground=T("#2f3548"), highlightcolor=ACC)
     sbox.pack(side="left", padx=(14, 0), ipady=3)
-    tk.Label(sbox, text="🔍", bg=PANEL, fg=DIM).pack(side="left", padx=(10, 2))
+    tk.Label(sbox, image=ic("buscar", DIM, 15), bg=PANEL).pack(side="left", padx=(10, 2))
     navq = tk.StringVar()
     nent = tk.Entry(sbox, textvariable=navq, width=46, bg=PANEL, fg=TXT, insertbackground=TXT, relief="flat", highlightthickness=0)
     nent.pack(side="left", padx=(0, 10), ipady=2)
@@ -167,7 +215,7 @@ def run_gui():
         goto("search")
         libapi["search"](t)
     nent.bind("<Return>", nav_search)
-    cfgbtn = ttk.Button(nbar, text=tr("⚙ Configuración"), width=14, command=lambda: show_settings(not view["settings"]))
+    cfgbtn = ttk.Button(nbar, text=iconos.strip(tr("⚙ Configuración")), width=14, command=lambda: show_settings(not view["settings"]))
     names = [tr("Automático (por carpeta)")] + [genre_label(k) for k in PROFILES]
     keys = ["auto"] + list(PROFILES)
     genre = ttk.Combobox(top, values=names, state="readonly", width=22)
@@ -260,15 +308,17 @@ def run_gui():
     sbar.pack(fill="x", side="bottom", padx=10, pady=(0, 6))
     status = ttk.Label(sbar, text="", foreground=T("#9aa3b5"))
     status.pack(side="left", fill="x", expand=True)
-    aboutl = tk.Label(sbar, text=tr("ⓘ Acerca de"), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    aboutl = tk.Label(sbar, fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    seticon(aboutl, "info", tr("ⓘ Acerca de"), ACC, 13, " ")
     aboutl.pack(side="right")
     aboutl.bind("<Button-1>", lambda e: show_about())
     offl = tk.Label(sbar, text="", fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     offl.pack(side="right")
     engl = tk.Label(sbar, text="", fg=DIM, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
     engl.pack(side="right")
-    numl = tk.Label(sbar, text=tr("📊 Mis números  "), fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
-    numl.pack(side="right")
+    numl = tk.Label(sbar, fg=ACC, bg=BG, cursor="hand2", font=("TkDefaultFont", 9))
+    seticon(numl, "numeros", tr("📊 Mis números  "), ACC, 13, " ")
+    numl.pack(side="right", padx=(0, 6))
     numl.bind("<Button-1>", lambda e: show_numbers())
     def offline_refresh():
         offline_refresh_now()
@@ -288,8 +338,9 @@ def run_gui():
         try:
             manual = net.get_mode() == "offline"
             off = manual or net.offline()
-            offl.config(text=(tr("📴 Sin internet (tocá para volver)  ") if manual else tr("📴 Sin internet detectado  ")) if off else tr("📶 En línea · tocá para trabajar sin internet  "),
-                        fg=ACC2 if off else DESC)
+            seticon(offl, "sinred" if off else "señal", (tr("📴 Sin internet (tocá para volver)  ") if manual else tr("📴 Sin internet detectado  ")) if off else tr("📶 En línea · tocá para trabajar sin internet  "),
+                    ACC2 if off else DESC, 13, " ")
+            offl.config(fg=ACC2 if off else DESC)
         except Exception:
             pass
     offl.bind("<Button-1>", offline_click)
@@ -298,7 +349,8 @@ def run_gui():
     def engine_refresh():
         try:
             key, txt = dj.engine_label()
-            engl.config(text=("🧠 " if key == "ia" else "⚙ ") + txt + "  ", fg=ACC if key == "ia" else DIM)
+            seticon(engl, "ia" if key == "ia" else "config", txt + "  ", ACC if key == "ia" else DIM, 13, " ")
+            engl.config(fg=ACC if key == "ia" else DIM)
         except Exception:
             pass
         root.after(1500, engine_refresh)
@@ -312,9 +364,9 @@ def run_gui():
     root.after(600, engine_refresh)
     ctl = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=T("#262e42"))
     ctl.pack(fill="x", side="bottom", padx=10, pady=(4, 2))
-    ctl.columnconfigure(0, weight=1)
-    ctl.columnconfigure(1, weight=4)
-    ctl.columnconfigure(2, weight=1)
+    ctl.columnconfigure(0, weight=1, minsize=120)
+    ctl.columnconfigure(1, weight=4, minsize=525)
+    ctl.columnconfigure(2, weight=1, minsize=375)
     zl = tk.Frame(ctl, bg=PANEL)
     zl.grid(row=0, column=0, sticky="nsew", padx=10, pady=6)
     zc = tk.Frame(ctl, bg=PANEL)
@@ -333,13 +385,17 @@ def run_gui():
     # zona central: controles y progreso
     crow = tk.Frame(zc, bg=PANEL)
     crow.pack()
-    playbtn = ttk.Button(crow, text=tr("▶ Iniciar"), style="Accent.TButton", command=dj.play)
+    playbtn = ttk.Button(crow, text=iconos.strip(tr("▶ Iniciar")), style="BarAccent.TButton", command=dj.play)
+    bset(playbtn, "play", tr("▶ Iniciar"), ACCFG)
     playbtn.pack(side="left", padx=2)
-    pbtn = ttk.Button(crow, text=tr("⏸ Pausar"), command=lambda: dj.pause())
+    pbtn = ttk.Button(crow, style="Bar.TButton", command=lambda: dj.pause())
+    bset(pbtn, "pausa", tr("⏸ Pausar"))
     pbtn.pack(side="left", padx=2)
-    stopbtn = ttk.Button(crow, text=tr("■ Detener"), command=lambda: on_stop())
+    stopbtn = ttk.Button(crow, style="Bar.TButton", command=lambda: on_stop())
+    bset(stopbtn, "stop", tr("■ Detener"))
     stopbtn.pack(side="left", padx=2)
-    skipbtn = ttk.Button(crow, text=tr("⏭ Mezclar ya"), command=dj.engine.skip)
+    skipbtn = ttk.Button(crow, style="Bar.TButton", command=dj.engine.skip)
+    bset(skipbtn, "siguiente", tr("⏭ Mezclar ya"))
     skipbtn.pack(side="left", padx=2)
     prow = tk.Frame(zc, bg=PANEL)
     prow.pack(fill="x", padx=14, pady=(8, 0))
@@ -372,14 +428,17 @@ def run_gui():
     vol.bind("<MouseWheel>", lambda e: (vol.set(max(0, min(100, float(vol.get()) + (2 if e.delta > 0 else -2)))), "break")[-1])
     vol.bind("<Button-4>", lambda e: (vol.set(min(100, float(vol.get()) + 2)), "break")[-1])
     vol.bind("<Button-5>", lambda e: (vol.set(max(0, float(vol.get()) - 2)), "break")[-1])
-    tk.Label(rrow1, text=tr("Vol."), fg=DIM, bg=PANEL).pack(side="right")
+    tk.Label(rrow1, image=ic("volumen", DIM, 16), bg=PANEL).pack(side="right")
     rrow2 = tk.Frame(zr, bg=PANEL)
     rrow2.pack(anchor="e", pady=(6, 0))
-    prevbtn = ttk.Button(rrow2, text=tr("🎧 Vista previa"), width=11, command=lambda: show_preview())
+    prevbtn = ttk.Button(rrow2, style="Bar.TButton", command=lambda: show_preview())
+    bset(prevbtn, "vista", tr("🎧 Vista previa"))
     prevbtn.pack(side="left", padx=2)
-    recbtn = ttk.Button(rrow2, text=tr("● Grabar"), width=8, command=lambda: toggle_rec())
+    recbtn = ttk.Button(rrow2, style="Bar.TButton", width=9, command=lambda: toggle_rec())
+    bset(recbtn, "grabar", tr("● Grabar"))
     recbtn.pack(side="left", padx=2)
-    partybtn = ttk.Button(rrow2, text=tr("🔒 Modo fiesta"), width=11, command=lambda: party_click())
+    partybtn = ttk.Button(rrow2, style="Bar.TButton", command=lambda: party_click())
+    bset(partybtn, "candado", tr("🔒 Modo fiesta"))
     partybtn.pack(side="left", padx=2)
 
     def np_refresh():
@@ -387,12 +446,17 @@ def run_gui():
         cur_ = dj.engine.cur
         if cur_ is None or cur_.t is None:
             np_title.config(text=tr("Nada sonando"))
+            if root.title() != APP_NAME:
+                root.title(APP_NAME)
             np_sub.config(text="")
             np_img.config(image="", text="♫", width=8, height=3)
             frac, t0, t1 = 0.0, 0.0, 0.0
         else:
             e_ = cur_.t.entry
             np_title.config(text=e_.title[:80])
+            tt_ = "%s  -  %s" % (e_.title[:60], APP_NAME)
+            if root.title() != tt_:
+                root.title(tt_)                                      # el título de la ventana (y de la barra de tareas) dice qué suena
             i_ = cur_.t.info
             np_sub.config(text=("%d BPM · %s" % (round(i_.bpm), getattr(i_, "key", None) or "–")) if i_ else "")
             t0, t1 = cur_.pos / SR, (i_.dur if i_ else 0.0)
@@ -427,14 +491,24 @@ def run_gui():
     navbtn = {}
     navfull = {}
 
+    navico = {"home": "inicio", "search": "buscar", "bib": "biblioteca", "now": "sonando", "cfg": "config"}
+
+    def nav_paint(k, fg=None, bg=None):
+        lb = navbtn[k]
+        active = k == nav_key()
+        fg = fg or (ACC if active else DIM)
+        lb.config(fg=fg, bg=bg or (T("#1a2030") if active else PANEL))
+        seticon(lb, navico[k], "" if slib["col"] else navfull[k], fg, gap="  ")
+
     def nav_item(key, text, cmd, parent=None, pady=1):
-        lb = tk.Label(parent or side, text=text, fg=DIM, bg=PANEL, anchor="w", padx=14, pady=4, cursor="hand2")
+        lb = tk.Label(parent or side, fg=DIM, bg=PANEL, anchor="w", padx=14, pady=4, cursor="hand2")
         lb.pack(fill="x", padx=6, pady=pady)
         lb.bind("<Button-1>", lambda e: cmd())
-        lb.bind("<Enter>", lambda e: lb.config(fg=TXT) if nav["cur"] != key else None)
-        lb.bind("<Leave>", lambda e: lb.config(fg=ACC if nav_key() == key else DIM))
+        lb.bind("<Enter>", lambda e: nav_paint(key, TXT, lb.cget("bg")) if nav["cur"] != key else None)
+        lb.bind("<Leave>", lambda e: nav_paint(key))
         navbtn[key] = lb
-        navfull[key] = text
+        navfull[key] = iconos.strip(text)
+        seticon(lb, navico[key], text, DIM, gap="  ")
         return lb
 
     def nav_key():
@@ -444,7 +518,8 @@ def run_gui():
     sidelogo.pack(fill="x", pady=(10, 8))
     for key, text in (("home", tr("🏠 Inicio")), ("search", tr("🔎 Buscar")), ("bib", tr("📚 Biblioteca")), ("now", tr("🎧 Sonando"))):
         nav_item(key, text, lambda k=key: goto(k))
-    addbtn = tk.Label(side, text=tr("＋ Agregar música"), fg=T("#06222a"), bg=ACC, pady=7, cursor="hand2", font=("TkDefaultFont", 10, "bold"))
+    addbtn = tk.Label(side, fg=ACCFG, bg=ACC, pady=7, cursor="hand2", font=("TkDefaultFont", 10, "bold"))
+    seticon(addbtn, "agregar", tr("＋ Agregar música"), ACCFG, gap="  ")
     addbtn.pack(fill="x", padx=14, pady=(10, 4))
     addmenu = tk.Menu(root, tearoff=0)
     for lbl_, cmd_ in ((tr("Link o playlist de YouTube"), lambda: add_url()), (tr("Archivos sueltos"), lambda: add_files()),
@@ -462,7 +537,7 @@ def run_gui():
     libtitle.pack(side="left")
     libcol = tk.Label(libhdr, text="«", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 12))
     libcol.pack(side="right")
-    libnew = tk.Label(libhdr, text="＋", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 12))
+    libnew = tk.Label(libhdr, image=ic("agregar", DIM, 16), bg=PANEL, cursor="hand2")
     libnew.pack(side="right", padx=6)
     libchips = tk.Frame(side, bg=PANEL)
     libchips.pack(fill="x", padx=12, pady=(8, 4))
@@ -474,7 +549,7 @@ def run_gui():
     libtools.pack(fill="x", padx=12, pady=(2, 4))
     libq = tk.Entry(libtools, textvariable=slib["q"], width=9, bg=T("#232a3a"), fg=TXT, insertbackground=TXT, relief="flat", highlightthickness=0)
     libq.pack(side="left", fill="x", expand=True, ipady=3)
-    libview = tk.Label(libtools, text="▦", fg=DIM, bg=PANEL, cursor="hand2", font=("TkDefaultFont", 11))
+    libview = tk.Label(libtools, image=ic("cuadricula", DIM, 16), bg=PANEL, cursor="hand2")
     libview.pack(side="right", padx=(6, 0))
     libsort = tk.Label(libtools, text="", fg=DIM, bg=PANEL, cursor="hand2")
     libsort.pack(side="right", padx=(6, 0))
@@ -520,19 +595,20 @@ def run_gui():
         tree.column(c, width=w, anchor="w", stretch=(c == "t"))
     tbar = ttk.Frame(tf)
     tbar.pack(side="top", fill="x", pady=(0, 4))
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Limpiar lista"), command=lambda: dj.clear()).pack(side="right", padx=2)
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Duplicados"), command=lambda: find_dups()).pack(side="right", padx=2)
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Guardar todo"), command=lambda: save_all()).pack(side="right", padx=2)
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Guardar selección"), command=lambda: save_sel()).pack(side="right", padx=2)
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Eliminar selección"), command=lambda: delete_sel()).pack(side="right", padx=2)
     ttk.Label(tbar, text=tr("Lista de canciones"), foreground=DIM).pack(side="left", padx=2)
-    guestbtn = ttk.Button(tbar, text=tr("👥 Invitados"), command=lambda: show_guests(not view["guests"]))
+    guestbtn = ttk.Button(tbar, style="Bar.TButton", command=lambda: show_guests(not view["guests"]))
+    bset(guestbtn, "invitados", tr("👥 Invitados"))
     guestbtn.pack(side="left", padx=(6, 2))
-    ttk.Button(tbar, text=tr("Limpiar lista"), command=lambda: dj.clear()).pack(side="right", padx=2)
-    ttk.Button(tbar, text=tr("Duplicados"), command=lambda: find_dups()).pack(side="right", padx=2)
-    ttk.Label(tbar, text="🔎").pack(side="left", padx=(4, 0))
+    ttk.Label(tbar, image=ic("buscar", DIM, 15)).pack(side="left", padx=(4, 0))
     fentry = ttk.Entry(tbar, textvariable=filterv, width=6)
     fentry.pack(side="left", padx=2)
     fentry.bind("<Escape>", lambda ev: (filterv.set(""), tree.focus_set(), "break")[-1])
     filterv.trace_add("write", lambda *a: refresh_now())
-    ttk.Button(tbar, text=tr("Guardar todo"), command=lambda: save_all()).pack(side="right", padx=2)
-    ttk.Button(tbar, text=tr("Guardar selección"), command=lambda: save_sel()).pack(side="right", padx=2)
-    ttk.Button(tbar, text=tr("Eliminar selección"), command=lambda: delete_sel()).pack(side="right", padx=2)
     sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
@@ -661,10 +737,10 @@ def run_gui():
             dj.log(tr("«%s» todavía no está lista para sonar") % e.title[:40])
 
     menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TXT)
-    menu.add_command(label=tr("⏭ Tocar este a continuación"), command=act_next)
-    menu.add_command(label=tr("▶ Arrancar desde acá"), command=act_start)
-    menu.add_command(label=tr("★ Favorito"), command=act_fav)
-    menu.add_command(label=tr("🔇 Silenciar en esta sesión"), command=act_mute)
+    menu.add_command(**mi("siguiente", tr("⏭ Tocar este a continuación")), command=act_next)
+    menu.add_command(**mi("play", tr("▶ Arrancar desde acá")), command=act_start)
+    menu.add_command(**mi("estrella", tr("★ Favorito")), command=act_fav)
+    menu.add_command(**mi("silencio", tr("🔇 Silenciar en esta sesión")), command=act_mute)
     menu.add_separator()
     menu.add_command(label=tr("Eliminar de la lista"), command=delete_sel)
     menu.add_command(label=tr("Guardar esta canción…"), command=lambda: save_sel())
@@ -678,8 +754,8 @@ def run_gui():
                 tree.selection_set(row)
             e = sel_one()
             if e is not None:
-                menu.entryconfigure(2, label=tr("★ Sacar de favoritos") if e.fav else tr("★ Favorito"))
-                menu.entryconfigure(3, label=tr("🔇 Volver a sonar") if e.muted else tr("🔇 Silenciar en esta sesión"))
+                menu.entryconfigure(2, **mi("estrella", tr("★ Sacar de favoritos") if e.fav else tr("★ Favorito")))
+                menu.entryconfigure(3, **mi("silencio", tr("🔇 Volver a sonar") if e.muted else tr("🔇 Silenciar en esta sesión")))
             menu.tk_popup(ev.x_root, ev.y_root)
 
     tree.bind("<Delete>", lambda ev: delete_sel() if tree.selection() and not party["on"] else None)
@@ -1133,7 +1209,7 @@ def run_gui():
         err = play_test_tone(dj.engine.volume)
         dj.log(tr("Probé el sonido: tendrías que haber escuchado tres notas") if err is None
                else tr("No pude reproducir la prueba: %s") % err)
-    ttk.Button(audf, text=tr("🔊 Probar sonido"), command=test_sound).pack(anchor="w", pady=(6, 0))
+    ibtn(audf, "volumen", tr("🔊 Probar sonido"), command=test_sound).pack(anchor="w", pady=(6, 0))
 
     option(appf, tr("Mostrar el resumen de la sesión al detener"), wrapv,
            tr("Al apretar Detener, muestra tarjetas con lo que pasó en la fiesta (música, pedidos, mezclas) "
@@ -1921,8 +1997,8 @@ def run_gui():
             for rid in gtree.selection():
                 gs.decide(rid, ok)
 
-    ttk.Button(gbt, text=tr("✓ Aceptar"), command=lambda: decide_sel(True)).pack(side="left", padx=(0, 6))
-    ttk.Button(gbt, text=tr("✗ Rechazar"), command=lambda: decide_sel(False)).pack(side="left")
+    ibtn(gbt, "ok", tr("✓ Aceptar"), command=lambda: decide_sel(True)).pack(side="left", padx=(0, 6))
+    ibtn(gbt, "cerrar", tr("✗ Rechazar"), command=lambda: decide_sel(False)).pack(side="left")
     ttk.Label(gr, text=tr("Link de administrador (para aprobar desde el celular)"), foreground=DIM).grid(row=3, column=0, sticky="w", pady=(10, 2))
     gar = ttk.Frame(gr)
     gar.grid(row=4, column=0, sticky="we")
@@ -2004,7 +2080,7 @@ def run_gui():
             host_alert(n)
         gs = dj.guest
         pend, tot = gs.counts() if gs is not None else (0, 0)
-        guestbtn.config(text=tr("👥 Invitados") + (" (%d)" % pend if pend else ""))
+        bset(guestbtn, "invitados", tr("👥 Invitados") + (" (%d)" % pend if pend else ""))
         if view["guests"]:
             key = (gs.guest_tok if gs is not None else None, admin_vis["v"], guestv.get())
             if key != gshown["key"]:
@@ -2134,9 +2210,9 @@ def run_gui():
             w.destroy()
         row = ttk.Frame(f)
         row.pack(fill="x")
-        ttk.Button(row, text=tr("▶ Escuchar"), style="Accent.TButton", command=lambda: build(True)).pack(side="left")
-        ttk.Button(row, text=tr("■ Parar"), command=pplayer.stop).pack(side="left", padx=6)
-        ttk.Button(row, text=tr("⟳ Cambiar técnica"), command=change).pack(side="left")
+        ibtn(row, "play", tr("▶ Escuchar"), style="Accent.TButton", command=lambda: build(True)).pack(side="left")
+        ibtn(row, "stop", tr("■ Parar"), command=pplayer.stop).pack(side="left", padx=6)
+        ibtn(row, "actualizar", tr("⟳ Cambiar técnica"), command=change).pack(side="left")
         ttk.Button(row, text=tr("Cerrar"), command=close).pack(side="right")
         w.protocol("WM_DELETE_WINDOW", close)
         w.bind("<Escape>", lambda e: close())
@@ -2536,7 +2612,7 @@ def run_gui():
         bb = ttk.Frame(tab1, padding=8)
         bb.pack(fill="x")
         ttk.Button(bb, text=tr("Agregar a la lista"), style="Accent.TButton", command=to_queue).pack(side="left", padx=2)
-        ttk.Button(bb, text=tr("📌 Guardar offline"), command=lambda: pin(True)).pack(side="left", padx=2)
+        ibtn(bb, "pin", tr("📌 Guardar offline"), command=lambda: pin(True)).pack(side="left", padx=2)
         ttk.Button(bb, text=tr("Quitar offline"), command=lambda: pin(False)).pack(side="left", padx=2)
         ttk.Button(bb, text=tr("Sacar de la biblioteca"), command=forget).pack(side="left", padx=2)
         tv.bind("<Double-1>", lambda e: to_queue())
@@ -2841,7 +2917,7 @@ def run_gui():
         sortn = (["A–Z", tr("Más temas")] if slib["chip"] == "lists" else [tr("Reciente"), "A–Z", "BPM"])
         slib["sort"] %= len(sortn)
         libsort.config(text=sortn[slib["sort"]] + " ⇅")
-        libview.config(text="☰" if slib["view"] == "grid" else "▦")
+        libview.config(image=ic("lista" if slib["view"] == "grid" else "cuadricula", DIM, 16))
         for k_, w_ in chipw.items():
             w_.config(bg=ACC if slib["chip"] == k_ else T("#232a3a"), fg=T("#06222a") if slib["chip"] == k_ else TXT)
         items = []                            # (clave, título, subtítulo, imagen, vid a bajar, comando, menú)
@@ -2917,7 +2993,7 @@ def run_gui():
         for k_, lb in navbtn.items():
             full = navfull.get(k_)
             if full:
-                lb.config(text=full.split()[0] if col else full, padx=14 if col else 14)
+                nav_paint(k_)
         side_refresh()
 
     def lib_chip(k_):
@@ -2945,8 +3021,9 @@ def run_gui():
         view["settings"], view["guests"] = name == "cfg", name == "guests"
         if name == "cfg":
             refresh_cache()
-        cfgbtn.config(text=tr("← Volver") if name == "cfg" else tr("⚙ Configuración"))
-        navbtn["cfg"].config(text=tr("← Volver") if name == "cfg" else tr("⚙ Configuración"))
+        cfgbtn.config(text=tr("← Volver") if name == "cfg" else iconos.strip(tr("⚙ Configuración")))
+        navfull["cfg"] = iconos.strip(tr("← Volver") if name == "cfg" else tr("⚙ Configuración"))
+        navico["cfg"] = "atras" if name == "cfg" else "config"
         pages[name].pack(fill="both", expand=True, padx=10, pady=4)
         if name in ("bib", "search", "lists"):
             libapi["nb"].select({"lists": 0, "bib": 1, "search": 2}[name])
@@ -2955,8 +3032,8 @@ def run_gui():
             refresh_home()
         if name == "lists":
             refresh_lists()
-        for k, lb in navbtn.items():
-            lb.config(fg=ACC if k == nav_key() else DIM, bg=T("#1a2030") if k == nav_key() else PANEL)
+        for k in navbtn:
+            nav_paint(k)
 
     # --- Inicio
     ttk.Label(homef, text="", font=fh1).pack(anchor="w", pady=(6, 6))
@@ -2999,7 +3076,7 @@ def run_gui():
             if menu:
                 x.bind("<Button-3>", menu)
         if play:                                   # ▶ al pasar el mouse, como en Spotify
-            pb_ = tk.Label(f, text="▶", fg=T("#06222a"), bg=ACC, width=3, pady=2, cursor="hand2", font=("TkDefaultFont", 11, "bold"))
+            pb_ = tk.Label(f, image=ic("play", ACCFG, 14), bg=ACC, width=ICPX + 16, pady=4, cursor="hand2")
             pb_.bind("<Button-1>", lambda e: (play(), "break")[-1])
             f.bind("<Enter>", lambda e: pb_.place(x=106, y=44))
             f.bind("<Leave>", lambda e: pb_.place_forget() if not (f.winfo_containing(e.x_root, e.y_root) in (pb_, f, im, a, b)) else None)
@@ -3170,12 +3247,12 @@ def run_gui():
             lsel["name"] = None
             refresh_lists()
     lnames.bind("<<ListboxSelect>>", show_list)
-    ttk.Button(lbtn, text=tr("💾 Guardar la lista actual como…"), style="Accent.TButton", command=save_current).pack(side="left", padx=2)
+    ibtn(lbtn, "guardar", tr("💾 Guardar la lista actual como…"), style="Accent.TButton", command=save_current).pack(side="left", padx=2)
     ttk.Button(lbtn, text=tr("Cargar a la lista"), command=load_list).pack(side="left", padx=2)
     ttk.Button(lbtn, text=tr("Sacar tema"), command=drop_tracks).pack(side="left", padx=2)
     ttk.Button(lbtn, text=tr("Borrar lista"), command=del_list).pack(side="left", padx=2)
-    ttk.Button(lbtn, text=tr("✎ Editar detalles"), command=lambda: edit_list(lsel["name"])).pack(side="left", padx=(12, 2))
-    ttk.Button(lbtn, text=tr("📌 Fijar / soltar"), command=lambda: toggle_pin(lsel["name"])).pack(side="left", padx=2)
+    ibtn(lbtn, "lapiz", tr("✎ Editar detalles"), command=lambda: edit_list(lsel["name"])).pack(side="left", padx=(12, 2))
+    ibtn(lbtn, "pin", tr("📌 Fijar / soltar"), command=lambda: toggle_pin(lsel["name"])).pack(side="left", padx=2)
 
     def new_list():
         name = simpledialog.askstring(tr("Listas"), tr("Nombre de la lista:"), parent=root)
@@ -3297,11 +3374,11 @@ def run_gui():
     def list_menu(name, ev):
         m = theme_menu()
         pin = dj.listas.info(name).get("pin")
-        m.add_command(label=tr("▶ Reproducir (sumar a Sonando)"), command=lambda: play_list(name))
+        m.add_command(**mi("play", tr("▶ Reproducir (sumar a Sonando)")), command=lambda: play_list(name))
         m.add_command(label=tr("Abrir"), command=lambda: open_list(name))
         m.add_separator()
-        m.add_command(label=tr("✎ Editar detalles"), command=lambda: edit_list(name))
-        m.add_command(label=tr("📌 Soltar de arriba") if pin else tr("📌 Fijar arriba"), command=lambda: toggle_pin(name))
+        m.add_command(**mi("lapiz", tr("✎ Editar detalles")), command=lambda: edit_list(name))
+        m.add_command(**mi("pin", tr("📌 Soltar de arriba") if pin else tr("📌 Fijar arriba")), command=lambda: toggle_pin(name))
         m.add_command(label=tr("Duplicar"), command=lambda: dup_list(name))
         m.add_separator()
         m.add_command(label=tr("Eliminar"), command=lambda: del_named(name))
@@ -3500,7 +3577,7 @@ def run_gui():
             np_refresh()
         except Exception:
             pass
-        pbtn.config(text=tr("▶ Reanudar") if dj.paused else tr("⏸ Pausar"))
+        bset(pbtn, "play" if dj.paused else "pausa", tr("▶ Reanudar") if dj.paused else tr("⏸ Pausar"))
         sync_list()
         eng = dj.engine
         try:
@@ -3530,10 +3607,10 @@ def run_gui():
                 msg = tr("Siguiente: %s  ·  %s en %s") % (eng.nxt.t.entry.title, tr(MOVES[eng.plan.move]["nombre"]).title(),
                                                      fmt((eng.plan.mix_src - cur.pos) / SR / max(cur.rate, 0.1)))
         if dj.rec.active:
-            recbtn.config(text="■ %s" % fmt(dj.rec.seconds))
+            bset(recbtn, "stop", fmt(dj.rec.seconds))
             msg = (tr("● REC  ") + msg) if msg else tr("● Grabando el set...")
         else:
-            recbtn.config(text=tr("● Grabar"))
+            bset(recbtn, "grabar", tr("● Grabar"))
         if party["on"]:
             msg = tr("🔒 MODO FIESTA  ") + msg
         if dj.panic_on:
@@ -3643,7 +3720,7 @@ def run_gui():
                         party["saved"].append(w)
                 except Exception:
                     pass
-            partybtn.config(text=tr("🔓 Mantené 3 s"))
+            bset(partybtn, "abierto", tr("🔓 Mantené 3 s"))
             ok = keep_awake(True)
             dj.log(tr("Modo fiesta activo: controles bloqueados") + (tr(" y equipo sin suspender") if ok else ""))
         else:
@@ -3653,7 +3730,7 @@ def run_gui():
                 except Exception:
                     pass
             party["saved"] = []
-            partybtn.config(text=tr("🔒 Modo fiesta"))
+            bset(partybtn, "candado", tr("🔒 Modo fiesta"))
             keep_awake(False)
             dj.log(tr("Modo fiesta terminado"))
 
@@ -3678,7 +3755,7 @@ def run_gui():
             party["swallow"] = True
             set_party(False)
             return
-        partybtn.config(text=tr("🔓 Seguí… %d") % math.ceil(left))
+        bset(partybtn, "abierto", tr("🔓 Seguí… %d") % math.ceil(left))
         party["after"] = root.after(150, party_tick)
 
     def party_release(ev):
@@ -3689,7 +3766,7 @@ def run_gui():
             root.after_cancel(party["after"])
             party["after"] = None
         if party["on"]:
-            partybtn.config(text=tr("🔓 Mantené 3 s"))
+            bset(partybtn, "abierto", tr("🔓 Mantené 3 s"))
 
     partybtn.bind("<ButtonPress-1>", party_press, add="+")
     partybtn.bind("<ButtonRelease-1>", party_release, add="+")
@@ -3787,6 +3864,18 @@ def run_gui():
         if party["on"]:
             dj.log(tr("Modo fiesta activo: mantené apretado el botón 3 segundos para salir"))
             return
+        try:
+            playing = dj.engine.cur is not None and not dj.paused
+        except Exception:
+            playing = False
+        if playing and not messagebox.askyesno(APP_NAME, tr("Está sonando música. ¿Querés cerrar Mezclón y cortarla?"), parent=root):
+            return
+        try:
+            z = root.state() == "zoomed" or bool(root.attributes("-fullscreen"))
+            g = win["normal"] or root.geometry()
+            persist_geom(g + ("!z" if z else ""))
+        except Exception:
+            pass
         dj.stop()
         save_stats(dj.stats)
         keep_awake(False, None)
@@ -3802,6 +3891,12 @@ def run_gui():
         except Exception:
             pass
     ui = {"f": 1.0, "job": None}
+    win = {"normal": None}
+
+    def persist_geom(g):
+        c = load_config()
+        c["geom"] = g
+        save_config(c)
 
     def apply_ui_scale():
         ui["job"] = None
@@ -3817,6 +3912,8 @@ def run_gui():
                 pass
         st.configure("Treeview", rowheight=int(22 * f))
         st.configure("TButton", padding=int(5 * f))
+        st.configure("Bar.TButton", padding=(3, int(5 * f)))
+        st.configure("BarAccent.TButton", padding=(3, int(5 * f)))
         try:
             b = abs(base_fonts["TkDefaultFont"])
             fh1.configure(size=max(8, int(round(b * f * hbase["f1"]))))
@@ -3829,6 +3926,12 @@ def run_gui():
     def on_resize(ev):
         if ev.widget is root and ui["job"] is None:
             ui["job"] = root.after(120, apply_ui_scale)
+        if ev.widget is root:
+            try:
+                if root.state() == "normal" and not root.attributes("-fullscreen"):
+                    win["normal"] = root.geometry()                 # la medida «normal» (sin maximizar) es la que se recuerda
+            except Exception:
+                pass
 
     def set_fullscreen(v):
         try:
@@ -3836,8 +3939,25 @@ def run_gui():
         except Exception:
             pass
 
-    root.minsize(min(1040, root.winfo_screenwidth() - 20), min(600, root.winfo_screenheight() - 90))
+    def fit_mid(ev=None):
+        """En pantallas grandes los decks no crecen sin límite: el resto del alto es para la lista de canciones."""
+        h = mid.winfo_height()
+        if h < 60:
+            return
+        deck = min(int(h * 2 / 3), int(270 * ui["f"] ** 0.6))
+        if mid.grid_rowconfigure(0)["minsize"] != deck:
+            mid.rowconfigure(0, weight=0, minsize=deck, uniform="")
+            mid.rowconfigure(1, weight=1, uniform="")
+    mid.bind("<Configure>", fit_mid)
+
+    root.minsize(min(1100, root.winfo_screenwidth() - 20), min(600, root.winfo_screenheight() - 90))
     root.bind("<Configure>", on_resize)
+
+    def paint_frame():
+        """Barra de título y borde de la ventana con los colores del tema de Mezclón."""
+        dark_ = theme.THEME["name"] != "light"
+        winframe.paint(root, dark_, "#0b0d12" if dark_ else "#e8ecf4", "#e9ecf2" if dark_ else "#141a28", ACC)
+    root.after(150, paint_frame)
     root.bind("<F11>", lambda ev: set_fullscreen(not bool(root.attributes("-fullscreen"))))
     root.bind("<Escape>", lambda ev: set_fullscreen(False) if root.attributes("-fullscreen") else (show_settings(False), show_guests(False)))
 

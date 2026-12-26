@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.33.0': ('Identidad propia',
+        'Íconos propios, ventana a tono con el tema y mejor uso de la pantalla.\n\n- íconos dibujados por Mezclón en lugar de emojis (menú lateral, barra de abajo, botones y menús)\n- la barra de título y el borde de la ventana toman los colores del tema, oscuro o claro (Windows)\n- en pantalla completa los decks ya no se agrandan sin límite: la lista de canciones tiene más lugar\n- F11 pantalla completa; la ventana recuerda tamaño y posición\n- el título de la ventana dice qué suena\n- al cerrar con música sonando, pregunta si querés cortarla'),
     '0.32.0': ('Ordenado',
         'Menos repetidos, más claro y arreglos.\n\n- «Listas» ahora está dentro de Biblioteca (pestañas Listas, Canciones y Buscar en YouTube)\n- un solo botón «Agregar música» en el menú lateral: YouTube, archivos, carpeta o Mi música\n- volumen de 0 a 100, por defecto 50, con pasos finos (rueda del mouse y Ctrl + flechas)\n- modo claro con más contraste\n- el touchpad de la notebook (dos dedos) desplaza todos los menús\n- modo ahorro de energía en Configuración > Apariencia\n- si Mezclón se cerró por un error, te ofrece mandarlo a GitHub (solo si vos querés, sin datos personales)\n- videos de YouTube borrados o privados: aviso claro y se sacan de la lista\n- Paquete IA: build.bat usa Python 3.13/3.12 para que se pueda instalar'),
     '0.31.0': ('Más liviano',
