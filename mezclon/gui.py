@@ -316,9 +316,9 @@ def run_gui():
     root.after(600, engine_refresh)
     ctl = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=T("#262e42"))
     ctl.pack(fill="x", side="bottom", padx=10, pady=(4, 2))
-    ctl.columnconfigure(0, weight=2)
-    ctl.columnconfigure(1, weight=3)
-    ctl.columnconfigure(2, weight=2)
+    ctl.columnconfigure(0, weight=1)
+    ctl.columnconfigure(1, weight=4)
+    ctl.columnconfigure(2, weight=1)
     zl = tk.Frame(ctl, bg=PANEL)
     zl.grid(row=0, column=0, sticky="nsew", padx=10, pady=6)
     zc = tk.Frame(ctl, bg=PANEL)
@@ -349,10 +349,10 @@ def run_gui():
     prow.pack(fill="x", padx=14, pady=(8, 0))
     np_t0 = tk.Label(prow, text="0:00", fg=DIM, bg=PANEL, width=5, anchor="e")
     np_t0.pack(side="left")
+    np_t1 = tk.Label(prow, text="0:00", fg=DIM, bg=PANEL, width=5, anchor="w")
+    np_t1.pack(side="right")
     np_bar = tk.Canvas(prow, height=6, bg=PANEL, highlightthickness=0)
     np_bar.pack(side="left", fill="x", expand=True, padx=6)
-    np_t1 = tk.Label(prow, text="0:00", fg=DIM, bg=PANEL, width=5, anchor="w")
-    np_t1.pack(side="left")
     # zona derecha: modo DJ, volumen y herramientas
     rrow1 = tk.Frame(zr, bg=PANEL)
     rrow1.pack(anchor="e")
@@ -400,15 +400,20 @@ def run_gui():
                 np_img.config(image=img_, text="", width=NPSIZE[0], height=NPSIZE[1])
             else:
                 np_img.config(image="", text="♫", width=8, height=3)
+        w_ = max(2, np_bar.winfo_width())
+        key_ = (fmt(t0), fmt(t1), int(w_ * frac), w_)
+        if np_state.get("k") == key_:
+            return
+        np_state["k"] = key_
         np_t0.config(text=fmt(t0))
         np_t1.config(text=fmt(t1))
-        w_ = max(2, np_bar.winfo_width())
         np_bar.delete("all")
         np_bar.create_rectangle(0, 1, w_, 5, fill=T("#252a38"), outline="")
         np_bar.create_rectangle(0, 1, int(w_ * frac), 5, fill=ACC, outline="")
         if frac > 0:
             np_bar.create_oval(int(w_ * frac) - 4, 0, int(w_ * frac) + 4, 6, fill=TXT, outline="")
     NPSIZE = (96, 54)
+    np_state = {}
 
     side = tk.Frame(root, bg=PANEL, width=252)
     side.pack(side="left", fill="y")
@@ -2637,9 +2642,6 @@ def run_gui():
             do_search()
         libapi.update(built=True, nb=nb, search=search_for, fill=fill, ent=ent, sent=sent)
 
-    def show_biblioteca(tab=0):
-        goto("search" if tab else "bib")
-
     def show_about():
         """Pantalla «Acerca de»: quién lo hizo, versión y licencia."""
         if party["on"]:
@@ -3300,11 +3302,12 @@ def run_gui():
         a = math.radians(225 - 270 * val)
         gx.create_line(cx, cy, cx + (r - 3) * math.cos(a), cy - (r - 3) * math.sin(a),
                        fill=color, width=3, capstyle="round")
-        gx.create_text(cx, cy + r + 8, text=label, fill=M["dim"], font=("TkDefaultFont", 7))
+        gx.ctext("k%d_%d" % (cx, cy), cx, cy + r + 8, text=label, fill=M["dim"], font=("TkDefaultFont", 7))
 
-    def draw_deck(side, x0, deck, role, level, eng):
+    def draw_deck_static(side, x0):
+        """Lo que no cambia de un cuadro al otro (se dibuja una sola vez por tamaño de ventana)."""
         col = M["side"][side]
-        m = side == 1                      # el deck 2 es el espejo del 1: disco a la derecha, datos a la izquierda
+        m = side == 1
 
         def X(v):
             return x0 + (350 - v if m else v)
@@ -3319,9 +3322,18 @@ def run_gui():
         gx.create_oval(cx - R, cy - R, cx + R, cy + R, fill="#0a0b0f", outline="#2a2f3d", width=2)
         for rr in (80, 68, 56, 44):
             gx.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline="#171a22")
+
+    def draw_deck(side, x0, deck, role, level, eng):
+        col = M["side"][side]
+        m = side == 1                      # el deck 2 es el espejo del 1: disco a la derecha, datos a la izquierda
+
+        def X(v):
+            return x0 + (350 - v if m else v)
+        an = "e" if m else "w"
+        cx, cy, R = X(120), 156, 92
         if deck is None:
             gx.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill=M["off"], outline="")
-            gx.create_text(cx, cy, text=tr("vacío"), fill=M["dim"])
+            gx.ctext("e%d" % side, cx, cy, text=tr("vacío"), fill=M["dim"])
             vu[side] = [v * 0.8 for v in vu[side]]
             return
         playing = not (role == "nxt" and (eng.trans is None or eng.trans.tf < 0))
@@ -3335,21 +3347,21 @@ def run_gui():
         gx.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill="#101218", outline="")
         i = deck.t.info
         title = deck.t.entry.title
-        gx.create_text(X(12), 40, text=(title[:44] + tr("…")) if len(title) > 45 else title, fill=M["txt"],
-                       anchor=an, font=("TkDefaultFont", 10, "bold"))
+        gx.ctext("t%d" % side, X(12), 40, text=(title[:44] + tr("…")) if len(title) > 45 else title, fill=M["txt"],
+                 anchor=an, font=("TkDefaultFont", 10, "bold"))
         bpm = i.bpm * max(deck.rate, 0.0)
         tx = X(250)
-        gx.create_text(tx, 86, text="%.1f" % bpm, fill=col, font=("TkDefaultFont", 26, "bold"))
-        gx.create_text(tx, 112, text=tr("BPM"), fill=M["dim"], font=("TkDefaultFont", 8))
+        gx.ctext("b%d" % side, tx, 86, text="%.1f" % bpm, fill=col, font=("TkDefaultFont", 26, "bold"))
+        gx.ctext("bl%d" % side, tx, 112, text=tr("BPM"), fill=M["dim"], font=("TkDefaultFont", 8))
         pitch = (deck.rate - 1) * 100
-        gx.create_text(tx, 132, text="%+.1f %%" % pitch, fill=M["txt"], font=("TkDefaultFont", 10))
-        gx.create_text(tx, 154, text="%s / %s" % (fmt(deck.pos / SR), fmt(i.dur)), fill=M["dim"])
+        gx.ctext("p%d" % side, tx, 132, text="%+.1f %%" % pitch, fill=M["txt"], font=("TkDefaultFont", 10))
+        gx.ctext("c%d" % side, tx, 154, text="%s / %s" % (fmt(deck.pos / SR), fmt(i.dur)), fill=M["dim"])
         sync_on = bool(eng.tele.get("sync")) and eng.trans is not None
         cue_on = role == "nxt" and eng.trans is None
         for j, (lab, on) in enumerate((("SYNC", sync_on), ("CUE", cue_on))):
             y = 182 + j * 30
             gx.create_rectangle(tx - 32, y, tx + 32, y + 22, fill=col if on else M["off"], outline="")
-            gx.create_text(tx, y + 11, text=lab, fill=M["on_txt"] if on else M["dim"], font=("TkDefaultFont", 9, "bold"))
+            gx.ctext("s%d_%d" % (side, j), tx, y + 11, text=lab, fill=M["on_txt"] if on else M["dim"], font=("TkDefaultFont", 9, "bold"))
         # VU estéreo: una barra por canal (L y R), mismo estilo de segmentos
         for ch in (0, 1):
             vu[side][ch] = max(level[ch], vu[side][ch] * 0.82)
@@ -3359,12 +3371,26 @@ def run_gui():
                 y = 262 - sg * 14
                 c = col if sg < 9 else ("#ffd23b" if sg < 12 else "#ff4d4d")
                 gx.create_rectangle(bx, y, bx + 14, y + 10, fill=c if sg < lit else M["off"], outline="")
-            gx.create_text(bx + 7, 283, text="LR"[ch], fill=M["dim"], font=("TkDefaultFont", 7))
+            gx.ctext("v%d_%d" % (side, ch), bx + 7, 283, text="LR"[ch], fill=M["dim"], font=("TkDefaultFont", 7))
 
     def draw_table():
         eng = dj.engine
-        cv.delete("all")
-        gx.fit(cv.winfo_width(), cv.winfo_height())
+        ssig = (cv.winfo_width(), cv.winfo_height(), cur_theme_key())
+        if tbl["ssig"] != ssig:                       # capa fija: panel, degradé, disco y mezclador (una vez por tamaño)
+            cv.delete("all")
+            gx.reset_texts()
+            gx.fit(cv.winfo_width(), cv.winfo_height())
+            gx.tag = "st"
+            for side_, x_ in ((0, 12), (1, 538)):
+                draw_deck_static(side_, x_)
+            gx.create_rectangle(374, 8, 526, 292, fill=M["mixer"], outline=M["edge"])
+            gx.create_text(450, 282, text=tr("CROSSFADER"), fill=M["dim"], font=("TkDefaultFont", 7))
+            gx.create_line(396, 258, 504, 258, fill=M["slot"], width=6, capstyle="round")
+            gx.tag = None
+            tbl["ssig"] = ssig
+        cv.delete("dyn")
+        gx.tag = "dyn"
+        gx.begin()
         decks = {}
         if eng.cur is not None:
             decks[eng.cur.side] = (eng.cur, "cur")
@@ -3379,16 +3405,16 @@ def run_gui():
             draw_deck(side, x0, d[0] if d else None, d[1] if d else None, levels.get(side, (0.0, 0.0)), eng)
         # mixer
         mx = 450
-        gx.create_rectangle(374, 8, 526, 292, fill=M["mixer"], outline=M["edge"])
         name = tr(tele.get("move", ""))
         recent = time.time() - tele.get("move_t", 0) < 10 or eng.trans is not None
         label, lcol = (name, M["warn"]) if (name and recent) else (tr("MESA LISTA"), M["dim"])
         if dj.paused:
             label, lcol = "PAUSA", M["hot"]
-        gx.create_text(mx, 26, text=label, fill=lcol,
-                       font=("TkDefaultFont", 9, "bold"), width=140)
+        gx.ctext("ml", mx, 26, text=label, fill=lcol,
+                 font=("TkDefaultFont", 9, "bold"), width=140)
         fxl = tele.get("fx", "")
-        gx.create_text(mx, 46, text=("● " + fxl) if fxl else "", fill=M["hot"], font=("TkDefaultFont", 8, "bold"))
+        if fxl:
+            gx.ctext("fx", mx, 46, text="● " + fxl, fill=M["hot"], font=("TkDefaultFont", 8, "bold"))
         for ci, side in enumerate((0, 1)):
             x = 412 + ci * 76
             g = gains.get(side, (0, 0, 0)) if side in decks else (1, 1, 1)
@@ -3399,18 +3425,38 @@ def run_gui():
         pos = pos if cs == 0 else 1 - pos
         if eng.cur is None:
             pos = 0.5
-        gx.create_line(396, 258, 504, 258, fill=M["slot"], width=6, capstyle="round")
+        gx.end()
         hx = 396 + 108 * pos
         gx.create_rectangle(hx - 8, 244, hx + 8, 272, fill=M["fader"], outline=M["fader_edge"])
         gx.create_line(hx, 246, hx, 270, fill="#10121a", width=2)
-        gx.create_text(mx, 282, text=tr("CROSSFADER"), fill=M["dim"], font=("TkDefaultFont", 7))
+        gx.tag = None
+
+    tbl = {"sig": None, "t": 0.0, "ssig": None}
+
+    def cur_theme_key():
+        return (M["panel"], M["mixer"], tr("DECK %d") % 1)
 
     def refresh_table():
+        """Redibuja la mesa solo cuando se ve y cuando algo cambió: oculta no gasta nada; quieta (pausa o vacía), casi nada."""
+        delay = 40
         try:
-            draw_table()
+            eng = dj.engine
+            if nav["cur"] != "now" or view["settings"] or root.state() == "iconic":
+                delay = 250                                # la mesa no se ve (otra pantalla o ventana minimizada)
+                tbl["sig"] = None
+            else:
+                moving = eng.cur is not None and not dj.paused
+                sig = (cv.winfo_width(), cv.winfo_height(), id(eng.cur), id(eng.nxt), dj.paused, eng.trans is not None,
+                       repr(eng.tele) if not moving else None)
+                now_ = time.time()
+                if moving or sig != tbl["sig"] or now_ - tbl["t"] > 2.0:
+                    tbl["sig"], tbl["t"] = sig, now_
+                    draw_table()
+                else:
+                    delay = 120
         except Exception:
             pass
-        root.after(40, refresh_table)
+        root.after(delay, refresh_table)
 
     def refresh_list():
         try:
@@ -3770,6 +3816,7 @@ def run_gui():
     if first_run:                                                     # primera vez en esta compu: tutorial completo apenas abre y, después, se ofrece armar la carpeta de música
         need_lib = not lib["done"] and not lib["root"]
         root.after(900, lambda: start_tour(None, (lambda: root.after(300, lambda: setup_library(True))) if need_lib else None))
-    if updv.get() and net.get_mode() not in ("saver", "offline"):                       # al abrir: librerías y programa, todo junto
+    if (updv.get() and net.get_mode() not in ("saver", "offline")                       # al abrir: librerías y programa, todo junto
+            and time.time() - float(upd_state["last"] or 0) > 12 * 3600):               # y no más de dos veces por día: son 6 consultas a internet
         root.after(800, lambda: start_updates(False))
     root.mainloop()

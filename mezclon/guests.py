@@ -963,8 +963,11 @@ async function api(path, body) {
   const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   const r = await fetchT(base + path, o);
   if (!r.ok) throw new Error(r.status);
-  return r.json();
+  const t = await r.text();
+  if (path === 'api/state' && body === undefined) { if (t === STX) return SAME; STX = t; } 
+  return JSON.parse(t);
 }
+let STX = ''; const SAME = {same: true};
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 function say(t) { $('msg').textContent = t || ''; }
 function go(p) {
@@ -1011,6 +1014,7 @@ try { $('name').value = localStorage.getItem('mz_name') || ''; } catch (e) {}
 async function poll() {
   try {
     const j = await api('api/state');
+    if (j === SAME) { link(true); return; }
     $('now').textContent = j.now || '—';
     const mc = $('mcv'); mc.onerror = () => { mc.hidden = true; }; if (j.thumb) { if (mc.getAttribute('src') !== j.thumb) mc.src = j.thumb; mc.hidden = false; } else mc.hidden = true;
     $('eq').classList.toggle('off', !j.now);
@@ -1035,7 +1039,14 @@ async function poll() {
     link(true);
   } catch (e) { link(false); }
 }
-poll(); setInterval(poll, 4000);
+let PT = null, QUIET = 0;
+async function loop() {
+  clearTimeout(PT); if (document.hidden) return;
+  const before = STX; await poll(); QUIET = STX === before ? Math.min(QUIET + 1, 4) : 0;
+  PT = setTimeout(loop, 4000 * (1 + QUIET * 0.5));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
+loop();
 """
 
 ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -1100,8 +1111,11 @@ async function api(path, body) {
   const o = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   const r = await fetchT(base + path, o);
   if (!r.ok) throw new Error(r.status);
-  return r.json();
+  const t = await r.text();
+  if (path === 'api/state' && body === undefined) { if (t === STX) return SAME; STX = t; } 
+  return JSON.parse(t);
 }
+let STX = ''; const SAME = {same: true};
 function div(cls, text) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; return d; }
 function mk(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function cover(src, dur) {
@@ -1284,6 +1298,7 @@ function renderQueue(items) {
 async function poll() {
   try {
     const j = await api('api/state');
+    if (j === SAME) { link(true); return; }
     const gen = $('gen'), gc = $('gchip');
     if (j.genre) { gen.hidden = false; gen.textContent = 'Género de la fiesta: ' + j.genre; gc.hidden = false; gc.textContent = j.genre; } else { gen.hidden = true; gc.hidden = true; }
     const ids = new Set(j.pending.map(q => q.rid));
@@ -1315,5 +1330,12 @@ async function poll() {
     link(true);
   } catch (e) { link(false); }
 }
-poll(); setInterval(poll, 2500);
+let PT = null, QUIET = 0;
+async function loop() {
+  clearTimeout(PT); if (document.hidden) return;
+  const before = STX; await poll(); QUIET = STX === before ? Math.min(QUIET + 1, 4) : 0;
+  PT = setTimeout(loop, 2500 * (1 + QUIET * 0.5));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
+loop();
 """

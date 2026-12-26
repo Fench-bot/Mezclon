@@ -60,6 +60,36 @@ class _G:
 
     def __init__(self, cv):
         self.cv, self.s, self.ox, self.oy = cv, 1.0, 0.0, 0.0
+        self.tag = None                       # etiqueta que se le pone a todo lo que se dibuje (capa fija / capa que cambia)
+        self.tc, self.used = {}, set()        # textos que se reutilizan entre cuadros: crear texto es lo más caro de Tk
+
+    def reset_texts(self):
+        self.tc.clear()
+
+    def begin(self):
+        self.used = set()
+
+    def end(self):
+        for k, (i, _sig) in self.tc.items():
+            if k not in self.used and self.cv.itemcget(i, "state") != "hidden":
+                self.cv.itemconfigure(i, state="hidden")
+        self.cv.tag_raise("txt")
+
+    def ctext(self, key, *c, **kw):
+        """Texto persistente: se crea una vez y después solo se toca si cambió algo."""
+        self.used.add(key)
+        coords, opts = self._c(c), self._kw(kw, True)
+        sig = (tuple(round(v, 1) for v in coords), tuple(sorted((k, str(v)) for k, v in opts.items())))
+        ent = self.tc.get(key)
+        if ent is None:
+            opts["tags"] = ("txt",)
+            self.tc[key] = (self.cv.create_text(*coords, **opts), sig)
+        elif ent[1] != sig:
+            self.cv.coords(ent[0], *coords)
+            self.cv.itemconfigure(ent[0], state="normal", **opts)
+            self.tc[key] = (ent[0], sig)
+        elif self.cv.itemcget(ent[0], "state") == "hidden":
+            self.cv.itemconfigure(ent[0], state="normal")
 
     def fit(self, w, h):
         self.s = max(0.3, min(w / 900.0, h / 300.0))
@@ -70,6 +100,8 @@ class _G:
 
     def _kw(self, kw, text=False):
         kw = dict(kw)
+        if self.tag:
+            kw["tags"] = (self.tag,)
         if "width" in kw:
             kw["width"] = max(1, int(round(kw["width"] * self.s)))
         f = kw.get("font", ("TkDefaultFont", 9) if text else None)

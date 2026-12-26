@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.31.0': ('Más liviano',
+        'Revisé todo el programa para que gaste menos.\n\n- la mesa de DJ ya no se redibuja cuando estás en otra pantalla o la ventana está minimizada: el uso de procesador en reposo baja a casi cero\n- cuando suena algo, la mesa dibuja un 60 % menos de trabajo por cuadro\n- portadas: se baja una sola imagen por video (no una por tamaño) y, si internet falla, deja de insistir un rato\n- las actualizaciones se buscan como mucho dos veces por día en vez de en cada apertura\n- las páginas de invitados y admin no consultan con el celular bloqueado ni repiten lo que no cambió\n- limpieza de código que ya no se usaba'),
     '0.30.0': ('Estilo reproductor',
         'Mezclón se acerca al reproductor de música de hoy.\n\n- barra de arriba: atrás, adelante, inicio y un buscador siempre a mano (Ctrl + K)\n- barra de abajo en tres zonas: lo que suena con su portada, los controles con el progreso, y el Modo DJ con el volumen\n- tu biblioteca a la izquierda: filtros Listas y Canciones, orden, vista de lista o cuadrícula, y se puede achicar\n- personalizá tus listas: nombre, descripción y portada (de un tema o una imagen tuya), fijalas arriba, duplicalas; todo con clic derecho\n- ▶ al pasar el mouse sobre las portadas de Inicio\n- tema claro u oscuro a elección en Configuración'),
     '0.29.0': ('Portadas y páginas nuevas',

@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.31.0 «Más liviano»
+- Mesa de DJ: no se redibuja si no se ve (otra pantalla o ventana minimizada) ni si no cambió nada; con música, la parte fija (paneles, degradé, discos) se dibuja una sola vez y los textos se reutilizan (−60 % de trabajo por cuadro).
+- Portadas: una sola descarga del original por video (los tamaños salen de ahí, `<id>_src.jpg`) y corte de 2 minutos tras 3 fallas seguidas de red.
+- Actualizaciones automáticas: como máximo cada 12 horas (antes, 6 consultas en cada apertura).
+- Páginas de invitados y admin: pausan la consulta con la pestaña oculta, no redibujan si la respuesta es idéntica y espacian las consultas cuando no pasa nada.
+- Barra de abajo: columnas que no se recortan; progreso con el tiempo total siempre visible.
+- Código sobrante eliminado (`show_biblioteca`, importación sin usar). Informe de la auditoría en `docs/AUDITORIA-0.31.md`.
+
 ## 0.30.0 «Estilo reproductor»
 - Barra superior: atrás / adelante / inicio, buscador central (Ctrl+K) y Configuración.
 - Barra inferior en tres zonas: lo que suena (portada, título, BPM y tono), controles con progreso y tiempos, Modo DJ + volumen + herramientas.

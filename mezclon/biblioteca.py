@@ -2,7 +2,6 @@
 
 La música no se guarda en la compu: de YouTube solo queda un archivo temporal en la caché, que se borra solo cuando se pasa del tope
 elegido. Los temas marcados «offline» no se borran nunca de la caché."""
-import hashlib
 import json
 import os
 import re
@@ -206,16 +205,19 @@ def search(query, n=15):
 
 
 THUMBS = os.path.join(os.path.dirname(BIB_PATH), "thumbs")
-THUMBS_MAX = 600                     # cantidad de portadas guardadas (cada una pesa ~10-20 KB)
+THUMBS_MAX = 1200                    # cantidad de portadas guardadas (cada una pesa ~10-20 KB)
 
 
 def _prune_thumbs(folder, keep=THUMBS_MAX):
     try:
-        fs = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder) if f.endswith(".png"))
+        fs = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder) if f.endswith((".png", ".jpg")))
         for _t, f in fs[:max(0, len(fs) - keep)]:
             os.remove(os.path.join(folder, f))
     except OSError:
         pass
+
+
+_THUMB_NET = {"n": 0, "until": 0.0}
 
 
 def thumb_png(vid, size=(96, 54), timeout=8, folder=None):
@@ -230,11 +232,38 @@ def thumb_png(vid, size=(96, 54), timeout=8, folder=None):
                 return f.read()
         except OSError:
             pass
+    src = os.path.join(folder, "%s_src.jpg" % vid) if path else None       # el original se baja UNA vez; los tamaños salen de él
     try:
         from PIL import Image
-        req = urllib.request.Request("https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            im = Image.open(io.BytesIO(r.read())).convert("RGB")
+        raw = None
+        if src:
+            try:
+                with open(src, "rb") as f:
+                    raw = f.read()
+            except OSError:
+                pass
+        if raw is None:
+            if time.time() < _THUMB_NET["until"]:                           # varias fallas seguidas: se deja de intentar un rato
+                return None
+            req = urllib.request.Request("https://i.ytimg.com/vi/%s/mqdefault.jpg" % vid, headers={"User-Agent": "Mozilla/5.0"})
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    raw = r.read()
+                _THUMB_NET["n"] = 0
+            except Exception:
+                _THUMB_NET["n"] += 1
+                if _THUMB_NET["n"] >= 3:
+                    _THUMB_NET["until"] = time.time() + 120
+                    _THUMB_NET["n"] = 0
+                return None
+            if src:
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    with open(src, "wb") as f:
+                        f.write(raw)
+                except OSError:
+                    pass
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
         im = im.resize(size, Image.LANCZOS)
         b = io.BytesIO()
         im.save(b, "PNG")
