@@ -604,6 +604,7 @@ def run_gui():
     ttk.Button(tbar, style="Bar.TButton", text=tr("Guardar todo"), command=lambda: save_all()).pack(side="right", padx=2)
     ttk.Button(tbar, style="Bar.TButton", text=tr("Guardar selección"), command=lambda: save_sel()).pack(side="right", padx=2)
     ttk.Button(tbar, style="Bar.TButton", text=tr("Eliminar selección"), command=lambda: delete_sel()).pack(side="right", padx=2)
+    ttk.Button(tbar, style="Bar.TButton", text=tr("Ordenar por mezcla"), command=lambda: auto_order_ui()).pack(side="right", padx=2)
     ttk.Label(tbar, text=tr("Lista de canciones"), foreground=DIM).pack(side="left", padx=2)
     guestbtn = ttk.Button(tbar, style="Bar.TButton", command=lambda: show_guests(not view["guests"]))
     bset(guestbtn, "invitados", tr("👥 Invitados"))
@@ -699,6 +700,14 @@ def run_gui():
 
     def save_all():
         do_save(list(dj.entries))
+
+    def auto_order_ui():
+        if sortst["col"] or filterv.get().strip():
+            dj.log(tr("Para ordenar por mezcla, sacá primero el filtro o el orden por columna"))
+            return
+        n = dj.auto_order()
+        dj.log(tr("Ordené la lista para que mezcle mejor: moví %d temas") % n if n else tr("No hay temas para reordenar (hacen falta al menos 3 analizados)"))
+        refresh_now()
 
     def delete_sel(ev=None):
         ids = set(tree.selection())
@@ -1716,7 +1725,7 @@ def run_gui():
         show_settings(False)
         show_guests(False)
         colors = dict(bg=BG, panel=PANEL, txt=TXT, dim=DIM, acc=ACC)
-        labels = dict(next=tr("Siguiente ▸"), skip=tr("Saltar tutorial"), done=tr("Terminar"), of=tr("de"), tap=tr("👆 Tocá lo marcado"))
+        labels = dict(next=tr("Siguiente ▸"), skip=tr("Saltar tutorial"), done=tr("Terminar"), of=tr("de"), tap=iconos.strip(tr("👆 Tocá lo marcado")))
         done = lambda finished: (show_settings(False), after() if after else None)
         tour["t"] = tutorial.Tour(root, steps, colors, labels, done)
         tour["t"].start()
@@ -2071,7 +2080,7 @@ def run_gui():
     adminent = ttk.Entry(gar, textvariable=adminv, show="•", state="readonly")
     adminent.grid(row=0, column=0, sticky="we")
     admin_vis = {"v": False}
-    eye = ttk.Button(gar, text="👁", width=3, command=lambda: toggle_eye())
+    eye = ttk.Button(gar, image=ic("ojo", TXT, 15), width=3, command=lambda: toggle_eye())
     eye.grid(row=0, column=1, padx=(6, 0))
     ttk.Button(gar, text=tr("Copiar"), command=lambda: copy_text(adminv.get())).grid(row=0, column=2, padx=(6, 0))
     mrow = ttk.Frame(gr)
@@ -2108,7 +2117,7 @@ def run_gui():
     def toggle_eye():
         admin_vis["v"] = not admin_vis["v"]
         adminent.config(show="" if admin_vis["v"] else "•")
-        eye.config(text="🙈" if admin_vis["v"] else "👁")
+        eye.config(image=ic("ojo", ACC if admin_vis["v"] else TXT, 15))
         gshown["key"] = None
 
     def draw_qr(m):
@@ -2174,7 +2183,7 @@ def run_gui():
                 sel = set(gtree.selection())
                 gtree.delete(*gtree.get_children())
                 for r in rows:
-                    gl_ = (r["genre_label"] + (" ⚠" if r.get("other") else "")) if r.get("genre_label") else "—"
+                    gl_ = (r["genre_label"] + (" !" if r.get("other") else "")) if r.get("genre_label") else "—"
                     gtree.insert("", "end", iid=r["rid"], values=(r["title"], r["channel"], gl_, guests.fmt_dur(r["duration"])))
                     if r["rid"] in sel:
                         gtree.selection_add(r["rid"])
@@ -2629,8 +2638,8 @@ def run_gui():
         def state(it):
             has = dj.bib.cached_path(it["id"]) is not None
             if it.get("pin"):
-                return tr("📌 Offline") if has else tr("📌 Bajando…")
-            return tr("💾 En caché") if has else tr("☁ Solo link")
+                return iconos.strip(tr("📌 Offline") if has else tr("📌 Bajando…"))
+            return iconos.strip(tr("💾 En caché") if has else tr("☁ Solo link"))
 
         def fill(*_):
             sel = set(tv.selection())
@@ -2992,7 +3001,7 @@ def run_gui():
             size = GCOV if slib["view"] == "grid" else LCOV
             for n in names:
                 img, v = list_cover(n, size if not col else LCOV)
-                pin = "📌 " if dj.listas.info(n).get("pin") else ""
+                pin = "▪ " if dj.listas.info(n).get("pin") else ""
                 items.append((n, pin + n, tr("Lista · %d temas") % len(dj.listas.get(n)), img, v,
                               lambda n=n: open_list(n), lambda e, n=n: list_menu(n, e)))
         else:
@@ -3159,7 +3168,7 @@ def run_gui():
         want_covers([list_cover(n, TILE)[1] for n in names[:5] if list_cover(n, TILE)[1]], TILE)
         for n in names[:5]:
             img_, v0 = list_cover(n, TILE)
-            tile(row, ("📌 " if dj.listas.info(n).get("pin") else "") + n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0,
+            tile(row, ("▪ " if dj.listas.info(n).get("pin") else "") + n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0,
                  play=lambda n=n: play_list(n), menu=lambda e, n=n: list_menu(n, e), cvimg=img_)
         ttk.Label(hbody, text=tr("Escuchado hace poco"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 4))
         row = ttk.Frame(hbody)
@@ -3248,7 +3257,7 @@ def run_gui():
         lkeys[:] = names
         lnames.delete(0, "end")
         for n in names:
-            lnames.insert("end", ("📌 " if dj.listas.info(n).get("pin") else "") + n)
+            lnames.insert("end", ("▪ " if dj.listas.info(n).get("pin") else "") + n)
         pick = select or lsel["name"] or (names[0] if names else None)
         if pick in names:
             lnames.selection_set(names.index(pick))
@@ -3768,7 +3777,7 @@ def run_gui():
         root.after(300, refresh_list)
 
     def row_vals(e):
-        mark = ("★ " if e.fav else "") + ("👥 " if e.guest else "") + ("🔇 " if e.muted else "")
+        mark = ("★ " if e.fav else "") + ("◉ " if e.guest else "") + ("⊘ " if e.muted else "")
         title = mark + e.title + (tr(" · pidió %s") % e.who if e.guest and e.who else "")
         st_ = tr(e.status)
         if e.status == "descargando" and e.pct:

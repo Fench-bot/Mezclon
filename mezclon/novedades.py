@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.35.0': ('Mezclón más inteligente',
+        'El DJ ahora revisa sus propias mezclas y aprende.\n\n- autoevaluación del ritmo: antes de cada mezcla a tempo mide si los golpes de los dos temas calzan y corrige el desfase\n- memoria de casos: guarda cómo le fue con cada par de temas y con cada técnica, y la próxima vez que se repite el caso elige mejor (si dos temas no calzaron, los mezcla suave sin forzar el ritmo)\n- aprende de vos: los temas que salteás seguido salen menos\n- botón «Ordenar por mezcla»: reacomoda lo que falta para que cada tema mezcle bien con el anterior (tempo, tonalidad y energía)\n- menos emojis en los diálogos'),
     '0.34.0': ('Tu lista, a tu manera',
         'Reordená la lista arrastrando y compartí listas con tus amigos.\n\n- arrastrá un tema en la lista de Sonando para cambiar su lugar: suena según el orden que dejes (el que suena y el siguiente quedan fijos)\n- compartir listas: clic derecho en una lista > Compartir (copiar código); tu amigo lo pega en el buscador o en ＋ Agregar música > Lista compartida\n- el código lleva nombre, descripción, orden, temas de YouTube y la portada propia, sin datos de tu compu\n- el aviso de errores ya no muestra los que tienen más de una semana'),
     '0.33.0': ('Identidad propia',

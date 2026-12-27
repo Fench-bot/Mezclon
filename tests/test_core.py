@@ -37,6 +37,26 @@ for e in X:
     e.status = "listo"
 d.entries[:] = X
 
+# ordenar por mezcla: lo fijo no se mueve, queda el mismo conjunto y la fila sigue la lista
+d4 = new_dj(5)
+Y = list(d4.entries)
+Y[0].status, d4.now = "sonando", Y[0]
+before = set(id(e) for e in Y)
+n = d4.auto_order()
+assert Y[0] is d4.entries[0] and set(id(e) for e in d4.entries) == before and n >= 0
+assert d4.queue == [e for e in d4.entries if e in d4.queue]
+assert d4.auto_order() == 0                                           # ya ordenada: no mueve nada
+assert new_dj(2).auto_order() == 0                                    # con menos de 3 no hace nada
+
+# aprender de vos: lo que salteás seguido pesa en contra
+import mezclon.gusto as gu
+g = gu.Gusto(os.path.join(tempfile.mkdtemp(), "gusto.json"))
+e0 = d4.entries[1]
+assert g.rechazo(e0) == 0.0
+g.sono(e0); g.salto(e0); g.salto(e0); g.salto(e0)
+assert abs(g.rechazo(e0) - 0.75) < 1e-9
+assert gu.Gusto(g.path).rechazo(e0) == 0.75                           # persiste
+
 # silenciar / favorito
 assert d.toggle_mute(E[0]) is True
 for _ in range(20):

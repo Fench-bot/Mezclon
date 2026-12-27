@@ -5,6 +5,7 @@ import random
 import numpy as np
 
 from .analysis import key_cost
+from . import evaluar
 from .ritmo import bpm_at, frac_index, time_of
 from .constants import SR
 from .profiles import CONF_MIN, MOVES
@@ -51,9 +52,21 @@ def move_weights(a, b, prof, ok):
     return w
 
 
+def _contexto(a, b, ta=None):
+    from .ritmo import bpm_at
+    ba = bpm_at(a.beats, a.cue if ta is None else ta)
+    bb = bpm_at(b.beats, b.cue)
+    r = min((ba * m / bb for m in (1.0, 2.0, 0.5)), key=lambda v: abs(v - 1))
+    kc = key_cost(getattr(a, "key", None), getattr(b, "key", None), getattr(a, "key_conf", 0), getattr(b, "key_conf", 0))
+    return evaluar.Memoria.contexto(r, kc)
+
+
 def choose_move(a, b, prof, last, ta=None):
     ok = compat(a, b, prof["limit"], ta=ta)
     w = move_weights(a, b, prof, ok)
+    ctx = _contexto(a, b, ta)
+    mem = evaluar.memoria()
+    w = {m: x * mem.factor(m, ctx) for m, x in w.items()}      # lo aprendido: las técnicas que en casos parecidos salieron mal pesan menos
     opts = list(w.items())
     if last and len(opts) > 1:
         opts = [(m, x) for m, x in opts if m != last] or opts
@@ -199,4 +212,30 @@ def plan_mix(a, b, prof, from_sec, last_move=None):
     pl.mix_src = mix_t * SR
     pl.cue_src = b.cue * SR
     pl.limit = prof["limit"]
+    pl.dphase, pl.quality, pl.eval = 0.0, None, ""
+    if beats and spec["sync"] and spec["ov"] and a.conf >= CONF_MIN and b.conf >= CONF_MIN and compat(a, b, prof["limit"], ta=mix_t):
+        _autoevaluar(pl, a, b, mix_t, move, prof)
     return pl
+
+
+def _autoevaluar(pl, a, b, mix_t, move, prof):
+    """Mide la alineación de ritmo de esta mezcla, corrige el desfase y lo anota. Si el mismo par ya salió mal antes, cambia a mezcla libre."""
+    try:
+        mem = evaluar.memoria()
+        sa, sb = evaluar.sig(a), evaluar.sig(b)
+        prev = mem.par(sa, sb)
+        m = evaluar.medir(a, b, mix_t, nbeats=min(pl.beats, 16))
+        lag, q = evaluar.decidir(m)
+        if m is not None and prev and prev.get("n", 0) >= 2 and abs(prev["lag"] - m["lag"]) > 0.02 and abs(prev["lag"]) >= evaluar.MIN_FIX:
+            lag = prev["lag"] if m["c0"] + 0.04 < m["c1"] else lag      # la medición actual dudosa: se confía en lo aprendido de este par
+        if q is None:
+            return
+        if prev and prev.get("n", 0) >= 2 and prev.get("q", 1.0) < evaluar.MIN_Q and q < evaluar.MIN_Q:
+            pl.eval = "par_malo"                                       # ya salió mal antes y sigue mal: no se fuerza el ritmo
+            pl.move, pl.pre, pl.beats, pl.secs = "free_blend", 0, 0, min(prof["secs"], 10.0)
+            return
+        pl.dphase, pl.quality = float(lag), float(q)
+        pl.eval = "corregida" if lag else ("ok" if q >= evaluar.MIN_Q else "dudosa")
+        mem.anotar(sa, sb, move, _contexto(a, b, mix_t), float(lag), float(q))
+    except Exception:
+        pass

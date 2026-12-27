@@ -355,6 +355,7 @@ def analyze(path, prof, clean=True, cuts=None):
     if len(seg) >= 8:
         seg = (seg - seg.mean(0)) / (seg.std(0) + 1e-6)
     inf.fp = seg.astype(np.float32)
+    inf.onset = o.astype(np.float32)                 # envolvente de ataques: sirve para medir la alineación de las mezclas
     try:
         inf.form = analyze_form(beats, cue_k, fpb, rms, active_start, play_end)
     except Exception:

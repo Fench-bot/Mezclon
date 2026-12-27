@@ -392,7 +392,8 @@ class Engine:
             T.total = 0
             T.end = int(0.15 * Pw) if move == "echo_out" else 256
         T.tf = -int(round(rem))
-        B.pos = pl.cue_src + T.tf * B.rate
+        T.dph = float(getattr(pl, 'dphase', 0.0)) * SR if (ok and spec['sync'] and spec['ov']) else 0.0   # corrección de desfase medida por la autoevaluación
+        B.pos = pl.cue_src + T.tf * B.rate + T.dph
         T.Psrc = period_at(ia.beats, pl.mix_src / SR) * SR
         T.ls = pl.mix_src - pre * T.Psrc
         T.follow = bool(ok and spec["sync"] and spec["ov"])        # B se pega a los beats de A: acompaña su deriva
@@ -410,6 +411,7 @@ class Engine:
         self.last_move = move
         self.trans = T
         self.tele["move"] = MOVES[move]["nombre"]
+        self.tele["eval"] = (getattr(pl, "eval", ""), float(getattr(pl, "dphase", 0.0)), getattr(pl, "quality", None))
         self.tele["move_t"] = time.time()
 
     # -- render (llamado desde el callback de audio)
@@ -462,7 +464,7 @@ class Engine:
                 la, ma, ha = A.bands(sa)
                 if T.follow and T.ov:
                     xa = frac_index(A.t.info.beats, (a_start + np.arange(n) * A.rate) / SR)
-                    ib_ = time_of(B.t.info.beats, T.cue_x + T.mult * (xa - T.mix_x)) * SR
+                    ib_ = time_of(B.t.info.beats, T.cue_x + T.mult * (xa - T.mix_x)) * SR + T.dph
                     d = float(np.median(np.diff(ib_))) if n > 2 else B.rate
                     if abs(d / max(B.rate, 1e-6) - 1) > max(2 * T.limit, 0.08):
                         T.follow = False             # se desviaría demasiado: se sigue a velocidad fija

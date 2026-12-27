@@ -26,6 +26,7 @@ from .media import Cancelled, PlaylistError, apply_cuts, cached_download, decode
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
 from . import aipack
+from .gusto import Gusto
 from .recorder import Recorder
 from .remote import Remote
 from .stats import new_stats
@@ -84,6 +85,7 @@ class DJ:
         self._dl_active = 0
         threading.Thread(target=self._net_watch, daemon=True).start()
         self.genre_sel = "auto"
+        self.gusto = Gusto()          # qué temas dejás sonar y cuáles salteás
         self.smart = True
         self.repeat = True
         self.clean = True
@@ -710,7 +712,7 @@ class DJ:
             if self.harmonic:                    # tonalidad: pesa mucho en géneros melódicos y un poco en el resto
                 kw = 0.25 if (harm and PROFILES[self.entry_genre(e)].get("harm")) else 0.07
                 hc = kw * key_cost(cur_info.key, e.info.key, cur_info.key_conf, e.info.key_conf)
-            c = r + 0.1 * en + hc
+            c = r + 0.1 * en + hc + 0.3 * self.gusto.rechazo(e)      # los que salteás seguido salen menos
             if tgt is not None and len(eng_all) >= 4:     # curva de energía: cuánto se aleja del nivel que toca en este punto del set
                 c += 0.18 * abs(pct(e) - tgt)
             # pedidos de invitados: ventaja, pero solo si el tema se puede mezclar bien y es del género de la fiesta
@@ -755,6 +757,7 @@ class DJ:
                         if ce.vid:
                             self.bib.touch(ce.vid)
                         self.stats["tracks"] += 1
+                        self.gusto.sono(ce)
                         self.stats["requests"] += 1 if ce.guest else 0
                         self.stats_dirty = True
                         if self.sess is not None:
@@ -769,6 +772,11 @@ class DJ:
                     self._move_t = mt
                     if self.sess is not None and self.playing:
                         self.sess.move(eng.last_move)
+                    ev = eng.tele.get("eval")
+                    if ev and ev[0] == "corregida":
+                        self.log(tr("Autoevaluación: corregí un desfase de ritmo de %d ms en esta mezcla") % round(abs(ev[1]) * 1000))
+                    elif ev and ev[0] == "par_malo":
+                        self.log(tr("Autoevaluación: estos dos temas no calzaron antes; mezclo suave, sin forzar el ritmo"))
                 if self.rec.active and self.rec.failed:
                     self.log(tr("La grabación se cortó (¿disco lleno?). Guardé lo que se alcanzó a grabar."))
                     self.stop_recording()
@@ -1050,6 +1058,45 @@ class DJ:
                 self._drop_next_if_other(e)
         return True
 
+    def auto_order(self):
+        """«Ordenar por mezcla»: reacomoda lo que todavía no suena para que cada tema mezcle bien con el anterior
+        (tempo parecido, tonalidad compatible, energía sin saltos bruscos y dejando para el final lo que soles saltear).
+        El que suena y el siguiente no se mueven; lo que todavía no se analizó queda donde está. Devuelve cuántos temas se movieron."""
+        slots = [k for k, e in enumerate(self.entries)
+                 if not self._fixed(e) and not e.removed and e.info is not None and e.status in ("listo", "tocada")]
+        if len(slots) < 3:
+            return 0
+        pool = [self.entries[k] for k in slots]
+        fixed = [e for e in self.entries if self._fixed(e) and e.info is not None]
+        prev = fixed[-1].info if fixed else None
+
+        def cost(a, e):
+            if a is None:
+                return 0.3 * self.gusto.rechazo(e)
+            r = min(abs(e.info.bpm * m - a.bpm) / a.bpm for m in (1.0, 2.0, 0.5))
+            en = abs(e.info.energy - a.energy) / (a.energy + 1e-9)
+            hc = 0.12 * key_cost(a.key, e.info.key, a.key_conf, e.info.key_conf) if self.harmonic else 0.0
+            return r + 0.1 * en + hc + 0.3 * self.gusto.rechazo(e)
+        if prev is None:                                  # sin tema de arranque: se empieza por el de energía más baja
+            first = min(pool, key=lambda e: e.info.energy)
+            order, pool, prev = [first], [e for e in pool if e is not first], first.info
+        else:
+            order = []
+        while pool:
+            nxt = min(pool, key=lambda e: cost(prev, e))
+            order.append(nxt)
+            pool.remove(nxt)
+            prev = nxt.info
+        moved = sum(1 for k, e in zip(slots, order) if self.entries[k] is not e)
+        for k, e in zip(slots, order):
+            self.entries[k] = e
+        for o, x in zip(sorted(x.order for x in self.entries), self.entries):
+            x.order = o
+        self.queue = [e for e in order if not e.muted]
+        if self.queue:
+            self._drop_next_if_other(self.queue[0])
+        return moved
+
     def toggle_fav(self, e):
         if e is not None:
             e.fav = not e.fav
@@ -1079,6 +1126,7 @@ class DJ:
                 return False
             eng.nxt, eng.plan = None, None
         n.status = "listo"
+        self.gusto.salto(n)
         self.log(tr("Salté «%s»; el DJ elige otro") % n.title[:40])
         return True
 
@@ -1086,6 +1134,12 @@ class DJ:
         eng = self.engine
         if self.sess is not None:
             self.sess.skips += 1
+        cu = eng.cur
+        if self.now is not None and cu is not None and eng.trans is None:
+            info = cu.t.info
+            frac = (cu.pos / 44100.0 - info.active_start) / max(info.play_end - info.active_start, 1.0)
+            if frac < 0.5:                       # lo cortaste a la mitad: cuenta como «no me gustó ahora»
+                self.gusto.salto(self.now)
         if eng.nxt is not None and eng.trans is None:
             eng.skip()
         elif eng.cur is not None and eng.trans is None:

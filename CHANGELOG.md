@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.35.0 «Mezclón más inteligente»
+- Autoevaluación de mezclas (`mezclon/evaluar.py`): en cada transición a tempo se mide la correlación entre los ataques de A y los de B (pegados a la grilla de beats) con desfases de hasta ±120 ms; si hay un desfase claro se corrige (`Plan.dphase`, aplicado en `Engine._begin`). Se guarda la envolvente de ataques en `Info.onset`.
+- Memoria de casos (`~/.mezclon/mezclas.json`): por par de temas (desfase promedio y calidad) y por tipo de caso (diferencia de tempo x choque de tonalidad), con la calidad de cada técnica; `choose_move` pondera con eso (0,6 a 1,4). Si un par ya salió mal dos veces y vuelve a salir mal, se mezcla libre sin forzar el ritmo.
+- Aprender de vos (`mezclon/gusto.py`, `~/.mezclon/gusto.json`): cuenta cuándo dejás sonar un tema y cuándo lo salteás (Mezclar ya antes de la mitad, Saltar el próximo); penaliza en `pick` y en el orden automático.
+- «Ordenar por mezcla» (`DJ.auto_order`): orden voraz por tempo, tonalidad y energía; no mueve lo que suena ni el siguiente.
+- Emojis de diálogos reemplazados (ojo de la clave, marcas de la lista, fijadas, estado offline).
+- Pruebas nuevas: test_evaluar; test_core cubre `auto_order` y `Gusto`.
+
 ## 0.34.0 «Tu lista, a tu manera»
 - Cola editable: arrastrar y soltar un tema en la lista cambia su lugar (`DJ.move_entry`); lo anota en la fila, que queda ordenada como la lista. El tema que suena y el siguiente quedan fijos y nada se cuela antes de ellos. Con orden por columna o filtro activos no se arrastra (avisa).
 - Compartir listas por código (`mezclon/compartir.py`): `MEZCLON1:` + JSON comprimido con nombre, descripción, orden, id y título de cada tema y miniatura de la portada propia. Importar desde el buscador de arriba (pegar el código) o desde ＋ Agregar música > Lista compartida. Se valida todo lo que llega (tamaños máximos, ids de YouTube, JPEG real, protección contra «bombas» de compresión).
