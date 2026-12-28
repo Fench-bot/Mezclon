@@ -2,6 +2,7 @@
 import json
 import os
 import threading
+import time
 
 from .config import DATA_DIR
 
@@ -27,10 +28,11 @@ class Listas:
 
     @staticmethod
     def _clean(m):
-        return {"desc": str(m.get("desc") or "")[:300], "cover": str(m.get("cover") or "")[:400], "pin": bool(m.get("pin"))}
+        return {"desc": str(m.get("desc") or "")[:300], "cover": str(m.get("cover") or "")[:400], "pin": bool(m.get("pin")),
+                "last": float(m.get("last") or 0) if isinstance(m.get("last"), (int, float)) else 0.0}
 
     def info(self, name):
-        return dict(self.meta.get(name) or {"desc": "", "cover": "", "pin": False})
+        return dict(self.meta.get(name) or {"desc": "", "cover": "", "pin": False, "last": 0.0})
 
     def set_meta(self, name, **kw):
         with self._lock:
@@ -38,6 +40,35 @@ class Listas:
             m.update({k: v for k, v in kw.items() if k in m})
             self.meta[name] = self._clean(m)
         self.save()
+
+    def touch(self, name):
+        """Anota que esta lista se escuchó ahora (para «escuchadas recientemente»)."""
+        if name in self.items:
+            self.set_meta(name, last=time.time())
+
+    def recent(self, name):
+        return float((self.meta.get(name) or {}).get("last") or 0)
+
+    def recientes(self, n=8):
+        """Las listas escuchadas hace poco, de la más reciente a la más vieja (solo las que se escucharon alguna vez)."""
+        r = [(self.recent(k), k) for k in self.items if self.recent(k) > 0]
+        return [k for _, k in sorted(r, reverse=True)[:n]]
+
+    def append(self, name, vids):
+        """Suma temas al final de una lista (la crea si no existe). Devuelve cuántos eran nuevos en ella."""
+        name = " ".join(str(name).split())[:60]
+        if not name:
+            return 0
+        with self._lock:
+            cur = self.items.setdefault(name, [])
+            have, n = set(cur), 0
+            for v in vids:
+                if isinstance(v, str) and v and v not in have:
+                    cur.append(v)
+                    have.add(v)
+                    n += 1
+        self.save()
+        return n
 
     def rename(self, old, new):
         new = " ".join(str(new).split())[:60]
@@ -62,7 +93,7 @@ class Listas:
                 n, i = "%s (copia %d)" % (name, i), i + 1
             self.items[n] = list(self.items[name])
             if name in self.meta:
-                self.meta[n] = dict(self.meta[name], pin=False)
+                self.meta[n] = dict(self.meta[name], pin=False, last=0.0)
         self.save()
         return n
 

@@ -59,7 +59,7 @@ def ml(self, n=0):
 
 tk.Tk.mainloop = ml
 run_gui()
-assert seen["tabs"] == ["Listas", "Canciones", "Buscar en YouTube"], seen["tabs"]
+assert seen["tabs"] == ["Listas", "Buscar en YouTube"], seen["tabs"]
 assert not any("Listas" == t.strip(" 🎵") for t in seen["labels"] if t.startswith(("🎵", "="))), "Listas ya no va en el menú"
 assert any("Agregar música" in t for t in seen["labels"])
 print("OK arranque de la ventana")

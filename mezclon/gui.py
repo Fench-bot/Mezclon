@@ -543,12 +543,6 @@ def run_gui():
     libcol.pack(side="right")
     libnew = tk.Label(libhdr, image=ic("agregar", DIM, 16), bg=PANEL, cursor="hand2")
     libnew.pack(side="right", padx=6)
-    libchips = tk.Frame(side, bg=PANEL)
-    libchips.pack(fill="x", padx=12, pady=(8, 4))
-    chipw = {}
-    for k_, t_ in (("lists", tr("Listas")), ("songs", tr("Canciones"))):
-        chipw[k_] = tk.Label(libchips, text=t_, bg=T("#232a3a"), fg=TXT, padx=10, pady=2, cursor="hand2")
-        chipw[k_].pack(side="left", padx=(0, 6))
     libtools = tk.Frame(side, bg=PANEL)
     libtools.pack(fill="x", padx=12, pady=(2, 4))
     libq = tk.Entry(libtools, textvariable=slib["q"], width=9, bg=T("#232a3a"), fg=TXT, insertbackground=TXT, relief="flat", highlightthickness=0)
@@ -633,6 +627,52 @@ def run_gui():
             g = guess_genre(os.path.basename(os.path.normpath(d)))
             dj.log(dj._summary(n, sk) + (tr(" · género: %s") % genre_label(g) if g else ""))
 
+    def ask_list(parent, question, preset=None):
+        """Pregunta a qué lista va lo que se agrega: una existente o una nueva. Devuelve el nombre o None si cancela."""
+        names = dj.listas.names()
+        res = {"v": None}
+        d = tk.Toplevel(parent)
+        d.title(tr("Elegí una lista"))
+        d.configure(bg=BG)
+        d.transient(parent)
+        f = ttk.Frame(d, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=question, wraplength=380, justify="left").pack(anchor="w")
+        pick = tk.StringVar(value=preset if preset in names else (names[0] if names else ""))
+        new = tk.StringVar()
+        cb = None
+        if names:
+            cb = ttk.Combobox(f, textvariable=pick, values=names, state="readonly", width=38)
+            cb.pack(anchor="w", pady=(8, 4))
+        ttk.Label(f, text=tr("O creá una nueva:") if names else tr("Nombre de la lista nueva:"), foreground=DESC).pack(anchor="w", pady=(6, 0))
+        ne = ttk.Entry(f, textvariable=new, width=40)
+        ne.pack(anchor="w", pady=(2, 8))
+        (ne if not names else cb).focus_set()
+
+        def ok(ev=None):
+            n = " ".join(new.get().split())[:60] or pick.get()
+            if not n:
+                return
+            res["v"] = n
+            d.destroy()
+        r = ttk.Frame(f)
+        r.pack(fill="x")
+        ttk.Button(r, text=tr("Aceptar"), style="Accent.TButton", command=ok).pack(side="left")
+        ttk.Button(r, text=tr("Cancelar"), command=d.destroy).pack(side="right")
+        d.bind("<Return>", ok)
+        d.bind("<Escape>", lambda e: d.destroy())
+        d.update_idletasks()
+        d.geometry("+%d+%d" % (parent.winfo_rootx() + 60, parent.winfo_rooty() + 60))
+        try:
+            d.grab_set()
+        except Exception:
+            pass
+        parent.wait_window(d)
+        if res["v"]:
+            dj.listas.append(res["v"], [])         # si es nueva, queda creada aunque los temas lleguen de a poco
+            side_refresh()
+        return res["v"]
+
     def add_url():
         """Ventana para pegar uno o varios links (videos y/o playlists), uno por línea."""
         w = tk.Toplevel(root)
@@ -659,8 +699,11 @@ def run_gui():
             if len(urls) == 1 and playlist_kind(urls[0]) == "video_in_list":
                 whole = messagebox.askyesno(tr("Playlist"), tr("Ese video está dentro de una playlist.\n\n"
                                             "¿Querés agregar TODA la playlist?\n(No = solo ese video)"), parent=w)
+            name = ask_list(w, tr("¿A qué lista van estos temas?"), lsel["name"])
+            if not name:
+                return
             w.destroy()
-            dj.add_links(u, whole)
+            dj.add_links(u, whole, to_list=name)
         ttk.Button(row, text=tr("Agregar"), style="Accent.TButton", command=go).pack(side="left")
         ttk.Button(row, text=tr("Cancelar"), command=w.destroy).pack(side="right")
         w.bind("<Control-Return>", lambda ev: go())
@@ -2599,7 +2642,9 @@ def run_gui():
     root.after(400, cov_pump)
 
     libpage = ttk.Frame(root)
-    libnb = ttk.Notebook(libpage)                                       # Biblioteca: Listas · Canciones · YouTube, todo en un solo lugar
+    st.layout("Plain.TNotebook.Tab", [])                                # sin pestañas a la vista: Biblioteca (listas) y Buscar tienen su lugar en el menú lateral
+    st.configure("Plain.TNotebook", tabmargins=0, borderwidth=0)
+    libnb = ttk.Notebook(libpage, style="Plain.TNotebook")
     libnb.pack(fill="both", expand=True)
     libapi = {"built": False, "nb": libnb, "search": None, "fill": None}
 
@@ -2608,89 +2653,8 @@ def run_gui():
         w = libpage
         st.configure("Cov.Treeview", rowheight=58)
         nb = libnb
-        tab1, tab2 = ttk.Frame(nb), ttk.Frame(nb)
-        nb.add(tab1, text=tr("Canciones"))
+        tab2 = ttk.Frame(nb)
         nb.add(tab2, text=tr("Buscar en YouTube"))
-        bar = ttk.Frame(tab1, padding=8)
-        bar.pack(fill="x")
-        q = tk.StringVar()
-        ttk.Label(bar, text=tr("Buscar:")).pack(side="left")
-        ent = ttk.Entry(bar, textvariable=q, width=30)
-        ent.pack(side="left", padx=6)
-        info = ttk.Label(bar, text="", foreground=DESC)
-        info.pack(side="right")
-        fr = ttk.Frame(tab1, padding=(8, 0))
-        fr.pack(fill="both", expand=True)
-        cols = (("t", tr("Título"), 340), ("b", "BPM", 60), ("k", tr("Tono"), 55), ("s", tr("Estado"), 120), ("p", tr("Veces"), 55))
-        tv = ttk.Treeview(fr, columns=[c[0] for c in cols], show="tree headings", selectmode="extended", style="Cov.Treeview")
-        tv.heading("#0", text="")
-        tv.column("#0", width=112, stretch=False)
-        for k, txt, wd in cols:
-            tv.heading(k, text=txt)
-            tv.column(k, width=wd, anchor="w" if k == "t" else "center", stretch=(k == "t"))
-        sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
-        tv.configure(yscrollcommand=sb.set)
-        tv.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-        empty = ttk.Label(tab1, text=tr("Todavía no hay nada acá. Cada link o playlist de YouTube que agregues queda guardado en esta biblioteca."),
-                          foreground=DESC, wraplength=560, justify="center")
-
-        def state(it):
-            has = dj.bib.cached_path(it["id"]) is not None
-            if it.get("pin"):
-                return iconos.strip(tr("📌 Offline") if has else tr("📌 Bajando…"))
-            return iconos.strip(tr("💾 En caché") if has else tr("☁ Solo link"))
-
-        def fill(*_):
-            sel = set(tv.selection())
-            tv.delete(*tv.get_children())
-            rows = dj.bib.listing(q.get())
-            for it in rows:
-                img = cover(it["id"])
-                tv.insert("", "end", iid=it["id"], values=(it["title"], int(round(it["bpm"])) if it.get("bpm") else "–", it.get("key") or "–", state(it), it.get("plays", 0)),
-                          **({"image": img} if img else {}))
-            want_covers([it["id"] for it in rows[:60]])
-            tv.selection_set([i for i in sel if tv.exists(i)])
-            n = len(dj.bib.items)
-            info.config(text=tr("%d temas · caché %s") % (n, human(dj.bib.cache_bytes())))
-            if n == 0:
-                empty.place(relx=0.5, rely=0.5, anchor="center")
-            else:
-                empty.place_forget()
-
-        def chosen():
-            return list(tv.selection())
-
-        def to_queue():
-            ids = chosen()
-            if not ids:
-                return messagebox.showinfo(tr("Biblioteca"), tr("Elegí uno o más temas."), parent=w)
-            n = dj.bib_add(ids)
-            dj.log(tr("Biblioteca: agregué %d temas a la lista") % n)
-
-        def pin(on):
-            ids = chosen()
-            if not ids:
-                return messagebox.showinfo(tr("Biblioteca"), tr("Elegí uno o más temas."), parent=w)
-            dj.bib.set_pin(ids, on)
-            if on:
-                dj.prefetch_pinned()
-            fill()
-
-        def forget():
-            ids = chosen()
-            if ids and messagebox.askyesno(tr("Biblioteca"), tr("¿Sacar %d temas de la biblioteca? No se borra nada de tu compu.") % len(ids), parent=w):
-                dj.bib.remove(ids)
-                fill()
-        bb = ttk.Frame(tab1, padding=8)
-        bb.pack(fill="x")
-        ttk.Button(bb, text=tr("Agregar a la lista"), style="Accent.TButton", command=to_queue).pack(side="left", padx=2)
-        ibtn(bb, "pin", tr("📌 Guardar offline"), command=lambda: pin(True)).pack(side="left", padx=2)
-        ttk.Button(bb, text=tr("Quitar offline"), command=lambda: pin(False)).pack(side="left", padx=2)
-        ttk.Button(bb, text=tr("Sacar de la biblioteca"), command=forget).pack(side="left", padx=2)
-        tv.bind("<Double-1>", lambda e: to_queue())
-        q.trace_add("write", fill)
-
         # ---- pestaña «Buscar en YouTube»: resultados con portada, duración y canal
         sq = tk.StringVar()
         sbar = ttk.Frame(tab2, padding=8)
@@ -2786,46 +2750,39 @@ def run_gui():
         def refresh_status():
             for vid in stv.get_children():
                 stv.set(vid, "s", where(vid))
-            fill()
 
-        def s_to_queue():
+        def s_to_list(play):
             ids = picked()
+            if not ids:
+                return
+            name = ask_list(w, tr("¿A qué lista van estos %d temas?") % len(ids), lsel["name"])
+            if not name:
+                return
             for vid in ids:
                 dj.bib.upsert(vid, res_by_id[vid]["title"], dur=res_by_id[vid]["dur"] or None)
-                dj.add_url(bib_url(vid), whole=False)
-            if ids:
-                dj.log(tr("Biblioteca: agregué %d temas a la lista") % len(ids))
-                refresh_status()
-
-        def s_to_lib():
-            ids = picked()
-            for vid in ids:
-                dj.bib.upsert(vid, res_by_id[vid]["title"], dur=res_by_id[vid]["dur"] or None)
-            if ids:
-                smsg.config(text=tr("%d guardados en la biblioteca") % len(ids))
-                refresh_status()
+            dj.listas.append(name, ids)
+            if play:
+                dj.bib_add(ids)
+            dj.log(tr("Agregué %d temas a la lista «%s»") % (len(ids), name))
+            smsg.config(text=tr("%d temas en «%s»") % (len(ids), name))
+            side_refresh()
+            refresh_status()
         sb2 = ttk.Frame(tab2, padding=8)
-        sb2.pack(fill="x")
-        ttk.Button(sb2, text=tr("Agregar a la lista"), style="Accent.TButton", command=s_to_queue).pack(side="left", padx=2)
-        ttk.Button(sb2, text=tr("Solo a la biblioteca"), command=s_to_lib).pack(side="left", padx=2)
+        sb2.pack(side="bottom", fill="x", before=sfr)       # anclados abajo: nunca quedan tapados por la lista de resultados
+        ttk.Button(sb2, text=tr("Agregar a una lista"), style="Accent.TButton", command=lambda: s_to_list(False)).pack(side="left", padx=2)
+        ttk.Button(sb2, text=tr("Agregar a una lista y a Sonando"), command=lambda: s_to_list(True)).pack(side="left", padx=2)
         gob.config(command=do_search)
         sent.bind("<Return>", do_search)
-        stv.bind("<Double-1>", lambda e: s_to_queue())
+        stv.bind("<Double-1>", lambda e: s_to_list(True))
         w.after(120, pump)
 
-        def tick():
-            if w.winfo_exists():
-                fill()
-                w.after(4000, tick)
-        fill()
-        w.after(4000, tick)
-        nb.bind("<<NotebookTabChanged>>", lambda e: (sent if nb.index("current") == 2 else ent if nb.index("current") == 1 else nb).focus_set())
+        nb.bind("<<NotebookTabChanged>>", lambda e: sent.focus_set() if nb.index("current") == 1 else None)
 
         def search_for(text):
-            nb.select(2)
+            nb.select(1)
             sq.set(text)
             do_search()
-        libapi.update(built=True, nb=nb, search=search_for, fill=fill, ent=ent, sent=sent)
+        libapi.update(built=True, nb=nb, search=search_for, fill=lambda: None, ent=sent, sent=sent)
 
     def show_about():
         """Pantalla «Acerca de»: quién lo hizo, versión y licencia."""
@@ -2987,41 +2944,27 @@ def run_gui():
             c.destroy()
         col = slib["col"]
         q = slib["q"].get().strip().lower()
-        sortn = (["A–Z", tr("Más temas")] if slib["chip"] == "lists" else [tr("Reciente"), "A–Z", "BPM"])
+        sortn = [tr("Reciente"), "A–Z", tr("Más temas")]
         slib["sort"] %= len(sortn)
         libsort.config(text=sortn[slib["sort"]] + " ⇅")
         libview.config(image=ic("lista" if slib["view"] == "grid" else "cuadricula", DIM, 16))
-        for k_, w_ in chipw.items():
-            w_.config(bg=ACC if slib["chip"] == k_ else T("#232a3a"), fg=T("#06222a") if slib["chip"] == k_ else TXT)
         items = []                            # (clave, título, subtítulo, imagen, vid a bajar, comando, menú)
-        if slib["chip"] == "lists":
-            names = [n for n in dj.listas.names() if q in n.lower()]
-            if slib["sort"] == 1:
-                names.sort(key=lambda n: -len(dj.listas.get(n)))
-            size = GCOV if slib["view"] == "grid" else LCOV
-            for n in names:
-                img, v = list_cover(n, size if not col else LCOV)
-                pin = "▪ " if dj.listas.info(n).get("pin") else ""
-                items.append((n, pin + n, tr("Lista · %d temas") % len(dj.listas.get(n)), img, v,
-                              lambda n=n: open_list(n), lambda e, n=n: list_menu(n, e)))
-        else:
-            its = [i for i in dj.bib.items.values() if q in i["title"].lower()]
-            if slib["sort"] == 0:
-                its.sort(key=lambda i: -(i.get("last") or 0))
-            elif slib["sort"] == 1:
-                its.sort(key=lambda i: i["title"].lower())
-            else:
-                its.sort(key=lambda i: i.get("bpm") or 9999)
-            for i in its[:80]:
-                sub = ("%d BPM · %s" % (round(i["bpm"]), i.get("key") or "–")) if i.get("bpm") else tr("sin analizar")
-                items.append((i["id"], i["title"], sub, cover(i["id"], LCOV), i["id"],
-                              lambda v=i["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)),
-                              lambda e, v=i["id"]: song_menu(v, e)))
-        want_covers([it[4] for it in items if it[4]], LCOV if (col or slib["view"] == "list" or slib["chip"] == "songs") else GCOV)
+        names = [n for n in dj.listas.names() if q in n.lower()]
+        if slib["sort"] == 0:
+            names.sort(key=lambda n: -dj.listas.recent(n))      # las que escuchaste hace poco, primero
+        elif slib["sort"] == 2:
+            names.sort(key=lambda n: -len(dj.listas.get(n)))
+        size = GCOV if slib["view"] == "grid" else LCOV
+        for n in names:
+            img, v = list_cover(n, size if not col else LCOV)
+            pin = "▪ " if dj.listas.info(n).get("pin") else ""
+            items.append((n, pin + n, tr("Lista · %d temas") % len(dj.listas.get(n)), img, v,
+                          lambda n=n: open_list(n), lambda e, n=n: list_menu(n, e)))
+        want_covers([it[4] for it in items if it[4]], LCOV if (col or slib["view"] == "list") else GCOV)
         if not items:
             tk.Label(sidelists, text=tr("Todavía no hay nada acá.") if not q else tr("Sin resultados."), fg=DIM, bg=PANEL, wraplength=200,
                      justify="left", padx=10, pady=10).pack(anchor="w")
-        grid = slib["view"] == "grid" and slib["chip"] == "lists" and not col
+        grid = slib["view"] == "grid" and not col
         for n_, (key, ttl, sub, img, v, cmd, menu) in enumerate(items):
             if grid:
                 f = tk.Frame(sidelists, bg=PANEL, cursor="hand2")
@@ -3056,11 +2999,9 @@ def run_gui():
         libcol.config(text="»" if col else "«")
         if col:
             libtitle.pack_forget()
-            libchips.pack_forget()
             libtools.pack_forget()
         else:
             libtitle.pack(side="left", before=libcol)
-            libchips.pack(fill="x", padx=12, pady=(8, 4), before=libwrap)
             libtools.pack(fill="x", padx=12, pady=(2, 4), before=libwrap)
         sidelogo.config(text="M" if col else "MEZCLÓN", padx=22 if col else 18)
         for k_, lb in navbtn.items():
@@ -3069,11 +3010,6 @@ def run_gui():
                 nav_paint(k_)
         side_refresh()
 
-    def lib_chip(k_):
-        slib["chip"], slib["sort"] = k_, 0
-        side_refresh()
-    for k_, w_ in chipw.items():
-        w_.bind("<Button-1>", lambda e, k_=k_: lib_chip(k_))
     libcol.bind("<Button-1>", lambda e: side_collapse())
     libsort.bind("<Button-1>", lambda e: (slib.__setitem__("sort", slib["sort"] + 1), side_refresh()))
     libview.bind("<Button-1>", lambda e: (slib.__setitem__("view", "list" if slib["view"] == "grid" else "grid"), side_refresh()))
@@ -3099,11 +3035,11 @@ def run_gui():
         navico["cfg"] = "atras" if name == "cfg" else "config"
         pages[name].pack(fill="both", expand=True, padx=10, pady=4)
         if name in ("bib", "search", "lists"):
-            libapi["nb"].select({"lists": 0, "bib": 1, "search": 2}[name])
+            libapi["nb"].select({"lists": 0, "bib": 0, "search": 1}[name])
             libapi["fill"]()
         elif name == "home":
             refresh_home()
-        if name == "lists":
+        if name in ("lists", "bib"):
             refresh_lists()
         for k in navbtn:
             nav_paint(k)
@@ -3159,27 +3095,28 @@ def run_gui():
         greet.config(text=tr("Buenos días") if 5 <= h < 13 else tr("Buenas tardes") if 13 <= h < 20 else tr("Buenas noches"))
         for c in hbody.winfo_children():
             c.destroy()
-        ttk.Label(hbody, text=tr("Tus listas"), font=fh2, foreground=ACC).pack(anchor="w", pady=(6, 4))
+        ttk.Label(hbody, text=tr("Escuchadas recientemente"), font=fh2, foreground=ACC).pack(anchor="w", pady=(6, 4))
         row = ttk.Frame(hbody)
         row.pack(fill="x")
         names = dj.listas.names()
+        rec = dj.listas.recientes(5)
         if not names:
-            ttk.Label(row, text=tr("Todavía no tenés listas. En Biblioteca > Listas podés guardar lo que hay en la cola de Sonando."), foreground=DESC).pack(anchor="w")
-        want_covers([list_cover(n, TILE)[1] for n in names[:5] if list_cover(n, TILE)[1]], TILE)
-        for n in names[:5]:
-            img_, v0 = list_cover(n, TILE)
-            tile(row, ("▪ " if dj.listas.info(n).get("pin") else "") + n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0,
-                 play=lambda n=n: play_list(n), menu=lambda e, n=n: list_menu(n, e), cvimg=img_)
-        ttk.Label(hbody, text=tr("Escuchado hace poco"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 4))
-        row = ttk.Frame(hbody)
-        row.pack(fill="x")
-        recent = sorted((i for i in dj.bib.items.values() if i.get("last")), key=lambda i: -i["last"])[:5]
-        if not recent:
-            ttk.Label(row, text=tr("Cuando escuches algo, aparece acá. Tocá un tema para sumarlo a la lista."), foreground=DESC).pack(anchor="w")
-        want_covers([it["id"] for it in recent], TILE)
-        for it in recent:
-            tile(row, it["title"][:40], tr("tocá para sumar"), lambda v=it["id"]: (dj.bib_add([v]), dj.log(tr("Biblioteca: agregué %d temas a la lista") % 1)), it["id"],
-                 play=lambda v=it["id"]: (dj.bib_add([v]), None if dj.playing else dj.play()), menu=lambda e, v=it["id"]: song_menu(v, e))
+            ttk.Label(row, text=tr("Todavía no tenés listas. Con ＋ Agregar música armás la primera."), foreground=DESC).pack(anchor="w")
+        elif not rec:
+            ttk.Label(row, text=tr("Cuando escuches una lista, aparece acá."), foreground=DESC).pack(anchor="w")
+
+        def tiles_for(lst):
+            want_covers([list_cover(n, TILE)[1] for n in lst if list_cover(n, TILE)[1]], TILE)
+            for n in lst:
+                img_, v0 = list_cover(n, TILE)
+                tile(row, ("▪ " if dj.listas.info(n).get("pin") else "") + n, tr("%d temas") % len(dj.listas.get(n)), lambda n=n: open_list(n), v0,
+                     play=lambda n=n: play_list(n), menu=lambda e, n=n: list_menu(n, e), cvimg=img_)
+        tiles_for(rec)
+        if names:
+            ttk.Label(hbody, text=tr("Tus listas"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 4))
+            row = ttk.Frame(hbody)
+            row.pack(fill="x")
+            tiles_for(sorted(names, key=lambda n: not dj.listas.info(n).get("pin"))[:5])
         ttk.Label(hbody, text=tr("Mejor para mezclar ahora"), font=fh2, foreground=ACC).pack(anchor="w", pady=(14, 2))
         cur = dj.now.info if (dj.now is not None and dj.now.info is not None) else None
         if cur is None:
@@ -3242,7 +3179,7 @@ def run_gui():
     lnames.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
     lkeys = []
     st.configure("Cov.Treeview", rowheight=58)
-    ltv = ttk.Treeview(lbody, columns=("t", "b", "k"), show="tree headings", selectmode="extended", style="Cov.Treeview")
+    ltv = ttk.Treeview(lbody, columns=("t", "b", "k"), show="tree headings", selectmode="extended", style="Cov.Treeview", height=3)
     ltv.heading("#0", text="")
     ltv.column("#0", width=112, stretch=False)
     for k, txt, wd in (("t", tr("Título"), 420), ("b", "BPM", 60), ("k", tr("Tono"), 55)):
@@ -3250,7 +3187,7 @@ def run_gui():
         ltv.column(k, width=wd, anchor="w" if k == "t" else "center", stretch=(k == "t"))
     ltv.grid(row=0, column=1, sticky="nsew")
     lbtn = ttk.Frame(listsf)
-    lbtn.pack(fill="x")
+    lbtn.pack(side="bottom", fill="x", before=lbody)       # los botones se anclan abajo: la lista cede lugar, nunca los tapa
 
     def refresh_lists(select=None):
         names = dj.listas.names()
@@ -3306,6 +3243,7 @@ def run_gui():
         if not vids:
             return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
         n = dj.bib_add(vids)
+        dj.listas.touch(lsel["name"])
         dj.log(tr("Biblioteca: agregué %d temas a la lista") % n)
 
     def drop_tracks():
@@ -3320,12 +3258,12 @@ def run_gui():
             lsel["name"] = None
             refresh_lists()
     lnames.bind("<<ListboxSelect>>", show_list)
-    ibtn(lbtn, "guardar", tr("💾 Guardar la lista actual como…"), style="Accent.TButton", command=save_current).pack(side="left", padx=2)
-    ttk.Button(lbtn, text=tr("Cargar a la lista"), command=load_list).pack(side="left", padx=2)
-    ttk.Button(lbtn, text=tr("Sacar tema"), command=drop_tracks).pack(side="left", padx=2)
-    ttk.Button(lbtn, text=tr("Borrar lista"), command=del_list).pack(side="left", padx=2)
-    ibtn(lbtn, "lapiz", tr("✎ Editar detalles"), command=lambda: edit_list(lsel["name"])).pack(side="left", padx=(12, 2))
-    ibtn(lbtn, "pin", tr("📌 Fijar / soltar"), command=lambda: toggle_pin(lsel["name"])).pack(side="left", padx=2)
+    ibtn(lbtn, "guardar", tr("💾 Guardar la lista actual como…"), style="Accent.TButton", command=save_current).pack(side="left", padx=1)
+    ttk.Button(lbtn, text=tr("Cargar a la lista"), command=load_list).pack(side="left", padx=1)
+    ttk.Button(lbtn, text=tr("Sacar tema"), command=drop_tracks).pack(side="left", padx=1)
+    ttk.Button(lbtn, text=tr("Borrar lista"), command=del_list).pack(side="left", padx=1)
+    ibtn(lbtn, "lapiz", tr("✎ Editar detalles"), command=lambda: edit_list(lsel["name"])).pack(side="left", padx=(6, 1))
+    ibtn(lbtn, "pin", tr("📌 Fijar / soltar"), command=lambda: toggle_pin(lsel["name"])).pack(side="left", padx=1)
 
     def new_list():
         name = simpledialog.askstring(tr("Listas"), tr("Nombre de la lista:"), parent=root)
@@ -3339,6 +3277,7 @@ def run_gui():
         if not vids:
             return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
         n = dj.bib_add(vids)
+        dj.listas.touch(name)
         dj.log(tr("Biblioteca: agregué %d temas a la lista") % n)
         if not dj.playing:
             dj.play()

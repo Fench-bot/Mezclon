@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.36.0 «Solo listas»
+- Biblioteca: se quita la pestaña «Canciones» y el chip «Canciones» de la barra lateral; queda solo Listas. «Buscar en YouTube» pasa a la pantalla Buscar del menú lateral (el Notebook interno ya no muestra pestañas).
+- Arreglo: los botones de la parte de abajo de Listas y de Buscar quedaban fuera de pantalla cuando la ventana era baja (la tabla con filas de 58 px pedía más alto del que había). Ahora se empaquetan primero, anclados abajo.
+- Agregar link o playlist y «Agregar a una lista» de la búsqueda preguntan siempre a qué lista van (`ask_list`); los temas de YouTube quedan guardados en la lista elegida (`DJ.add_links(..., to_list)`, `Listas.append`). Los archivos de la compu siguen yendo a Sonando porque las listas guardan solo temas de YouTube.
+- Inicio: «Escuchadas recientemente» pasa a ser de listas (`Listas.touch/recientes`, campo `last` en `listas.json`) y «Tus listas» ordena las fijadas primero.
+- La barra lateral ordena las listas por «Reciente» (más escuchadas hace poco primero), A–Z o «Más temas».
+- Pruebas: test_agregar_lista (nueva), test_listas_meta (recientes/append), test_arranque_gui actualizado.
+
 ## 0.35.0 «Mezclón más inteligente»
 - Autoevaluación de mezclas (`mezclon/evaluar.py`): en cada transición a tempo se mide la correlación entre los ataques de A y los de B (pegados a la grilla de beats) con desfases de hasta ±120 ms; si hay un desfase claro se corrige (`Plan.dphase`, aplicado en `Engine._begin`). Se guarda la envolvente de ataques en `Info.onset`.
 - Memoria de casos (`~/.mezclon/mezclas.json`): por par de temas (desfase promedio y calidad) y por tipo de caso (diferencia de tempo x choque de tonalidad), con la calidad de cada técnica; `choose_move` pondera con eso (0,6 a 1,4). Si un par ya salió mal dos veces y vuelve a salir mal, se mezcla libre sin forzar el ritmo.

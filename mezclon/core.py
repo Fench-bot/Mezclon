@@ -274,18 +274,18 @@ class DJ:
                 self._prefetching = False
         threading.Thread(target=work, daemon=True).start()
 
-    def add_url(self, url, whole=None, hint=None):
+    def add_url(self, url, whole=None, hint=None, to_list=None):
         """Video suelto o playlist. whole=True/False decide qué hacer con un video que viene dentro de una playlist."""
         url = url.strip()
         kind = playlist_kind(url)
         if whole is None:
             whole = kind == "playlist"
         if kind and whole:
-            threading.Thread(target=self._add_playlist, args=(url, hint), daemon=True).start()
-        elif not self._add(Entry(url, url, hint or guess_genre(url), is_url=True)):
+            threading.Thread(target=self._add_playlist, args=(url, hint, to_list), daemon=True).start()
+        elif not self._add(Entry(url, url, hint or guess_genre(url), is_url=True), to_list):
             self.log(tr("Ese video ya está en la lista, lo omito"))
 
-    def add_links(self, text, whole=None):
+    def add_links(self, text, whole=None, to_list=None):
         """Uno o varios links pegados juntos (separados por líneas o espacios): videos sueltos y/o playlists. Devuelve cuántos links había."""
         urls = []
         for u in (URL_RE.findall(text or "") or ([text.strip()] if (text or "").strip() else [])):
@@ -293,10 +293,10 @@ class DJ:
             if u not in urls:
                 urls.append(u)
         if len(urls) == 1:
-            self.add_url(urls[0], whole)
+            self.add_url(urls[0], whole, to_list=to_list)
         else:
             for u in urls:
-                self.add_url(u, playlist_kind(u) == "playlist")      # un video que viene dentro de una playlist entra solo, sin la lista
+                self.add_url(u, playlist_kind(u) == "playlist", to_list=to_list)      # un video que viene dentro de una playlist entra solo, sin la lista
         return len(urls)
 
     PLAYLIST_HELP = {
@@ -313,7 +313,7 @@ class DJ:
         "other": "No pude leer la playlist.\n\nDetalle: %s\n\nSi pasa seguido, actualizá las librerías (Configuración > General > Buscar ahora): YouTube cambia seguido.",
     }
 
-    def _add_playlist(self, url, hint=None):
+    def _add_playlist(self, url, hint=None, to_list=None):
         try:
             self.log(tr("Leyendo la playlist de YouTube..."))
             title, items, hidden = expand_playlist(url)
@@ -333,7 +333,7 @@ class DJ:
         g = hint or guess_genre(title)
         added, skipped = 0, []
         for u, t in items:
-            if self._add(Entry(u, t, g or guess_genre(t), is_url=True)):
+            if self._add(Entry(u, t, g or guess_genre(t), is_url=True), to_list):
                 added += 1
             else:
                 skipped.append(t)
@@ -395,8 +395,14 @@ class DJ:
                     new += self._note_dup(a, b, "suenan igual")
         return new
 
-    def _add(self, e):
-        """Agrega a la lista salvo que ya esté. Devuelve False si es repetida (se omite)."""
+    def _add(self, e, to_list=None):
+        """Agrega a la lista salvo que ya esté. Devuelve False si es repetida (se omite).
+        Con `to_list`, el tema de YouTube además queda guardado en esa lista de la biblioteca (aunque ya estuviera en la cola)."""
+        if to_list and e.is_url:
+            v = video_id(e.src)
+            if v:
+                self.bib.upsert(v, e.title)
+                self.listas.append(to_list, [v])
         with self._add_lock:
             if self._dup_of(e) is not None:
                 return False

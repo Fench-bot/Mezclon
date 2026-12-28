@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.36.0': ('Solo listas',
+        'La Biblioteca ahora es solo de listas, y los botones ya no se esconden.\n\n- se fue la pestaña «Canciones»: lo individual se maneja desde las listas, y la cola de Sonando conserva sus botones (eliminar, guardar, ordenar por mezcla)\n- los botones de abajo de la Biblioteca y de Buscar quedan siempre a la vista, sea cual sea el tamaño de la ventana\n- Buscar en YouTube pasó al menú Buscar\n- al agregar links o resultados de búsqueda, Mezclón pregunta a qué lista van (o crea una nueva)\n- Inicio muestra tus listas escuchadas recientemente'),
     '0.35.0': ('Mezclón más inteligente',
         'El DJ ahora revisa sus propias mezclas y aprende.\n\n- autoevaluación del ritmo: antes de cada mezcla a tempo mide si los golpes de los dos temas calzan y corrige el desfase\n- memoria de casos: guarda cómo le fue con cada par de temas y con cada técnica, y la próxima vez que se repite el caso elige mejor (si dos temas no calzaron, los mezcla suave sin forzar el ritmo)\n- aprende de vos: los temas que salteás seguido salen menos\n- botón «Ordenar por mezcla»: reacomoda lo que falta para que cada tema mezcle bien con el anterior (tempo, tonalidad y energía)\n- menos emojis en los diálogos'),
     '0.34.0': ('Tu lista, a tu manera',

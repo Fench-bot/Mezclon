@@ -89,7 +89,7 @@ net.set_cookies("chrome"); assert net.cookie_problem() == ""                    
 FakeYDL.FAIL_COOKIES = False; net.set_cookies("")
 
 # --- DJ: avisos en ventana y resumen
-d = core.DJ(); d._add = lambda e: True
+d = core.DJ(); d._add = lambda e, to_list=None: True
 CALLS.clear(); BEHAVIOR.clear(); BEHAVIOR[PL] = RuntimeError("ERROR: This playlist is private")
 d._add_playlist(PL)
 assert len(d.alerts) == 1 and "No listada" in d.alerts[0][1] and "Sesión de YouTube" in d.alerts[0][1]
@@ -105,7 +105,7 @@ assert d.alerts and d.alerts[0][0] == "Sesión de YouTube"; FakeYDL.FAIL_COOKIES
 
 # --- pegar varios links juntos
 d = core.DJ(); added = []; plist = []
-d.add_url = lambda u, whole=None, hint=None: added.append((u, whole))
+d.add_url = lambda u, whole=None, hint=None, to_list=None: added.append((u, whole))
 n = d.add_links("https://youtu.be/aaaaaaaaaaa\nhttps://www.youtube.com/watch?v=bbbbbbbbbbb&list=PLq  https://www.youtube.com/playlist?list=PLw, "
                 "https://youtu.be/aaaaaaaaaaa\n\n")
 assert n == 3 and added == [("https://youtu.be/aaaaaaaaaaa", False), ("https://www.youtube.com/watch?v=bbbbbbbbbbb&list=PLq", False),
