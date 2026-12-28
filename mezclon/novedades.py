@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.37.0': ('Presentación nueva',
+        'Renové cómo se presenta Mezclón en GitHub.\n\n- README nuevo, más corto y claro, con capturas de la app en tema oscuro y claro\n- banner nuevo con el logo\n- el programa funciona igual que la 0.36'),
     '0.36.0': ('Solo listas',
         'La Biblioteca ahora es solo de listas, y los botones ya no se esconden.\n\n- se fue la pestaña «Canciones»: lo individual se maneja desde las listas, y la cola de Sonando conserva sus botones (eliminar, guardar, ordenar por mezcla)\n- los botones de abajo de la Biblioteca y de Buscar quedan siempre a la vista, sea cual sea el tamaño de la ventana\n- Buscar en YouTube pasó al menú Buscar\n- al agregar links o resultados de búsqueda, Mezclón pregunta a qué lista van (o crea una nueva)\n- Inicio muestra tus listas escuchadas recientemente'),
     '0.35.0': ('Mezclón más inteligente',

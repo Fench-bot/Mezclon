@@ -2,6 +2,11 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.37.0 «Presentación nueva»
+- README reescrito (solo español): banner nuevo, capturas del programa con datos de ejemplo en tema oscuro y claro, qué hace distinto al DJ, cómo instalar y app móvil.
+- Nuevas capturas en `docs/img/` (se quitaron las viejas) y nuevo `assets/banner.png` y `assets/social-preview.png`.
+- Sin cambios en el programa.
+
 ## 0.36.0 «Solo listas»
 - Biblioteca: se quita la pestaña «Canciones» y el chip «Canciones» de la barra lateral; queda solo Listas. «Buscar en YouTube» pasa a la pantalla Buscar del menú lateral (el Notebook interno ya no muestra pestañas).
 - Arreglo: los botones de la parte de abajo de Listas y de Buscar quedaban fuera de pantalla cuando la ventana era baja (la tabla con filas de 58 px pedía más alto del que había). Ahora se empaquetan primero, anclados abajo.
