@@ -19,7 +19,7 @@ from .config import CONFIG_PATH, DEFAULTS, load_config, save_config
 from .constants import APP_NAME, DATA_DIR, SR
 from .core import ARCS, DJ, RECENT_STARTS
 from .engine import MASTER_BANDS, master_sos
-from .icon import ICON_PNG
+from .icon import ICON_PNG, set_window_icon
 from .libs import ver_tuple
 from .media import QUALITIES, cache_size, clear_cache, human, playlist_kind
 from .power import keep_awake
@@ -65,10 +65,7 @@ def run_gui():
         DND_FILES = None
         root = tk.Tk()
     root.title(APP_NAME)
-    try:
-        root.iconphoto(True, tk.PhotoImage(data=ICON_PNG))
-    except Exception:
-        pass
+    set_window_icon(root)
     root.geometry("%dx%d" % (min(1120, root.winfo_screenwidth() - 20), min(760, root.winfo_screenheight() - 90)))
     geom0 = _c0.get("geom") or ""
     m_ = re.match(r"^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)(!z)?$", str(geom0))
@@ -3170,6 +3167,8 @@ def run_gui():
     lhead_t.pack(fill="x")
     lhead_d = tk.Label(lht, text="", fg=DESC, bg=BG, anchor="w", justify="left", wraplength=640)
     lhead_d.pack(fill="x")
+    lplay = tk.Frame(lht, bg=BG)
+    lplay.pack(anchor="w", pady=(4, 0))
     lbody = ttk.Frame(listsf)
     lbody.pack(fill="both", expand=True, pady=6)
     lbody.columnconfigure(1, weight=1)
@@ -3271,6 +3270,25 @@ def run_gui():
         if n_:
             open_list(n_)
     libnew.bind("<Button-1>", lambda e: new_list())
+
+    def play_list_ai(start=None):
+        """Reproduce la lista elegida (reemplaza Sonando): arranca en `start` o en uno al azar y la IA sigue eligiendo dentro de la lista."""
+        name = lsel["name"]
+        vids = dj.listas.get(name) if name else []
+        if not vids:
+            return messagebox.showinfo(tr("Listas"), tr("Elegí una lista con temas."), parent=root)
+        if dj.play_list_from(vids, start):
+            dj.listas.touch(name)
+            dj.log(tr("Reproduciendo «%s»: la IA elige los próximos temas de esta lista") % name)
+            goto("now")
+
+    def ltv_dbl(ev):
+        row = ltv.identify_row(ev.y)
+        if row and ltv.identify_region(ev.x, ev.y) in ("cell", "tree"):
+            play_list_ai(row)
+    ltv.bind("<Double-1>", ltv_dbl)
+    ibtn(lplay, "play", tr("Reproducir"), style="Accent.TButton", command=lambda: play_list_ai(ltv.selection()[0] if ltv.selection() else None)).pack(side="left", padx=(0, 4))
+    ibtn(lplay, "ia", tr("Aleatorio IA"), command=lambda: play_list_ai(None)).pack(side="left")
 
     def play_list(name):
         vids = dj.listas.get(name) if name else []

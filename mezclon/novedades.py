@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.38.0': ('Tu lista, como en Spotify',
+        'Elegí un tema de una lista y el resto lo decide la IA.\n\n- doble clic en un tema de una lista: reemplaza Sonando, arranca ahí y los próximos los elige la IA entre los temas de esa lista que mejor mezclan\n- botones «Reproducir» y «Aleatorio IA» en cada lista\n- cuando se terminan los temas, vuelve a empezar sin repetir hasta agotarlos\n- arreglo: la esquina de la ventana mostraba el icono de tkinter; ahora muestra el logo de Mezclón'),
     '0.37.0': ('Presentación nueva',
         'Renové cómo se presenta Mezclón en GitHub.\n\n- README nuevo, más corto y claro, con capturas de la app en tema oscuro y claro\n- banner nuevo con el logo\n- el programa funciona igual que la 0.36'),
     '0.36.0': ('Solo listas',

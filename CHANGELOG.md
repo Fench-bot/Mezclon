@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.38.0 «Tu lista, como en Spotify»
+- Doble clic en un tema de una lista (Biblioteca): `DJ.play_list_from` reemplaza la cola por la lista, arranca en ese tema y `pick` elige el resto entre los de esa lista que mejor mezclan (`list_random`); al agotarlos vuelve a empezar sin repetir. Si el tema elegido todavía se analiza, espera hasta 90 s en vez de arrancar con otro.
+- Botones «Reproducir» y «Aleatorio IA» en el encabezado de la lista.
+- Icono de la ventana: `icon.set_window_icon` arma un .ico con varios tamaños (16 a 256) desde el logo y lo aplica con `iconbitmap(default=...)`, más el AppUserModelID para la barra de tareas; antes quedaba el de tkinter.
+- Prueba nueva: test_lista_ia.
+
 ## 0.37.0 «Presentación nueva»
 - README reescrito (solo español): banner nuevo, capturas del programa con datos de ejemplo en tema oscuro y claro, qué hace distinto al DJ, cómo instalar y app móvil.
 - Nuevas capturas en `docs/img/` (se quitaron las viejas) y nuevo `assets/banner.png` y `assets/social-preview.png`.

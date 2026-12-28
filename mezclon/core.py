@@ -88,6 +88,9 @@ class DJ:
         self.gusto = Gusto()          # qué temas dejás sonar y cuáles salteás
         self.smart = True
         self.repeat = True
+        self.list_random = False      # lista puesta con «reproducir desde este tema»: la IA sigue eligiendo dentro de ella
+        self.first_vid = None
+        self._first_t0 = 0.0
         self.clean = True
         self.paused = False
         self.playing = False
@@ -346,6 +349,26 @@ class DJ:
         self.stop()
         self.skip_pending = False
         self.entries.clear()
+        self.list_random = False
+        self.first_vid = None
+
+    def play_list_from(self, vids, start_vid=None):
+        """Reproduce una lista: reemplaza la cola, arranca en `start_vid` (o en uno al azar) y de ahí en más
+        la IA elige cada próximo tema entre los de esa lista que mejor mezclan; al agotarlos vuelve a empezar sin repetir."""
+        vids = [v for v in vids if v in self.bib.items]
+        if not vids:
+            return 0
+        self.clear()
+        self.list_random = True
+        self.smart = True
+        if start_vid in vids:
+            self.first_vid = start_vid
+            self._first_t0 = time.time()
+            vids = [start_vid] + [v for v in vids if v != start_vid]
+        for v in vids:
+            self.add_url(url_for(v), whole=False)
+        self.play()
+        return len(vids)
 
     def _dup_of(self, e):
         """Otra canción de la lista que sea EXACTAMENTE la misma (mismo archivo o mismo video de YouTube), o None."""
@@ -665,6 +688,14 @@ class DJ:
     # -- decisiones del DJ
     def pick(self, cur_info):
         nk = self.now.keys() if self.now is not None else set()
+        if self.first_vid and cur_info is None:  # lista con tema elegido: arranca con ese, aunque otros estén listos antes
+            fe = next((x for x in self.entries if x.vid == self.first_vid and not x.removed), None)
+            if fe is not None and fe.status == "listo" and fe.info is not None:
+                self.first_vid = None
+                return fe
+            if fe is not None and fe.status != "error" and time.time() - self._first_t0 < 90:
+                return None
+            self.first_vid = None
 
         def fresh(e):                            # lista, no eliminada, no silenciada y distinta de la que está sonando
             return e.status == "listo" and not e.removed and not e.muted and not (nk and e.keys() & nk)
@@ -690,7 +721,7 @@ class DJ:
             elif c and fg not in self._focus_warned:
                 self._focus_warned.add(fg)
                 self.log(tr("No quedan temas de %s para tocar: sigo con el resto") % genre_label(fg))
-        if not c and self.repeat:                # se terminó la lista: vuelve a empezar
+        if not c and (self.repeat or self.list_random):   # se terminó la lista: vuelve a empezar
             for e in self.entries:
                 if e.status in ("listo", "tocada") and e is not self.now and not e.removed:
                     e.status, e.played = "listo", False
