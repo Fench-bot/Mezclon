@@ -19,6 +19,24 @@ from .updater import ytdlp_version
 from .version import __version__
 
 
+PAGINAS_QT = ("ventana", "pag_sonando", "pag_biblioteca", "pag_buscar", "cfg_biblioteca", "dlg_agregar")
+
+
+def _probar_interfaz(lines):
+    """Carga la interfaz (PySide6 y las pantallas) sin abrir ninguna ventana: si el paquete quedó incompleto, acá se ve."""
+    import importlib
+    import pkgutil
+    import PySide6
+    from . import qt
+    nombres = [m.name for m in pkgutil.iter_modules(qt.__path__)]
+    if getattr(sys, "frozen", False):                       # empaquetado: que estén al menos las principales
+        nombres = sorted(set(nombres) | set(PAGINAS_QT))
+    for n in nombres:
+        importlib.import_module("mezclon.qt." + n)
+    assert os.path.isfile(os.path.join(os.path.dirname(__file__), "fonts", "Anton-Regular.ttf")), "faltan las tipografías"
+    lines.append("interfaz ok (PySide6 %s)" % PySide6.__version__)
+
+
 def selftest(out=None):
     """Prueba rápida sin ventana ni audio real: librerías, análisis, mezcla completa, ecualizador general y guardado.
     Sirve para comprobar que todo funciona (también la usan las actualizaciones de librerías). Código de salida 0 = todo bien."""
@@ -40,11 +58,7 @@ def selftest(out=None):
         lines.append("ffmpeg: %s" % os.path.basename(ffmpeg_exe()))
         assert os.path.exists(ffmpeg_exe()) or shutil.which(ffmpeg_exe()), "no encuentro ffmpeg"
         import yt_dlp  # noqa: F401
-        try:
-            import tkinterdnd2  # noqa: F401
-            lines.append("tkinterdnd2 ok")
-        except Exception:
-            lines.append("tkinterdnd2 no disponible (se puede usar igual, sin arrastrar y soltar)")
+        _probar_interfaz(lines)
         assert T("#19e6ff") == "#19e6ff" and fmt_minutes(3725) == "1 h 02 min"
         assert load_stats()["seconds"] >= 0
         from .legal import license_status

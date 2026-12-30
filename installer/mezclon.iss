@@ -25,6 +25,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 WizardStyle=modern
 LicenseFile=..\LICENSE
+MinVersion=10.0.17763
 DisableProgramGroupPage=yes
 
 [Languages]

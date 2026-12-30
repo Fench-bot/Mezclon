@@ -14,7 +14,7 @@ PKG = os.path.dirname(mezclon.__file__)
 FMT = re.compile(r"%[sd]|%%")
 
 keys, consts = set(), set()
-for f in glob.glob(PKG + "/*.py"):
+for f in glob.glob(PKG + "/**/*.py", recursive=True):
     if os.path.basename(f) in ("i18n.py", "en.py"):
         continue
     for n in ast.walk(ast.parse(open(f, encoding="utf8").read())):

@@ -14,7 +14,7 @@ labels: bug
 2.
 
 **Datos**
-- Versión de Mezclón (Configuración > abajo):
+- Versión de Mezclón (Configuración > Avanzado > Acerca de):
 - Windows (10/11):
 - Género / tipo de música (archivos, YouTube, playlist):
 - Link o canción que lo provocó (si aplica):

@@ -3,7 +3,7 @@ scipy
 sounddevice
 imageio-ffmpeg
 segno
-tkinterdnd2
+PySide6-Essentials
 yt-dlp
 pyinstaller
 Pillow

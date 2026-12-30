@@ -2,11 +2,14 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-qt/
 venv/
 
 # Build (PyInstaller)
 build/
 dist/
+dist-qt/
+build-qt/
 *.spec
 
 # Datos locales del programa

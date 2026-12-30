@@ -13,8 +13,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Dependencias del sistema
-        run: sudo apt-get update && sudo apt-get install -y libportaudio2 python3-tk xvfb
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2 libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - name: Dependencias de Python
-        run: pip install numpy scipy sounddevice imageio-ffmpeg yt-dlp segno tkinterdnd2 Pillow
+        run: pip install numpy scipy sounddevice imageio-ffmpeg yt-dlp segno PySide6-Essentials Pillow
       - name: Autoprueba y pruebas
-        run: xvfb-run -a python tests/run_all.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/run_all.py

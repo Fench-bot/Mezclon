@@ -52,7 +52,6 @@ ICONS = {
 }
 
 
-_cache = {}
 SS = 8      # sobremuestreo: se dibuja 8 veces más grande y se achica, para que los bordes salgan suaves
 
 
@@ -93,15 +92,6 @@ def render(name, px, fg, accent):
         elif kind == "a":
             line(_arc(*args))
     return im.resize((px, px), Image.LANCZOS)
-
-
-def photo(name, px, fg, accent):
-    """PhotoImage de Tk, guardada para que no se la lleve el recolector de basura."""
-    key = (name, px, fg, accent)
-    if key not in _cache:
-        from PIL import ImageTk
-        _cache[key] = ImageTk.PhotoImage(render(name, px, fg, accent))
-    return _cache[key]
 
 
 def strip(text):

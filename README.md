@@ -40,6 +40,8 @@ Tema oscuro o claro, a elección en Configuración. Las capturas usan listas de 
 
 ## Cómo instalar
 
+Hace falta Windows 10 (versión 1809 o más nueva) u 11, de 64 bits.
+
 1. En la sección [Releases](../../releases) bajá **`Mezclon-Setup.exe`**.
 2. Abrilo. Si Windows muestra «Windows protegió tu PC», tocá **Más información** y después **Ejecutar de todas formas**: el instalador no está firmado digitalmente, por eso aparece el aviso.
 3. Seguí el asistente. No hace falta ser administrador.
@@ -81,6 +83,6 @@ El código se puede leer, usar y modificar para fines no comerciales, pero no se
 
 El programa no trae música. Bajar contenido de YouTube puede ir contra sus términos o contra las leyes de derechos de autor de tu país, así que usalo con material que tengas derecho a usar. Para tocar en público conviene revisar las licencias de ejecución pública que correspondan.
 
-Está hecho con [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [SponsorBlock](https://sponsor.ajay.app/), NumPy, SciPy y sounddevice. Los cambios de cada versión están en el [CHANGELOG](CHANGELOG.md); para colaborar o reportar algo, [CONTRIBUTING.md](CONTRIBUTING.md). Las tarjetas del resumen usan Anton y DM Sans (SIL Open Font License 1.1, textos en `mezclon/fonts/`).
+Está hecho con [Qt / PySide6](https://doc.qt.io/qtforpython-6/), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/), [SponsorBlock](https://sponsor.ajay.app/), NumPy, SciPy y sounddevice. Los cambios de cada versión están en el [CHANGELOG](CHANGELOG.md); para colaborar o reportar algo, [CONTRIBUTING.md](CONTRIBUTING.md). Usa las tipografías Anton, DM Sans y Fira Sans (SIL Open Font License 1.1, textos en `mezclon/fonts/`). Las licencias de cada componente están en [THIRD_PARTY.md](THIRD_PARTY.md).
 
 © Nzzo

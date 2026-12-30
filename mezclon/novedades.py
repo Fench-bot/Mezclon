@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.39.0': ('Cara nueva',
+        'Mezclón tiene una interfaz nueva de punta a punta.\n\n- menú al costado: Inicio, Buscar, Biblioteca, Sonando e Invitados\n- la mesa de DJ, las listas y la configuración, rediseñadas; la configuración ahora tiene buscador\n- los botones secundarios están en «Más», así no se cortan en ventanas chicas\n- tu biblioteca, tus listas y tu configuración quedan como estaban\n- si la ventana no llega a abrir, la próxima vez arranca en modo seguro'),
     '0.38.0': ('Tu lista, como en Spotify',
         'Elegí un tema de una lista y el resto lo decide la IA.\n\n- doble clic en un tema de una lista: reemplaza Sonando, arranca ahí y los próximos los elige la IA entre los temas de esa lista que mejor mezclan\n- botones «Reproducir» y «Aleatorio IA» en cada lista\n- cuando se terminan los temas, vuelve a empezar sin repetir hasta agotarlos\n- arreglo: la esquina de la ventana mostraba el icono de tkinter; ahora muestra el logo de Mezclón'),
     '0.37.0': ('Presentación nueva',

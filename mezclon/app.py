@@ -29,20 +29,39 @@ def _crash_log():
         pass
 
 
-def _splash():
+def _crear_app():
+    """La aplicación Qt, con el nombre y el ícono que Windows muestra en la barra de tareas."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Nzzo.Mezclon")
+        except Exception:
+            pass
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication(sys.argv)
+
+
+def _splash(app):
     """Cartelito mínimo mientras cargan las librerías, para que se vea que el programa arrancó. Si algo falla, se sigue sin él."""
-    if "--selftest" in sys.argv or os.environ.get("MEZCLON_NO_SPLASH"):
+    if os.environ.get("MEZCLON_NO_SPLASH"):
         return None
     try:
-        import tkinter as tk
-        r = tk.Tk()
-        r.overrideredirect(True)
-        r.configure(bg="#0b0d12", highlightbackground="#19e6ff", highlightthickness=2)
-        w, h = 300, 90
-        r.geometry("%dx%d+%d+%d" % (w, h, (r.winfo_screenwidth() - w) // 2, (r.winfo_screenheight() - h) // 2))
-        tk.Label(r, text="Mezclón", bg="#0b0d12", fg="#19e6ff", font=("Segoe UI", 20, "bold")).pack(pady=(14, 0))
-        tk.Label(r, text="Cargando…", bg="#0b0d12", fg="#9aa3b2", font=("Segoe UI", 10)).pack()
-        r.update()
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from . import i18n
+        from .config import load_config
+        i18n.set_lang(load_config()["lang"] or i18n.system_lang())
+        r = QLabel()
+        r.setTextFormat(Qt.RichText)
+        r.setText("<div style='font-size:20pt; font-weight:bold; color:#19e6ff'>Mezclón</div>"
+                  "<div style='font-size:10pt; color:#9aa3b2'>%s</div>" % i18n.tr("Cargando…"))
+        r.setWindowFlags(Qt.SplashScreen | Qt.FramelessWindowHint)
+        r.setAlignment(Qt.AlignCenter)
+        r.setStyleSheet("background:#0b0d12; border:2px solid #19e6ff")
+        r.resize(300, 90)
+        r.move(app.primaryScreen().availableGeometry().center() - r.rect().center())
+        r.show()
+        app.processEvents()
         return r
     except Exception:
         return None
@@ -54,13 +73,13 @@ def main():
         from .selftest import selftest
         k = sys.argv.index("--selftest")
         sys.exit(selftest(sys.argv[k + 1] if len(sys.argv) > k + 1 else None))
-    splash = _splash()
+    from .qt import arranque
+    seguro = arranque.preparar()                    # antes de crear la aplicación: puede forzar el dibujo por software
+    splash = _splash(_crear_app())
     try:
-        from .gui import run_gui                         # acá se cargan numpy/scipy, lo más lento del arranque
-    finally:
+        from .qt.ventana import run_qt              # acá se cargan numpy/scipy, lo más lento del arranque
+    except Exception:
         if splash is not None:
-            try:
-                splash.destroy()
-            except Exception:
-                pass
-    run_gui()
+            splash.close()
+        raise
+    sys.exit(run_qt(seguro, splash))

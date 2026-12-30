@@ -1,7 +1,7 @@
 <!-- Bloque que va al principio de CADA docs/release-notes/vX.md (lo verifica tests/test_release_notes.py) -->
 ## Cómo instalar
 
-**Primera vez (Windows 10 u 11, 64 bits):**
+**Primera vez (Windows 10 (1809 o más nuevo) u 11, 64 bits):**
 
 1. En la sección **Assets** de esta página (al final), bajá **`Mezclon-Setup.exe`**.
 2. Abrilo. Si Windows muestra «Windows protegió tu PC», tocá **Más información** y después **Ejecutar de todas formas**: el instalador no está firmado digitalmente, por eso aparece el aviso.

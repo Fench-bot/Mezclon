@@ -42,7 +42,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "VPY=.venv\Scripts\python.exe"
 
-REM --- 3. Dependencias (numpy, scipy, sounddevice, ffmpeg, yt-dlp, tkinterdnd2, Pillow, pyinstaller)
+REM --- 3. Dependencias (numpy, scipy, sounddevice, ffmpeg, yt-dlp, PySide6, Pillow, pyinstaller)
 echo Instalando / actualizando dependencias...
 %VPY% -m pip install --upgrade pip || goto :error
 %VPY% -m pip install --upgrade -r requirements.txt || goto :error
@@ -50,14 +50,24 @@ echo Instalando / actualizando dependencias...
 REM --- 4. Compilar
 echo Compilando...
 %VPY% -m PyInstaller --noconfirm --clean --windowed --name Mezclon --icon assets\mezclon.ico ^
-  --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice --collect-all tkinterdnd2 --hidden-import PIL.ImageTk ^
+  --collect-all imageio_ffmpeg --collect-all yt_dlp --collect-all sounddevice --collect-submodules mezclon.qt ^
+  --exclude-module tkinter ^
   --hidden-import scipy.signal --hidden-import segno --add-data "mezclon\fonts;mezclon\fonts" --paths . ^
   --copy-metadata numpy --copy-metadata scipy --copy-metadata sounddevice ^
   --copy-metadata imageio-ffmpeg --copy-metadata yt-dlp dj.py || goto :error
 
+REM --- 4b. Autoprueba del .exe recien armado: si falta algo en el paquete, se corta aca
+echo Probando el programa compilado...
+start /wait "" "dist\Mezclon\Mezclon.exe" --selftest "%CD%\dist\selftest.txt"
+if errorlevel 1 (
+    type "dist\selftest.txt"
+    goto :error
+)
+
 REM --- 5. Licencia junto al programa, paquete .zip y huella SHA-256 para verificar la descarga
 copy /y LICENSE "dist\Mezclon\LICENSE" >nul
 copy /y README.md "dist\Mezclon\README.md" >nul
+copy /y THIRD_PARTY.md "dist\Mezclon\THIRD_PARTY.md" >nul
 powershell -NoProfile -Command "Compress-Archive -Path 'dist\Mezclon\*' -DestinationPath 'dist\Mezclon-win64.zip' -Force" || goto :error
 powershell -NoProfile -Command "(Get-FileHash 'dist\Mezclon-win64.zip' -Algorithm SHA256).Hash.ToLower() + '  Mezclon-win64.zip' | Out-File -Encoding ascii 'dist\SHA256SUMS.txt'" || goto :error
 powershell -NoProfile -Command "(Get-FileHash 'dist\Mezclon\Mezclon.exe' -Algorithm SHA256).Hash.ToLower() + '  Mezclon.exe' | Out-File -Encoding ascii -Append 'dist\SHA256SUMS.txt'" || goto :error

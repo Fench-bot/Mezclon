@@ -2,6 +2,14 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.39.0 «Cara nueva»
+- Interfaz nueva en Qt (PySide6) en `mezclon/qt/`; reemplaza por completo a la de tkinter (`gui.py` y `tutorial.py` se quitan). El motor (`core.py`) y los datos en `~/.mezclon` no cambian.
+- Menú lateral con Invitados y aviso de pedidos pendientes; acciones secundarias en menús «Más»; configuración en pestañas con buscador; tutorial más corto.
+- Red de seguridad al arrancar: si la vez anterior la ventana no llegó a abrir, usa dibujo por software y avisa.
+- `build.bat` prueba el `.exe` recién armado (`--selftest`) antes de empaquetar; el instalador pide Windows 10 1809 o más nuevo (lo que pide Qt 6).
+- Nuevo `THIRD_PARTY.md` (Qt y PySide6 se usan bajo LGPL v3).
+- Capturas y banner nuevos.
+
 ## 0.38.0 «Tu lista, como en Spotify»
 - Doble clic en un tema de una lista (Biblioteca): `DJ.play_list_from` reemplaza la cola por la lista, arranca en ese tema y `pick` elige el resto entre los de esa lista que mejor mezclan (`list_random`); al agotarlos vuelve a empezar sin repetir. Si el tema elegido todavía se analiza, espera hasta 90 s en vez de arrancar con otro.
 - Botones «Reproducir» y «Aleatorio IA» en el encabezado de la lista.
