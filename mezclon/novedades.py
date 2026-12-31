@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.41.0': ('Al bolsillo',
+        'Tus listas van de la PC al celular y vuelven.\n\n- clic derecho en una lista > «Pasar al celular»: QR en el mismo Wi-Fi, o guardala como archivo\n- ＋ Agregar música > «Lista recibida» abre lo que mandes desde Mezclón Móvil (también arrastrando el archivo)\n- ahora busca actualizaciones cada vez que se abre y cada pocas horas'),
     '0.40.0': ('Media vuelta',
         'Decks nuevos y un botón para volver.\n\n- los decks ahora son medio disco que asoma desde abajo, con la información arriba\n- «Anterior»: reinicia el tema; si recién empezó, vuelve al de antes mezclando (también con Ctrl + ←)\n- la flecha de pasar es el viejo «Mezclar ya»\n- reproducir y pausar quedan en la barra de abajo, que además muestra qué sigue\n- los íconos y las portadas reaccionan al mouse'),
     '0.39.0': ('Cara nueva',

@@ -344,6 +344,11 @@ class Ventana(QWidget):
             self.soltar([u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()])
 
     def soltar(self, rutas):
+        for p in [p for p in rutas if os.path.isfile(p) and p.lower().endswith(".mezclon")]:
+            __import__("mezclon.qt.dlg_celular", fromlist=["x"]).recibir_archivo(self, p)
+            rutas = [x for x in rutas if x != p]
+            if not rutas:
+                return
         carpetas = [p for p in rutas if os.path.isdir(p)]
         sueltos = [p for p in rutas if os.path.isfile(p) and p.lower().endswith(tuple(AUDIO_EXT))]
         n = sk = 0
@@ -748,9 +753,15 @@ class Ventana(QWidget):
             QTimer.singleShot(900, lambda: self.iniciar_tutorial(armar))
         QTimer.singleShot(300, lambda: dlg_novedades.al_abrir(self, primera_vez, actualizado))
         QTimer.singleShot(2500, lambda: dlg_novedades.mostrar_error_previo(self))
-        if (cfg.get("auto_update") and net.get_mode() not in ("saver", "offline")
-                and time.time() - float(cfg.get("last_check") or 0) > 12 * 3600):
-            QTimer.singleShot(800, lambda: cfg_avanzado.buscar_actualizaciones(self, False))
+        # al abrir siempre se busca; mientras sigue abierto, cada pocas horas
+        QTimer.singleShot(800, self.buscar_solo)
+        self.reloj_upd = QTimer(self)
+        self.reloj_upd.timeout.connect(self.buscar_solo)
+        self.reloj_upd.start(cfg_avanzado.CADA_HORAS * 3600 * 1000)
+
+    def buscar_solo(self):
+        if load_config().get("auto_update") and net.get_mode() not in ("saver", "offline"):
+            cfg_avanzado.buscar_actualizaciones(self, False)
 
     def pintar_marco(self):
         dark = theme.THEME["name"] != "light"

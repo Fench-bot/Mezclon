@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.41.0 «Al bolsillo»
+- «Pasar al celular» (menú de una lista): arma un archivo `.mezclon` con canciones, orden y portada (`paquete.py`; convierte a m4a lo que el iPhone no lee) y lo entrega por QR en el Wi-Fi (`envio.py`, link con clave, solo mientras la ventana está abierta) o como archivo.
+- «Lista recibida»: abre un `.mezclon` de Mezclón Móvil; los temas de YouTube quedan como lista y los demás en «Mezclón recibidas», cargados en Sonando.
+- Actualizaciones: se buscan al abrir y cada 3 horas; una búsqueda fallida no cuenta, y con música sonando solo avisa.
+- Necesita Mezclón Móvil 0.7.0.
+
 ## 0.40.0 «Media vuelta»
 - Decks de medio disco: información y avance arriba, disco asomando desde abajo; la mesa es más baja y entra más lista.
 - «Anterior» (`DJ.prev_track`): pasados 3 s reinicia el tema; antes, mezcla hacia el que sonó antes y después sigue con el que estaba sonando. Atajo Ctrl + ←.

@@ -64,6 +64,8 @@ Tocá **Agregar música** (archivos, una carpeta, un link de YouTube, una playli
 
 **Mezclón Móvil** es la versión para el celular: sin internet, sin tienda de aplicaciones y con la música que tengas guardada en el teléfono. Abrila desde el navegador, agregala a la pantalla de inicio (en iPhone: Compartir > «Agregar a pantalla de inicio»; en Android: menú > «Instalar app») y mezclá tus listas.
 
+**De la PC al celular.** Clic derecho en una lista > «Pasar al celular»: escaneás un QR (mismo Wi-Fi) y la abrís en Mezclón Móvil con sus canciones. También funciona al revés y de celular a celular.
+
 <p align="center">
   <img src="docs/img/qr-movil.png" alt="QR de Mezclón Móvil" width="160"><br>
   <a href="https://fench-bot.github.io/mezclon-movil/">fench-bot.github.io/mezclon-movil</a> · <a href="https://github.com/Fench-bot/mezclon-movil">ver el proyecto</a>

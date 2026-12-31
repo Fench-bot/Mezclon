@@ -23,15 +23,19 @@ NET_KEYS = ["auto", "normal", "saver", "offline"]
 COOKIE_KEYS = ["", "firefox", "chrome", "edge", "brave", "file"]
 
 
+CADA_HORAS = 3
+
+
 def buscar_actualizaciones(v, manual=False):
     """Busca versiones estables nuevas en segundo plano; si hay, pregunta. Sirve también para la búsqueda automática al abrir."""
     dj = v.dj
-    guardar(dj, last_check=time.time())
     if manual:
         dj.log(tr("Buscando actualizaciones..."))
 
     def trabajo():
         u = find_updates()
+        if not u["errors"]:
+            en_ui(lambda: guardar(dj, last_check=time.time()))     # solo cuenta como revisado si no falló
         en_ui(lambda: preguntar(v, u, manual))
     threading.Thread(target=trabajo, daemon=True).start()
 
@@ -43,6 +47,14 @@ def preguntar(v, u, manual):
         if manual:
             dj.log(tr("Todo al día") + (tr(" (no pude revisar: %s)") % "; ".join(u["errors"]) if u["errors"] else ""))
         return
+    if not manual:
+        clave = "\n".join(lineas)
+        if clave == getattr(v, "_upd_ofrecida", None):
+            return                                  # ya se ofreció en esta sesión
+        if dj.playing or v.fiesta.activo:
+            v.aviso(tr("Hay una actualización: cuando frenes la música, andá a Configuración > Avanzado > Buscar actualizaciones."), 9000)
+            return                                  # no se interrumpe la música con una ventana
+        v._upd_ofrecida = clave
     if u["app"] and not can_self_install():
         dj.log(tr("Hay una versión nueva de Mezclón (%s): %s") % (u["app"][0], u["app"][2] or "GitHub"))
         u = dict(u, app=None)

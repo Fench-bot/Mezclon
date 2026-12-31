@@ -410,6 +410,7 @@ class PaginaBiblioteca(QWidget):
         m.addAction(tr("Soltar de arriba") if pin else tr("Fijar arriba"), lambda: self.fijar(n))
         m.addAction(tr("Duplicar"), lambda: self.duplicar(n))
         m.addAction(tr("Compartir (copiar código)"), lambda: self.compartir(n))
+        m.addAction(tr("Pasar al celular"), lambda: __import__("mezclon.qt.dlg_celular", fromlist=["x"]).pasar_al_celular(self.v, n))
         m.addSeparator()
         m.addAction(tr("Eliminar"), lambda: self.borrar(n))
         m.exec(QCursor.pos())

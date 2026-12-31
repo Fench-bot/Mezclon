@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QMenu, QMessageBox)
 
+from . import dlg_celular
 from .. import compartir, library
 from ..core import URL_RE
 from ..media import playlist_kind
@@ -227,7 +228,8 @@ def agregar_musica(ventana):
                       (tr("Archivos sueltos"), lambda: agregar_archivos(ventana)),
                       (tr("Carpeta"), lambda: agregar_carpeta(ventana)),
                       (tr("Mi música (carpeta de música)"), lambda: mi_musica(ventana)),
-                      (tr("Lista compartida (código)"), lambda: importar_compartida(ventana))):
+                      (tr("Lista compartida (código)"), lambda: importar_compartida(ventana)),
+                      (tr("Lista recibida (archivo del celular)"), lambda: dlg_celular.recibir_archivo(ventana))):
         m.addAction(texto, fn)
     from PySide6.QtGui import QCursor
     m.exec(QCursor.pos())
