@@ -58,7 +58,7 @@ python dj.py
 
 ## Cómo se usa
 
-Tocá **Agregar música** (archivos, una carpeta, un link de YouTube, una playlist o «Mi música»), elegí a qué lista va, elegí el género o dejalo en automático, y tocá Iniciar. Mientras suena podés pausar, forzar la mezcla con «Mezclar ya», saltar el próximo o sacar un tema que no te gusta. Los videoclips de YouTube se limpian (intros habladas, escenas y finales sin música) y todos los temas suenan parejos de volumen.
+Tocá **Agregar música** (archivos, una carpeta, un link de YouTube, una playlist o «Mi música»), elegí a qué lista va, elegí el género o dejalo en automático, y tocá reproducir. Mientras suena podés pausar, pasar al siguiente mezclando, volver al anterior, saltar el próximo o sacar un tema que no te gusta. Los videoclips de YouTube se limpian (intros habladas, escenas y finales sin música) y todos los temas suenan parejos de volumen.
 
 ## App móvil
 

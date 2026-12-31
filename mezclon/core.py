@@ -97,6 +97,8 @@ class DJ:
         self.now = None
         self.message = ""
         self.message_t = 0.0
+        self.historial = []                # temas que ya sonaron, para «anterior»
+        self._volviendo = None             # tema al que se está volviendo (no se anota en el historial al dejar el actual)
         self.skip_pending = False
         self.save_quality = "light"
         self.harmonic = True
@@ -346,6 +348,7 @@ class DJ:
         self.log(msg)
 
     def clear(self):
+        self.historial, self._volviendo = [], None
         self.stop()
         self.skip_pending = False
         self.entries.clear()
@@ -519,7 +522,7 @@ class DJ:
             if now:
                 self.mix_now()
             self.log(tr("Género: %s. Los próximos temas son de ese género") % genre_label(f) +
-                     ("" if now else tr(" (el que suena termina; «Mezclar ya» para pasar ahora)")))
+                     ("" if now else tr(" (el que suena termina; tocá la flecha de pasar para cambiar ahora)")))
 
     def set_clean(self, v):
         self.clean = bool(v)
@@ -789,6 +792,8 @@ class DJ:
                 if ce is not self.now:
                     if self.now is not None:
                         self.now.status = "tocada"
+                        if not (self._volviendo is not None and ce is self._volviendo):
+                            self.historial = [x for x in self.historial if x is not self.now][-199:] + [self.now]
                     if ce is not None:
                         ce.status = "sonando"
                         if ce.vid:
@@ -803,6 +808,7 @@ class DJ:
                         self.set_n += 1
                     self.now = ce
                     self.skip_pending = False
+                    self._volviendo = None
                 self._count_time(ce)
                 mt = eng.tele.get("move_t", 0.0)
                 if mt != self._move_t:                    # empezó una mezcla nueva
@@ -833,6 +839,9 @@ class DJ:
                 elif eng.nxt is None and eng.trans is None:
                     e = self.pick(cur.t.info)
                     td = self._safe_load(e) if e else None
+                    if td and self._volviendo is not None and e is not self._volviendo and self._volviendo in self.queue:
+                        e.status, e.played = "listo", False      # pidieron «anterior» mientras se cargaba otro: ese queda para después
+                        td = None
                     if td and eng.queue_next(td, PROFILES[self.entry_genre(e)]) and self.skip_pending:
                         self.skip_pending = False
                         eng.skip()
@@ -1182,6 +1191,38 @@ class DJ:
         elif eng.cur is not None and eng.trans is None:
             self.skip_pending = True
 
+    REINICIO_S = 3.0          # pasado este tiempo, «anterior» primero reinicia el tema
+
+    def prev_track(self):
+        """«Anterior», como en Spotify: si el tema ya lleva unos segundos, vuelve a empezar; si recién empezó,
+        mezcla hacia el que sonó antes (y después sigue con el que estaba sonando).
+        Devuelve "reinicio", "anterior" o None (mezclando o sin música)."""
+        eng = self.engine
+        with eng.lock:
+            cu = eng.cur
+            if not self.playing or cu is None or eng.trans is not None:
+                return None
+            ini = cu.t.info.active_start * SR
+            previos = [x for x in self.historial if x in self.entries and not x.removed and not x.muted
+                       and x.info is not None and x.status in ("tocada", "listo") and x is not self.now]
+            if self._volviendo is not None and self._volviendo.status != "error":   # ya está volviendo: no encadenar pedidos
+                return None
+            if cu.pos - ini > self.REINICIO_S * SR or not previos:
+                cu.pos = ini
+                return "reinicio"
+            e, actual = previos[-1], self.now
+            self.historial = self.historial[:next(i for i, x in enumerate(self.historial) if x is e)]
+            self._drop_next_if_other(e)
+            ya = eng.nxt is not None and eng.nxt.t.entry is e
+            resto = [x for x in self.queue if x is not e and x is not actual]
+            self.queue = ([] if ya else [e]) + ([actual] if actual is not None else []) + resto
+            self._volviendo = e
+        if ya:
+            eng.skip()
+        else:
+            self.skip_pending = True
+        return "anterior"
+
     def start_from(self, e):
         """Doble clic: arrancar desde este tema (si ya suena música, entra en la próxima mezcla)."""
         if e is None or e.info is None:
@@ -1303,6 +1344,7 @@ class DJ:
 
     def stop(self):
         """Detiene la fiesta. Devuelve el resumen de la sesión (o None si fue demasiado corta)."""
+        self.historial, self._volviendo = [], None
         was = self.playing
         self.playing = False
         self.paused = False

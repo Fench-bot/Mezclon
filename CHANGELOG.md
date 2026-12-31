@@ -2,6 +2,12 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.40.0 «Media vuelta»
+- Decks de medio disco: información y avance arriba, disco asomando desde abajo; la mesa es más baja y entra más lista.
+- «Anterior» (`DJ.prev_track`): pasados 3 s reinicia el tema; antes, mezcla hacia el que sonó antes y después sigue con el que estaba sonando. Atajo Ctrl + ←.
+- La flecha de pasar reemplaza al botón «Mezclar ya»; en Sonando se quitan «Iniciar» y «Pausar» (están en la barra de abajo).
+- La barra de abajo muestra BPM y el tema que sigue; animaciones livianas en sus íconos y en las portadas del menú lateral.
+
 ## 0.39.0 «Cara nueva»
 - Interfaz nueva en Qt (PySide6) en `mezclon/qt/`; reemplaza por completo a la de tkinter (`gui.py` y `tutorial.py` se quitan). El motor (`core.py`) y los datos en `~/.mezclon` no cambian.
 - Menú lateral con Invitados y aviso de pedidos pendientes; acciones secundarias en menús «Más»; configuración en pestañas con buscador; tutorial más corto.

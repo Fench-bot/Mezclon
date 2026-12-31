@@ -23,7 +23,7 @@ from ..stats import save_stats
 from ..util import fmt
 from .dlg_base import guardar_config
 from .estilo import colores
-from .widgets import Card, Cover, FilaLista, icono, poner_icono
+from .widgets import Reaccion, Card, Cover, FilaLista, icono, poner_icono
 
 
 # pantalla -> (módulo dentro de mezclon/qt, clase). Cada clase es un QWidget que recibe la Ventana: Clase(ventana).
@@ -75,12 +75,12 @@ class Portadas(QObject):
 
 
 def atajos():
-    return [(tr("Espacio"), tr("Pausar / reanudar")), ("N", tr("Mezclar ya")), ("S", tr("Saltar el próximo (el DJ elige otro)")),
+    return [(tr("Espacio"), tr("Pausar / reanudar")), ("N", tr("Pasar al siguiente (mezclando)")), ("S", tr("Saltar el próximo (el DJ elige otro)")),
             ("F", tr("Favorito (★) en la selección")), ("M", tr("Silenciar / volver a sonar la selección")),
             (tr("Intro"), tr("Tocar a continuación el tema elegido")), (tr("Ctrl + F"), tr("Buscar (en la pantalla donde estés)")),
             (tr("Ctrl + 1 … 4"), tr("Ir a Inicio, Buscar, Biblioteca o Sonando")), (tr("Ctrl + ,"), tr("Configuración")),
             (tr("Ctrl + K"), tr("Ir al buscador de arriba")), (tr("Alt + ← / →"), tr("Pantalla anterior / siguiente")),
-            (tr("Ctrl + D"), tr("Prender / apagar el Modo DJ")), (tr("Ctrl + →"), tr("Mezclar ya")),
+            (tr("Ctrl + D"), tr("Prender / apagar el Modo DJ")), (tr("Ctrl + →"), tr("Pasar al siguiente (mezclando)")), (tr("Ctrl + ←"), tr("Anterior")),
             (tr("Ctrl + ↑ / ↓"), tr("Subir / bajar el volumen")), (tr("Ctrl + P"), tr("Pausa de emergencia (baja a cero y pausa)")),
             (tr("Supr"), tr("Quitar de la lista")), ("F11", tr("Pantalla completa")), ("F1", tr("Esta ayuda"))]
 
@@ -313,6 +313,7 @@ class Ventana(QWidget):
         tecla("Alt+Right", lambda: self.historial(1), True)
         tecla("Ctrl+D", lambda: self.djsw.setChecked(not self.djsw.isChecked()), True)
         tecla("Ctrl+Right", lambda: self.dj.mix_now())
+        tecla("Ctrl+Left", self.anterior)
         tecla("Ctrl+Up", lambda: self.vol.setValue(self.vol.value() + 2), True)
         tecla("Ctrl+Down", lambda: self.vol.setValue(self.vol.value() - 2), True)
         tecla("Ctrl+P", lambda: self.dj.panic_toggle(), True)
@@ -585,14 +586,20 @@ class Ventana(QWidget):
         self.b_play.setObjectName("fab")
         self.b_play.setFixedSize(44, 44)
         self.b_play.clicked.connect(self.play_pausa)
-        sig = QPushButton()
-        poner_icono(sig, "siguiente", 22, "txt")
-        sig.setToolTip(tr("Mezclar ya"))
-        sig.setObjectName("ctl")
-        sig.setFixedSize(36, 36)
-        sig.clicked.connect(lambda: self.dj.mix_now())
+        self.b_ant, self.b_sig = QPushButton(), QPushButton()
+        for b, ic, ayuda, fn in ((self.b_ant, "anterior", tr("Anterior"), self.anterior),
+                                 (self.b_sig, "siguiente", tr("Pasar al siguiente (mezclando)"), lambda: self.dj.mix_now())):
+            poner_icono(b, ic, 22, "txt")
+            b.setToolTip(ayuda)
+            b.setObjectName("ctl")
+            b.setFixedSize(40, 40)
+            b.clicked.connect(lambda _=False, fn=fn: fn())
+        r.addWidget(self.b_ant)
         r.addWidget(self.b_play)
-        r.addWidget(sig)
+        r.addWidget(self.b_sig)
+        self.reaccion = Reaccion(self)
+        for b in (self.b_ant, self.b_play, self.b_sig):
+            self.reaccion.mirar(b)
         r.addStretch()
         ctr.addLayout(r)
         pr = QHBoxLayout()
@@ -610,26 +617,39 @@ class Ventana(QWidget):
         ctr.addLayout(pr)
         bh.addLayout(ctr)
         bh.addStretch()
+        der = QVBoxLayout()
+        der.setSpacing(2)
+        der.addStretch()
+        self.l_sigue = QLabel("")
+        self.l_sigue.setObjectName("cs")
+        self.l_sigue.setAlignment(Qt.AlignRight)
+        self.l_sigue.setTextFormat(Qt.PlainText)
+        der.addWidget(self.l_sigue)
+        aj = QHBoxLayout()
+        aj.addStretch()
+        der.addLayout(aj)
+        der.addStretch()
+        bh.addLayout(der)
         self.djsw = QCheckBox(tr("Modo DJ"))
         self.djsw.setChecked(bool(self.dj.engine.dj_mode))
         self.djsw.toggled.connect(self._modo_dj)
-        bh.addWidget(self.djsw)
-        bh.addSpacing(12)
+        aj.addWidget(self.djsw)
+        aj.addSpacing(12)
         ic_vol = QLabel()
         ic_vol.setPixmap(icono("volumen", 18, "dim").pixmap(18, 18))
         ic_vol.setToolTip(tr("Volumen"))
-        bh.addWidget(ic_vol)
+        aj.addWidget(ic_vol)
         self.vol = QSlider(Qt.Horizontal)
         self.vol.setRange(0, 100)
         self.vol.setValue(int(round(max(0.0, min(1.0, float(self.dj.engine.volume))) * 100)))
         self.vol.setFixedWidth(120)
         self.vol.valueChanged.connect(lambda x: self.dj.set_volume(x / 100.0))
-        bh.addWidget(self.vol)
+        aj.addWidget(self.vol)
         self.l_vol = QLabel(str(self.vol.value()))
         self.l_vol.setObjectName("cs")
         self.l_vol.setFixedWidth(26)
         self.vol.valueChanged.connect(lambda x: self.l_vol.setText(str(x)))
-        bh.addWidget(self.l_vol)
+        aj.addWidget(self.l_vol)
         return bar
 
     def _modo_dj(self, v):
@@ -652,7 +672,7 @@ class Ventana(QWidget):
         self._periodico()
         if cur is not None and e is not None:
             self.t_now.setText(e.title[:48])
-            self.s_now.setText(e.hint and tr("Género: ") + str(e.hint) or "")
+            self.s_now.setText("%d BPM" % round(cur.t.info.bpm) + (tr("  ·  Género: ") + str(e.hint) if e.hint else ""))
             tot = len(cur.t.audio) / SR
             pos = min(cur.pos / SR, tot)
             self.prog.setValue(int(1000 * pos / tot) if tot else 0)
@@ -668,8 +688,12 @@ class Ventana(QWidget):
             self.t_now.setText(tr("Nada sonando"))
             self.s_now.setText("")
             self.prog.setValue(0)
+        nxt = eng.nxt
+        self.l_sigue.setText(tr("Sigue: %s") % nxt.t.entry.title[:36] if (cur is not None and nxt is not None) else "")
         self.refrescar()
 
+    def anterior(self):
+        self.dj.prev_track()
 
     # ---- tareas periódicas
     def _periodico(self):

@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.40.0': ('Media vuelta',
+        'Decks nuevos y un botón para volver.\n\n- los decks ahora son medio disco que asoma desde abajo, con la información arriba\n- «Anterior»: reinicia el tema; si recién empezó, vuelve al de antes mezclando (también con Ctrl + ←)\n- la flecha de pasar es el viejo «Mezclar ya»\n- reproducir y pausar quedan en la barra de abajo, que además muestra qué sigue\n- los íconos y las portadas reaccionan al mouse'),
     '0.39.0': ('Cara nueva',
         'Mezclón tiene una interfaz nueva de punta a punta.\n\n- menú al costado: Inicio, Buscar, Biblioteca, Sonando e Invitados\n- la mesa de DJ, las listas y la configuración, rediseñadas; la configuración ahora tiene buscador\n- los botones secundarios están en «Más», así no se cortan en ventanas chicas\n- tu biblioteca, tus listas y tu configuración quedan como estaban\n- si la ventana no llega a abrir, la próxima vez arranca en modo seguro'),
     '0.38.0': ('Tu lista, como en Spotify',

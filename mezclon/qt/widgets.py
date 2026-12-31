@@ -1,5 +1,5 @@
 """Piezas visuales reutilizables: portada, tarjeta de lista y fila de la barra lateral."""
-from PySide6.QtCore import Qt, QRectF, QPropertyAnimation, QEasingCurve, Property, Signal, QPointF
+from PySide6.QtCore import Qt, QObject, QEvent, QSize, QVariantAnimation, QRectF, QPropertyAnimation, QEasingCurve, Property, Signal, QPointF
 from PySide6.QtGui import QPainter, QColor, QLinearGradient, QBrush, QPainterPath, QPixmap
 from PySide6.QtWidgets import QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
@@ -17,8 +17,12 @@ class Cover(QWidget):
     """Portada cuadrada con esquinas suaves: la imagen si hay, o un degradado con el color de la lista."""
     def __init__(self, nombre, lado, pix=None):
         super().__init__()
-        self.cols, self.pix = color_de(nombre), pix
+        self.cols, self.pix, self.zoom = color_de(nombre), pix, 1.0
         self.setFixedSize(lado, lado)
+
+    def set_zoom(self, z):
+        self.zoom = z
+        self.update()
 
     def set_pix(self, pix):
         self.pix = pix
@@ -29,6 +33,12 @@ class Cover(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()), RADIO, RADIO)
+        p.setClipPath(path)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if self.zoom != 1.0:
+            p.translate(self.width() / 2, self.height() / 2)
+            p.scale(self.zoom, self.zoom)
+            p.translate(-self.width() / 2, -self.height() / 2)
         if self.pix is not None and not self.pix.isNull():
             p.setClipPath(path)
             s = self.pix.scaled(self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
@@ -41,6 +51,26 @@ class Cover(QWidget):
         p.setBrush(QColor(255, 255, 255, 60))
         p.setPen(Qt.NoPen)
         p.drawEllipse(QPointF(self.width() * .5, self.height() * .5), self.width() * .22, self.width() * .16)
+
+
+class Reaccion(QObject):
+    """El ícono de un botón crece apenas al pasar el mouse y se hunde al apretar."""
+    def mirar(self, boton):
+        boton._base = boton.iconSize().width()
+        a = boton._anim = QVariantAnimation(boton)
+        a.setDuration(120)
+        a.setEasingCurve(QEasingCurve.OutCubic)
+        a.valueChanged.connect(lambda v, b=boton: b.setIconSize(QSize(int(v), int(v))))
+        boton.installEventFilter(self)
+
+    def eventFilter(self, b, ev):
+        extra = {QEvent.Enter: 5, QEvent.Leave: 0, QEvent.MouseButtonPress: -3, QEvent.MouseButtonRelease: 5}.get(ev.type())
+        if extra is not None and b.isEnabled():
+            b._anim.stop()
+            b._anim.setStartValue(b.iconSize().width())
+            b._anim.setEndValue(b._base + extra)
+            b._anim.start()
+        return False
 
 
 class Card(QFrame):
@@ -120,6 +150,9 @@ class FilaLista(QFrame):
         r.setContentsMargins(4, 4, 4, 4)
         self.cov = Cover(nombre, 44, pix)
         r.addWidget(self.cov)
+        self._zoom = QVariantAnimation(self)
+        self._zoom.setDuration(140)
+        self._zoom.valueChanged.connect(self.cov.set_zoom)
         v = QVBoxLayout()
         v.setSpacing(0)
         a = QLabel(nombre)
@@ -130,6 +163,18 @@ class FilaLista(QFrame):
         v.addWidget(b)
         r.addLayout(v)
         r.addStretch()
+
+    def _a_zoom(self, v):
+        self._zoom.stop()
+        self._zoom.setStartValue(float(self.cov.zoom))
+        self._zoom.setEndValue(v)
+        self._zoom.start()
+
+    def enterEvent(self, e):
+        self._a_zoom(1.15)
+
+    def leaveEvent(self, e):
+        self._a_zoom(1.0)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:

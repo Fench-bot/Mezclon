@@ -115,32 +115,24 @@ class PaginaSonando(QWidget):
         # controles de la mesa
         fila = QHBoxLayout()
         fila.setSpacing(6)
-        self.b_iniciar = _btn(" " + tr("Iniciar"), "prim")
-        self.b_pausa = _btn(" " + tr("Pausar"), "sec")
         self.b_stop = _btn(" " + tr("Detener"), "sec")
-        self.b_mezclar = _btn(" " + tr("Mezclar ya"), "sec")
         self.btn_vista = _btn(" " + tr("Vista previa"), "sec")
         self.btn_grabar = _btn(" " + tr("Grabar"), "sec")
         self.btn_fiesta = _btn(tr("Modo fiesta"), "sec")
-        for b, ic, col in ((self.b_iniciar, "play", "on"), (self.b_pausa, "pausa", "txt"), (self.b_stop, "stop", "txt"),
-                           (self.b_mezclar, "siguiente", "txt"), (self.btn_vista, "vista", "txt"), (self.btn_grabar, "grabar", "txt"),
-                           (self.btn_fiesta, "candado", "txt")):
-            poner_icono(b, ic, 16, col)
-        for b in (self.b_iniciar, self.b_pausa, self.b_stop, self.b_mezclar):
-            fila.addWidget(b)
-        fila.addStretch()
+        for b, ic in ((self.b_stop, "stop"), (self.btn_vista, "vista"), (self.btn_grabar, "grabar"), (self.btn_fiesta, "candado")):
+            poner_icono(b, ic, 16, "txt")
+        fila.addWidget(self.b_stop)
+        self.estado = QLabel("")
+        self.estado.setObjectName("dim")
+        self.estado.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        fila.addSpacing(6)
+        fila.addWidget(self.estado, 1)
         for b in (self.btn_vista, self.btn_grabar, self.btn_fiesta):
             fila.addWidget(b)
         lay.addLayout(fila)
-        self.b_iniciar.clicked.connect(lambda: self.dj.play())
-        self.b_pausa.clicked.connect(lambda: self.dj.pause())
         self.b_stop.clicked.connect(self._detener)
-        self.b_mezclar.clicked.connect(lambda: self.dj.engine.skip())
         self.btn_vista.clicked.connect(self._vista)
 
-        self.estado = QLabel("")
-        self.estado.setObjectName("dim")
-        lay.addWidget(self.estado)
         self.mesa = Mesa(self.dj)
         lay.addWidget(self.mesa, 0)
 
@@ -208,7 +200,7 @@ class PaginaSonando(QWidget):
     def set_bloqueado(self, v):
         """En modo fiesta se bloquean los controles y la lista (nada se pausa ni se cambia sin querer)."""
         self.bloqueado = bool(v)
-        for w in (self.b_iniciar, self.b_pausa, self.b_stop, self.b_mezclar, self.btn_vista, self.btn_grabar, self.b_orden, self.b_sig,
+        for w in (self.b_stop, self.btn_vista, self.btn_grabar, self.b_orden, self.b_sig,
                   self.b_mas, self.filtro):
             w.setEnabled(not v)
         self.tabla.setEnabled(not v)
@@ -472,8 +464,6 @@ class PaginaSonando(QWidget):
         if not self.isVisible():
             return
         dj, eng = self.dj, self.dj.engine
-        self.b_pausa.setText(" " + (tr("Reanudar") if dj.paused else tr("Pausar")))
-        poner_icono(self.b_pausa, "play" if dj.paused else "pausa", 16, "txt")
         self.btn_grabar.setText(" " + (fmt(dj.rec.seconds) if dj.rec.active else tr("Grabar")))
         poner_icono(self.btn_grabar, "stop" if dj.rec.active else "grabar", 16, "txt")
         cur = eng.cur

@@ -55,7 +55,7 @@ assert len(d.entries) == n - 1
 # botones y señales
 assert pag.btn_fiesta.text() and pag.btn_grabar.text()
 pag.set_bloqueado(True)
-assert not pag.b_iniciar.isEnabled()
+assert not pag.b_stop.isEnabled()
 pag.set_bloqueado(False)
 # la mesa dibuja con y sin música
 os.makedirs("/tmp/sh", exist_ok=True)
