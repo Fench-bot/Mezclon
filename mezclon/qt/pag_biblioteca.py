@@ -124,6 +124,8 @@ class PaginaBiblioteca(QWidget):
         self.orden.currentIndexChanged.connect(lambda _i: self.llenar())
         self.nombres = QListWidget()
         self.nombres.setFixedWidth(240)
+        self.nombres.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.nombres.setTextElideMode(Qt.ElideRight)
         self.nombres.currentRowChanged.connect(self._cambio_fila)
         self.nombres.setContextMenuPolicy(Qt.CustomContextMenu)
         self.nombres.customContextMenuRequested.connect(self._menu_nombres)
@@ -186,12 +188,18 @@ class PaginaBiblioteca(QWidget):
             b.setObjectName("prim" if prim else "sec")
             b.clicked.connect(lambda _=False, fn=fn: fn())
             pie.addWidget(b)
+            if prim:
+                self.b_guardar = b
         self.b_mas = QPushButton(tr("Más"))
         self.b_mas.setObjectName("sec")
         poner_icono(self.b_mas, "menu", 16, "txt")
         self.menu_mas = QMenu(self)
         for txt, fn in ((tr("Sacar tema"), self.sacar_temas), (tr("Fijar / soltar"), self.fijar), (tr("Borrar lista"), self.borrar)):
             self.menu_mas.addAction(txt).triggered.connect(lambda _=False, fn=fn: fn())
+        # en una ventana angosta «Guardar Sonando como…» pasa al menú «Más» (entero no entra)
+        self.a_guardar = self.menu_mas.addAction(tr("Guardar Sonando como…"))
+        self.a_guardar.triggered.connect(lambda _=False: self.guardar_sonando())
+        self.a_guardar.setVisible(False)
         self.b_mas.clicked.connect(lambda _=False: self.menu_mas.exec(self.b_mas.mapToGlobal(QPoint(0, self.b_mas.height()))))
         pie.addWidget(self.b_mas)
         pie.addStretch()
@@ -201,6 +209,12 @@ class PaginaBiblioteca(QWidget):
         self.llenar()
 
     # ---- helpers
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        angosta = self.width() < 900
+        self.b_guardar.setVisible(not angosta)
+        self.a_guardar.setVisible(angosta)
+
     def al_mostrar(self):
         self.llenar()
 

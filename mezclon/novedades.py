@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.41.1': ('Actualizaciones arregladas',
+        'Dos arreglos.\n\n- actualizar desde Mezclón ya no lo cierra, y la búsqueda automática vuelve a funcionar\n- en ventanas chicas ya no se aplasta ni se corta nada'),
     '0.41.0': ('Al bolsillo',
         'Tus listas van de la PC al celular y vuelven.\n\n- clic derecho en una lista > «Pasar al celular»: QR en el mismo Wi-Fi, o guardala como archivo\n- ＋ Agregar música > «Lista recibida» abre lo que mandes desde Mezclón Móvil (también arrastrando el archivo)\n- ahora busca actualizaciones cada vez que se abre y cada pocas horas'),
     '0.40.0': ('Media vuelta',

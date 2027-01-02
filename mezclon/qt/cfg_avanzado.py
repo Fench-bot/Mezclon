@@ -78,7 +78,7 @@ def preguntar(v, u, manual):
             pw.fail(msg)
             return
         pw.set(1.0, tr("Listo, reiniciando..."))
-        QTimer.singleShot(0, lambda: QTimer.singleShot(600, lambda: terminar(v, stage)))
+        en_ui(lambda: QTimer.singleShot(600, lambda: terminar(v, stage)))     # un QTimer desde este hilo nunca dispara
     threading.Thread(target=trabajo, daemon=True).start()
     pw.exec()
 

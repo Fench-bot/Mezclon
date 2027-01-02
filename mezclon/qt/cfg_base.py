@@ -1,5 +1,5 @@
 """Piezas comunes de las pestañas de Configuración: páginas con scroll, secciones, opciones, diálogos y avisos desde hilos."""
-from PySide6.QtCore import Qt, QObject, Signal, QTimer
+from PySide6.QtCore import Qt, QObject, Signal, Slot, QTimer, QCoreApplication
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QComboBox, QPushButton, QFrame, QScrollArea,
                                QSpinBox, QSlider, QDialog, QProgressBar, QMessageBox, QFileDialog, QLineEdit)
 
@@ -43,17 +43,22 @@ class _Puente(QObject):
 
     def __init__(self):
         super().__init__()
-        self.llamar.connect(lambda f: f())
+        app = QCoreApplication.instance()
+        if app is not None:
+            self.moveToThread(app.thread())         # aunque nazca en otro hilo, atiende en el de la interfaz
+        self.llamar.connect(self._correr)           # a un método propio: así Qt sabe en qué hilo ejecutarlo
+
+    @Slot(object)
+    def _correr(self, fn):
+        fn()
 
 
-_puente = {"p": None}
+_puente = _Puente()
 
 
 def en_ui(fn):
     """Ejecuta `fn` en el hilo de la interfaz (se puede llamar desde cualquier hilo)."""
-    if _puente["p"] is None:
-        _puente["p"] = _Puente()
-    _puente["p"].llamar.emit(fn)
+    _puente.llamar.emit(fn)
 
 
 class ComboSinRueda(QComboBox):

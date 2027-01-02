@@ -99,6 +99,13 @@ class PaginaSonando(QWidget):
     detenido = Signal(object)          # resumen de la sesión (dict) o None, al tocar «Detener»; lo atiende quien muestra el resumen
     vista_previa = Signal()            # el botón «Vista previa» (auriculares); lo conecta quien tiene ese diálogo
 
+    def resizeEvent(self, ev):
+        """En una ventana baja los decks se achican para que la lista de temas siga entrando."""
+        super().resizeEvent(ev)
+        baja = self.height() < 520
+        self.mesa.setMinimumHeight(110 if baja else 150)
+        self.mesa.setMaximumHeight(120 if baja else 16777215)
+
     def __init__(self, ventana):
         super().__init__()
         self.v = ventana

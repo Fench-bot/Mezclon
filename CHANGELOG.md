@@ -2,6 +2,10 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.41.1
+- Actualizaciones: la búsqueda automática fallaba (`NameError` en `buscar_solo`); la ventana de actualizar se abría desde un hilo secundario y cerraba el programa (`en_ui`); tras descargar, no se reiniciaba. Afecta a 0.40.0 y 0.41.0: hay que instalar esta versión a mano.
+- Ventana baja o angosta (por ejemplo 1366×768 al 125 %): se ocultan las listas del menú lateral, Invitados se desplaza, los decks se achican y «Guardar Sonando como…» pasa a «Más».
+
 ## 0.41.0 «Al bolsillo»
 - «Pasar al celular» (menú de una lista): arma un archivo `.mezclon` con canciones, orden y portada (`paquete.py`; convierte a m4a lo que el iPhone no lee) y lo entrega por QR en el Wi-Fi (`envio.py`, link con clave, solo mientras la ventana está abierta) o como archivo.
 - «Lista recibida»: abre un `.mezclon` de Mezclón Móvil; los temas de YouTube quedan como lista y los demás en «Mezclón recibidas», cargados en Sonando.

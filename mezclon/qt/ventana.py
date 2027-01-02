@@ -146,12 +146,28 @@ class Ventana(QWidget):
         sl.addSpacing(8)
         sl.addWidget(add)
         sl.addSpacing(14)
-        h = QLabel(tr("Tu biblioteca"))
+        h = self.h_listas = QLabel(tr("Tu biblioteca"))
         h.setObjectName("h3")
         sl.addWidget(h)
+        # las listas del costado se desplazan: en una ventana baja no se aplastan
+        dentro = QWidget()
+        dv = QVBoxLayout(dentro)
+        dv.setContentsMargins(0, 0, 0, 0)
         self.filas = QVBoxLayout()
-        sl.addLayout(self.filas)
-        sl.addStretch()
+        dv.addLayout(self.filas)
+        dv.addStretch()
+        self.caja_listas = QScrollArea()
+        self.caja_listas.setFrameShape(QFrame.NoFrame)
+        self.caja_listas.setWidgetResizable(True)
+        self.caja_listas.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.caja_listas.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.caja_listas.setMinimumHeight(0)
+        self.caja_listas.setWidget(dentro)
+        sl.addWidget(self.caja_listas, 1)
+        self.hueco_listas = QWidget()          # ocupa el lugar cuando las listas se esconden
+        self.hueco_listas.setStyleSheet("background: transparent;")
+        self.hueco_listas.hide()
+        sl.addWidget(self.hueco_listas, 1)
         cfg = boton_nav(tr("Configuración"), "config")
         self.navs["config"] = cfg
         cfg.clicked.connect(lambda: self.ir("config"))
@@ -210,6 +226,15 @@ class Ventana(QWidget):
         self.modo_eco(self.eco)
         self.offline_refrescar()
         self.refrescar()
+
+    ALTO_LISTAS = 660        # más baja que esto, las listas del costado se esconden (están en Biblioteca)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        hay = self.height() >= self.ALTO_LISTAS
+        self.h_listas.setVisible(hay)
+        self.caja_listas.setVisible(hay)
+        self.hueco_listas.setVisible(not hay)
 
     def _chip(self, ic, cb):
         b = QPushButton()
@@ -760,6 +785,7 @@ class Ventana(QWidget):
         self.reloj_upd.start(cfg_avanzado.CADA_HORAS * 3600 * 1000)
 
     def buscar_solo(self):
+        from . import cfg_avanzado
         if load_config().get("auto_update") and net.get_mode() not in ("saver", "offline"):
             cfg_avanzado.buscar_actualizaciones(self, False)
 

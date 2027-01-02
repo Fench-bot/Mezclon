@@ -3,7 +3,7 @@ import re
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QPixmap
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QLineEdit, QTableWidget, QTableWidgetItem,
+from PySide6.QtWidgets import (QFrame, QScrollArea, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QLineEdit, QTableWidget, QTableWidgetItem,
                                QAbstractItemView, QHeaderView, QApplication)
 
 from .. import guests
@@ -35,7 +35,18 @@ class PaginaInvitados(QWidget):
         self.ventana, self.dj = ventana, ventana.dj
         self.admin_visible = False
         self._firma_qr, self._firma_filas = None, None
-        raiz = QVBoxLayout(self)
+        # toda la pantalla se puede desplazar: en una ventana baja no se encima nada
+        fuera = QVBoxLayout(self)
+        fuera.setContentsMargins(0, 0, 0, 0)
+        caja = QScrollArea()
+        caja.setFrameShape(QFrame.NoFrame)
+        caja.setWidgetResizable(True)
+        caja.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        caja.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        dentro = QWidget()
+        caja.setWidget(dentro)
+        fuera.addWidget(caja)
+        raiz = QVBoxLayout(dentro)
         raiz.setContentsMargins(24, 12, 24, 12)
         raiz.addWidget(etiqueta(tr("Invitados (beta)"), "h1"))
         self.c_on = QCheckBox(tr("Dejar que los invitados pidan temas con un QR (se activa al apretar Iniciar)"))
