@@ -1,4 +1,5 @@
 """Pestaña Avanzado: internet y datos, sesión de YouTube, actualizaciones, restaurar valores y «Acerca de» (con diagnóstico exportable)."""
+import os
 import threading
 import time
 
@@ -12,6 +13,7 @@ from ..i18n import tr
 from ..icon import ICON_PNG
 from ..legal import license_line, license_status
 from ..movil import MOVIL_URL, QR_PNG
+from ..stats import save_stats
 from ..updater import (GITHUB_REPO, can_self_install, describe_updates, find_updates, prepare_updates, restart_program,
                        verify_copy, ytdlp_version)
 from ..version import __version__
@@ -85,9 +87,23 @@ def preguntar(v, u, manual):
 
 def terminar(v, stage):
     v.dj.log(tr("Listo, reiniciando..."))
-    v.dj.stop()
+    try:
+        v.recordar_geometria()
+        v.dj.stop()
+        save_stats(v.dj.stats)
+    except Exception:
+        pass                                  # pase lo que pase, hay que reiniciar
     restart_program(stage)
-    QApplication.quit()
+    salir()
+
+
+def salir():
+    """Cierra el programa de verdad. QApplication.quit() no alcanza: Qt primero intenta cerrar las ventanas, la barra de
+    progreso no se deja y entonces no sale; el instalador queda esperando para siempre."""
+    vigia = threading.Timer(8, os._exit, [0])     # por si una descarga en curso traba el cierre normal
+    vigia.daemon = True
+    vigia.start()
+    QApplication.exit(0)
 
 
 def mostrar_acerca(v):
