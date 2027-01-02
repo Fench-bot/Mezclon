@@ -60,7 +60,7 @@ class Remote:
                     playing=d.playing, paused=d.paused, panic=d.panic_on, volume=round(eng.volume, 2),
                     genre=d.genre_sel, genres=[["auto", tr("Automático")]] + [[k, genre_label(k)] for k in PROFILES],
                     open=d.guests_open, message=d.guest_msg, next=nxt.title if nxt is not None else "",
-                    mixing=eng.trans is not None, battery=list(b) if b else None, online=internet_ok(),
+                    fx=[[k, n] for k, n, _p in d.botonera.botones()], mixing=eng.trans is not None, battery=list(b) if b else None, online=internet_ok(),
                     minutes=int(d.stats["seconds"] // 60), errors=[e.title for e in d.entries if e.status == "error"][:5])
 
     def queue(self):
@@ -96,6 +96,8 @@ class Remote:
                 d.mix_now()
             elif name == "skip_next":
                 return dict(ok=d.skip_next())
+            elif name == "fx":
+                return dict(ok=d.fx(str(v)) is None)
             elif name == "panic":
                 return dict(ok=d.panic_toggle())
             elif name == "genre":

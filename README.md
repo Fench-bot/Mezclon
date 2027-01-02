@@ -34,6 +34,8 @@ Tema oscuro o claro, a elección en Configuración. Las capturas usan listas de 
 - **Todo en listas.** Armá tus listas, fijalas, ponales portada y compartilas con un código corto que tu amigo pega en su Mezclón.
 - **Modo fiesta.** Bloquea botones, lista y volumen, impide que la compu se suspenda y no deja cerrar la ventana por accidente.
 - **Pedidos por QR.** Los invitados, en el mismo Wi-Fi, piden temas desde el celular; ningún pedido entra sin que lo apruebes. Con el panel de administrador manejás la fiesta desde el teléfono.
+- **Botonera.** Sirena, aplausos, redoble y otros efectos, más tus propios audios, sobre la música que suena.
+- **Descubrir.** Te sugiere temas que no tenés a partir de lo que más escuchás; vos elegís cuáles sumar.
 - **Grabá tu set.** Guarda la noche entera en un mp3, tal como sonó, con la lista de temas y el minuto en que entra cada uno.
 - **Funciona sin internet.** Lo ya bajado suena igual, y hay un modo sin internet que no hace ninguna conexión.
 - **Paquete IA opcional.** Un modelo liviano de beats que se baja una vez y mejora el análisis; sin él, el DJ mezcla igual con su análisis propio.

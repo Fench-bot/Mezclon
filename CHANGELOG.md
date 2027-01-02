@@ -2,6 +2,10 @@
 
 Qué cambió en cada versión de Mezclón, de la más nueva a la más vieja. Las versiones grandes (0.x.0) llevan nombre. Hasta la 0.9 el programa se llamaba DJ Inteligente.
 
+## 0.42.0 «Para la pista»
+- Botonera flotante (botón en Sonando): sirena, bocina, scratch, subida, aplausos, redoble y cuenta regresiva, generados en el programa (`efectos.py`), más audios propios (hasta 30 s); las páginas de 9 se agregan solas. Teclas 1 a 9, opción de bajar la música, suena también sin música y queda en la grabación. Disponible en el panel del celular.
+- Buscar > Descubrir: sugerencias a partir de las mezclas de YouTube de lo que más escuchás (`descubrir.py`), con Escuchar, Agregar a lista y No me interesa.
+
 ## 0.41.1
 - Actualizaciones: la búsqueda automática fallaba (`NameError` en `buscar_solo`); la ventana de actualizar se abría desde un hilo secundario y cerraba el programa (`en_ui`); tras descargar, no se reiniciaba. Afecta a 0.40.0 y 0.41.0: hay que instalar esta versión a mano.
 - Ventana baja o angosta (por ejemplo 1366×768 al 125 %): se ocultan las listas del menú lateral, Invitados se desplaza, los decks se achican y «Guardar Sonando como…» pasa a «Más».

@@ -268,6 +268,8 @@ class Engine:
         self.last_move = None
         self.rng = np.random.default_rng()
         self.rec = None             # Recorder activo (graba la mezcla final)
+        self.shots = []             # efectos de la botonera sonando: [clave, audio, posición, ganancia, bajar la música]
+        self.duck = 1.0             # cuánto está sonando la música por debajo de un efecto
         self.tele = dict(move="", move_t=0.0, ga=(1, 1, 1), gb=(0, 0, 0), la=(0.0, 0.0), lb=(0.0, 0.0),
                          sync=False, fx="", xf=0.0, ra=1.0, rb=1.0)
 
@@ -359,6 +361,7 @@ class Engine:
             self.paused, self.pg = False, 1.0
             self.cur = self.nxt = self.plan = self.trans = None
             self.fx_buf = None
+            self.shots, self.duck = [], 1.0
             self.echo.active = False
 
     # -- inicio de una transición
@@ -415,14 +418,54 @@ class Engine:
         self.tele["move_t"] = time.time()
 
     # -- render (llamado desde el callback de audio)
+    # -- botonera
+    def shot(self, clave, audio, gain=1.0, duck=True):
+        """Suma un efecto sobre lo que suena; si ese mismo ya estaba sonando, lo corta. Devuelve True si arrancó."""
+        with self.lock:
+            if any(s[0] == clave for s in self.shots):
+                self.shots = [s for s in self.shots if s[0] != clave]
+                return False
+            self.shots.append([clave, audio, 0, float(gain), bool(duck)])
+            del self.shots[:-6]
+            return True
+
+    def playing_shots(self):
+        with self.lock:
+            return [s[0] for s in self.shots]
+
     def render(self, n):
+        res, vivo = self._music(n)
+        with self.lock:
+            shots = list(self.shots)
+        tgt = 0.35 if any(s[4] for s in shots) else 1.0
+        d0 = self.duck
+        d1 = max(tgt, d0 - n / (0.08 * SR)) if tgt < d0 else min(tgt, d0 + n / (0.35 * SR))
+        self.duck = d1
+        if d0 != 1.0 or d1 != 1.0:
+            res = res * np.linspace(d0, d1, n, dtype=np.float32)[:, None]
+        if shots:
+            fx = np.zeros((n, 2), np.float32)
+            for s in shots:
+                trozo = s[1][s[2]:s[2] + n]
+                fx[:len(trozo)] += trozo * s[3]
+                s[2] += n
+            with self.lock:
+                self.shots = [s for s in self.shots if s[2] < len(s[1])]
+            res = soft_limit(res + fx * min(1.0, self.volume * 1.4)).astype(np.float32)
+        rec = self.rec
+        if rec is not None and (vivo or shots):
+            rec.feed(res)
+        return res
+
+    def _music(self, n):
+        """La música (ya con volumen) y si había algo avanzando."""
         out = np.zeros((n, 2), np.float32)
         with self.lock:
             A = self.cur
             if A is None or not self.running:
-                return out
+                return out, False
             if self.paused and self.pg <= 0.0:
-                return out                       # en pausa: nada avanza, se retoma exactamente acá
+                return out, False                # en pausa: nada avanza, se retoma exactamente acá
             end_src = A.t.info.play_end * SR
             if self.trans is None and self.nxt is not None and self.plan is not None:
                 remain = (end_src - A.pos) / A.rate / SR
@@ -585,11 +628,7 @@ class Engine:
             out = out * np.linspace(self.pg, pg1, n, dtype=np.float32)[:, None]
         self.pg = pg1
         out = self.meq.process(out)
-        res = soft_limit(self.lim.process(out * self.volume)).astype(np.float32)
-        rec = self.rec
-        if rec is not None:
-            rec.feed(res)
-        return res
+        return soft_limit(self.lim.process(out * self.volume)).astype(np.float32), True
 
 
 class Output:

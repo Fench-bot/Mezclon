@@ -26,6 +26,7 @@ from .media import Cancelled, PlaylistError, apply_cuts, cached_download, decode
 from .power import keep_awake
 from .profiles import AUDIO_EXT, PROFILES, classify_text, genre_label, guess_genre
 from . import aipack
+from .efectos import Botonera
 from .gusto import Gusto
 from .recorder import Recorder
 from .remote import Remote
@@ -76,6 +77,7 @@ class DJ:
         self.entries = []
         self.engine = Engine()
         self.output = Output(self.engine)
+        self.botonera = Botonera()
         self.logbuf = deque(maxlen=80)                      # últimos mensajes (para «Exportar diagnóstico»)
         self.preview_dev = ""                              # salida de auriculares para previsualizar mezclas
         self.pool = ThreadPoolExecutor(max_workers=2, initializer=lower_thread_priority)    # análisis (CPU)
@@ -923,6 +925,22 @@ class DJ:
             self.start_recording()
         if self.guests_on and self.guest is None:
             self.start_guests()
+
+    # -- botonera
+    def fx(self, clave):
+        """Toca (o corta) un botón de la botonera, suene o no la música. Devuelve None, o un texto con el problema."""
+        bot = self.botonera
+        if clave not in [b[0] for b in bot.botones()]:
+            return tr("Ese botón ya no existe")
+        audio = bot.audio(clave)
+        if audio is None:
+            return tr("No pude leer ese audio")
+        try:
+            self.output.start()               # sin música la salida puede estar cerrada
+        except Exception as ex:
+            return tr("No pude abrir el audio: %s") % str(ex)[:80]
+        self.engine.shot(clave, audio, bot.volumen, bot.bajar)
+        return None
 
     # -- pedidos de invitados (beta)
     def start_guests(self):

@@ -2,6 +2,8 @@
 Al publicar una versión nueva hay que agregar su entrada acá (el autotest lo comprueba)."""
 
 NOTES = {
+    '0.42.0': ('Para la pista',
+        'Efectos para la fiesta y temas nuevos para vos.\n\n- botón «Botonera» en Sonando: sirena, aplausos, redoble y más, o tus propios audios (teclas 1 a 9; también desde el celular)\n- en Buscar > «Descubrir»: temas que no tenés, a partir de lo que más escuchás'),
     '0.41.1': ('Actualizaciones arregladas',
         'Dos arreglos.\n\n- actualizar desde Mezclón ya no lo cierra, y la búsqueda automática vuelve a funcionar\n- en ventanas chicas ya no se aplasta ni se corta nada'),
     '0.41.0': ('Al bolsillo',

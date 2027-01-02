@@ -4,11 +4,13 @@ import threading
 from PySide6.QtCore import QObject, Qt, QSize, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import biblioteca, net
 from ..i18n import tr
 from . import dlg_agregar
+from .cfg_base import qss_extra
+from .pag_descubrir import PaginaDescubrir
 
 
 class _Puente(QObject):
@@ -24,7 +26,31 @@ class PaginaBuscar(QWidget):
         self.puente = _Puente()
         self.puente.resultados.connect(self._mostrar)
         self.puente.portada.connect(self._poner_portada)
-        lay = QVBoxLayout(self)
+        afuera = QVBoxLayout(self)
+        afuera.setContentsMargins(0, 0, 0, 0)
+        afuera.setSpacing(0)
+        barra = QHBoxLayout()
+        barra.setContentsMargins(24, 2, 24, 0)
+        self.tabs = []
+        for i, texto in enumerate((tr("Buscar"), tr("Descubrir"))):
+            tb = QPushButton(texto)
+            tb.setObjectName("tab")
+            tb.setCursor(Qt.PointingHandCursor)
+            tb.clicked.connect(lambda _=False, i=i: self.ver(i))
+            barra.addWidget(tb)
+            self.tabs.append(tb)
+        barra.addStretch()
+        tiras = QWidget()
+        tiras.setLayout(barra)
+        tiras.setStyleSheet(qss_extra())
+        afuera.addWidget(tiras)
+        self.pila = QStackedWidget()
+        afuera.addWidget(self.pila, 1)
+        buscar = QWidget()
+        self.pila.addWidget(buscar)
+        self.descubrir = PaginaDescubrir(ventana)
+        self.pila.addWidget(self.descubrir)
+        lay = QVBoxLayout(buscar)
         lay.setContentsMargins(24, 8, 24, 16)
         t = QLabel(tr("Buscar en YouTube"))
         t.setObjectName("h1")
@@ -69,11 +95,27 @@ class PaginaBuscar(QWidget):
         pie.addWidget(b)
         pie.addStretch()
         lay.addLayout(pie)
+        self.ver(0)
+
+    def ver(self, i):
+        self.pila.setCurrentIndex(i)
+        for k, tb in enumerate(self.tabs):
+            tb.setProperty("on", "true" if k == i else "false")
+            tb.style().unpolish(tb)
+            tb.style().polish(tb)
+        if i == 1:
+            self.descubrir.al_mostrar()
+        else:
+            self.descubrir.parar()
 
     def al_mostrar(self):
-        self.q.setFocus()
+        if self.pila.currentIndex() == 0:
+            self.q.setFocus()
+        else:
+            self.descubrir.al_mostrar()
 
     def buscar_texto(self, texto):
+        self.ver(0)
         self.q.setText(texto)
         self.buscar()
 

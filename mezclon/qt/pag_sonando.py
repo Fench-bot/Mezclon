@@ -126,7 +126,10 @@ class PaginaSonando(QWidget):
         self.btn_vista = _btn(" " + tr("Vista previa"), "sec")
         self.btn_grabar = _btn(" " + tr("Grabar"), "sec")
         self.btn_fiesta = _btn(tr("Modo fiesta"), "sec")
-        for b, ic in ((self.b_stop, "stop"), (self.btn_vista, "vista"), (self.btn_grabar, "grabar"), (self.btn_fiesta, "candado")):
+        self.btn_botonera = _btn(" " + tr("Botonera"), "sec")
+        self.btn_botonera.clicked.connect(self._botonera)
+        for b, ic in ((self.b_stop, "stop"), (self.btn_vista, "vista"), (self.btn_grabar, "grabar"), (self.btn_fiesta, "candado"),
+                      (self.btn_botonera, "botonera")):
             poner_icono(b, ic, 16, "txt")
         fila.addWidget(self.b_stop)
         self.estado = QLabel("")
@@ -134,7 +137,7 @@ class PaginaSonando(QWidget):
         self.estado.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         fila.addSpacing(6)
         fila.addWidget(self.estado, 1)
-        for b in (self.btn_vista, self.btn_grabar, self.btn_fiesta):
+        for b in (self.btn_botonera, self.btn_vista, self.btn_grabar, self.btn_fiesta):
             fila.addWidget(b)
         lay.addLayout(fila)
         self.b_stop.clicked.connect(self._detener)
@@ -207,9 +210,12 @@ class PaginaSonando(QWidget):
     def set_bloqueado(self, v):
         """En modo fiesta se bloquean los controles y la lista (nada se pausa ni se cambia sin querer)."""
         self.bloqueado = bool(v)
-        for w in (self.b_stop, self.btn_vista, self.btn_grabar, self.b_orden, self.b_sig,
+        for w in (self.b_stop, self.btn_botonera, self.btn_vista, self.btn_grabar, self.b_orden, self.b_sig,
                   self.b_mas, self.filtro):
             w.setEnabled(not v)
+        d = getattr(self.v, "botonera", None)
+        if v and d is not None:
+            d.hide()                                  # en modo fiesta nadie toca efectos sin querer
         self.tabla.setEnabled(not v)
         self.setAcceptDrops(not v)
 
@@ -220,6 +226,10 @@ class PaginaSonando(QWidget):
     def repetidas(self):
         from . import dlg_dups
         self.v.dlg_repetidas = dlg_dups.buscar_repetidas(self.v)
+
+    def _botonera(self):
+        from . import dlg_botonera
+        dlg_botonera.alternar(self.v)
 
     def _detener(self):
         self.detenido.emit(self.dj.stop())

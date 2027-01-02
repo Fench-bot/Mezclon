@@ -13,6 +13,6 @@ assert winframe._rgb("#19e6ff") == 0xffe619                               # COLO
 assert winframe.paint(None, True, "#000000", "#ffffff", "#19e6ff") in (False, True)
 used = {"inicio", "buscar", "biblioteca", "sonando", "agregar", "config", "play", "pausa", "stop", "siguiente", "grabar", "vista", "candado",
         "abierto", "estrella", "volumen", "silencio", "invitados", "sinred", "señal", "ia", "numeros", "info", "atras", "adelante", "cuadricula",
-        "lista", "ok", "cerrar", "pin", "lapiz", "guardar", "actualizar"}
+        "lista", "ok", "cerrar", "pin", "botonera", "lapiz", "guardar", "actualizar"}
 assert used <= set(iconos.ICONS), used - set(iconos.ICONS)
 print("OK íconos (%d)" % len(iconos.ICONS))

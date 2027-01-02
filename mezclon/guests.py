@@ -1063,6 +1063,7 @@ ADMIN_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <div class="ctl"><label>Género de la fiesta</label><select id="genre"></select></div>
 <div class="ctl"><div class="sw"><span>Pedidos de invitados abiertos</span><input type="checkbox" id="open"></div></div>
 <div class="ctl"><label>Mensaje para los invitados</label><div class="row"><input id="msg" maxlength="120" placeholder="Ej: Barra abierta hasta las 3" style="border-radius:12px"><button id="msgb" style="flex:none">Enviar</button></div></div>
+<div class="ctl"><label>Botonera</label><div class="grid" id="fxs"></div></div>
 <div class="chips" id="chips"></div><div class="err" id="errs"></div>
 </section>
 
@@ -1263,6 +1264,11 @@ function renderCtl(c, thumb) {
   $('b_pause').textContent = c.paused ? '▶ Reanudar' : '⏯ Pausar'; $('m_pause').textContent = c.paused ? '▶' : '⏯';
   $('b_panic').textContent = c.panic ? '▶ Volver de la pausa' : '🛑 Pausa de emergencia';
   if (!dragVol) { $('vol').value = Math.round(c.volume * 100); $('volv').textContent = Math.round(c.volume * 100) + ' %'; }
+  const fx = $('fxs'), huella = JSON.stringify(c.fx || []);
+  if (fx.dataset.l !== huella) {
+    fx.dataset.l = huella; fx.textContent = '';
+    (c.fx || []).forEach(([k, n]) => { const b = mk('button', n, 'sec'); b.onclick = () => ctl('fx', k); fx.appendChild(b); });
+  }
   const g = $('genre');
   if (!g.options.length) c.genres.forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; g.appendChild(o); });
   if (document.activeElement !== g) g.value = c.genre;
